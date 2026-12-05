@@ -480,7 +480,7 @@ fun MainActivity.buildBundles(col: LinearLayout) {
     val h = col.card(bg = alpha(C.INFO, 18), stroke = false)
     h.text(
         "Jawaabaha popup-yada kala saar \"|\".\n" +
-            "{phone} = number-ka macmiilka\n{pin} = PIN-kaaga\n{amount} = lacagta\n\n" +
+            "{phone} = number-ka macmiilka\n{pin} = PIN-kaaga\n{amount} = lacagta (0.10)\n{amount*} = lacagta USSD-ga (0*10)\n\n" +
             "Tusaale: USSD = *707#   Jawaabaha = 2|1|{phone}|{pin}\n" +
             "Xirmo kasta marka hore ku tijaabi \"Dir xirmo gacanta\" iyo number-kaaga.",
         13f

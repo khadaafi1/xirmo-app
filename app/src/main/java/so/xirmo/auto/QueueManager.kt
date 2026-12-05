@@ -89,6 +89,7 @@ object QueueManager {
         fun fill(s: String) = s
             .replace("{phone}", t.phone)
             .replace("{pin}", pin)
+            .replace("{amount*}", ussdAmount(t.amount))
             .replace("{amount}", fmt(t.amount))
 
         val code = fill(b.ussd.trim())
@@ -116,7 +117,8 @@ object QueueManager {
         if (prefs.pin.isBlank()) return fail("PIN-ka lama gelin (Settings)")
         if (!hasCall(ctx)) return fail("Ogolaanshaha CALL_PHONE lama siin")
         val pin = prefs.pin
-        fun fill(s: String) = s.replace("{phone}", payer).replace("{amount}", fmt(t.amount)).replace("{pin}", pin)
+        fun fill(s: String) = s.replace("{phone}", payer).replace("{amount*}", ussdAmount(t.amount))
+            .replace("{amount}", fmt(t.amount)).replace("{pin}", pin)
         val code = fill(check.ussd.trim())
         val replies = ArrayDeque(check.replies.split("|").map { it.trim() }.filter { it.isNotEmpty() }.map(::fill))
         val silent = useSilent(prefs, replies)
@@ -255,6 +257,9 @@ object QueueManager {
         tm.placeCall(Uri.fromParts("tel", code, null), extras)
     }
 }
+
+/** USSD-ga "." ma garto — Amtel/MyCash: 0.10 → 0*10, 1.5 → 1*50, 2 → 2 */
+fun ussdAmount(a: Double): String = fmt(a).replace('.', '*')
 
 /** Habka lacag celinta ee shirkad kasta (portal: Settings → Lacag celin). */
 object Refund {
