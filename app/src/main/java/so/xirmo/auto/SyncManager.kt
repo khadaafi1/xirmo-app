@@ -64,6 +64,7 @@ object SyncManager {
 
         val txns = db.txnsUpdatedSince(prefs.lastPushAt)
         val sentOps = prefs.pendingCustomerOps
+        val sentBOps = prefs.pendingBundleOps
         val req = JSONObject()
             .put("action", "sync")
             .put("token", prefs.token)
@@ -96,6 +97,7 @@ object SyncManager {
                 val ops = try { JSONArray(sentOps) } catch (e: Exception) { JSONArray() }
                 for (i in 0 until ops.length()) put(ops.getJSONObject(i))
             })
+        try { JSONArray(sentBOps) } catch (e: Exception) { null }?.takeIf { it.length() > 0 }?.let { req.put("bundleOps", it) }
         if (!prefs.bundlesUploaded) {
             req.put("bundles", JSONArray().apply {
                 db.bundles().forEach {
@@ -107,6 +109,7 @@ object SyncManager {
 
         val res = Api.post(prefs.serverUrl, req)
         val sentCount = try { JSONArray(sentOps).length() } catch (e: Exception) { 0 }
+        val sentBCount = try { JSONArray(sentBOps).length() } catch (e: Exception) { 0 }
         if (!res.optBoolean("ok")) {
             if (res.optString("error") == "license") {
                 // Kiradu way dhacday → app-ku wuu xirmayaa (sync-ku wuu sii socdaa si loo ogaado cusboonaysiinta)
@@ -134,6 +137,14 @@ object SyncManager {
         val opsNow = try { JSONArray(prefs.pendingCustomerOps) } catch (e: Exception) { JSONArray() }
         val remaining = JSONArray().apply { for (i in sentCount until opsNow.length()) put(opsNow.get(i)) }
         prefs.pendingCustomerOps = remaining.toString()
+        val bNow = try { JSONArray(prefs.pendingBundleOps) } catch (e: Exception) { JSONArray() }
+        val bRemaining = JSONArray().apply { for (i in sentBCount until bNow.length()) put(bNow.get(i)) }
+        prefs.pendingBundleOps = bRemaining.toString()
+        if (sentBCount > 0) {
+            val errs = res.optJSONArray("bundleErrors")
+            prefs.bundleErrors = if (errs == null) "" else (0 until errs.length()).joinToString("\n") { errs.getString(it) }
+            if (prefs.bundleErrors.isNotBlank()) Notif.waiting(app, "Xirmo lama kaydin: ${prefs.bundleErrors}")
+        }
         prefs.pendingAudit = "[]"
         Announce.save(app, res.optJSONArray("announcements"))
         res.optJSONObject("settings")?.let { st ->
@@ -163,7 +174,7 @@ object SyncManager {
             val map = m.keys().asSequence().associate { it.toLong() to m.getLong(it) }
             if (map.isNotEmpty()) db.remapBundles(map)
         }
-        res.optJSONArray("bundles")?.let { arr ->
+        if (bRemaining.length() == 0) res.optJSONArray("bundles")?.let { arr ->
             val list = (0 until arr.length()).map { i ->
                 val b = arr.getJSONObject(i)
                 Xirmo(b.getLong("id"), b.getString("name"), b.getDouble("price"),

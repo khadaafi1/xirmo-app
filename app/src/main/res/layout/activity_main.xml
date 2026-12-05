@@ -8,10 +8,11 @@
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:minHeight="?attr/actionBarSize"
-        android:background="@color/primary"
+        android:minHeight="64dp"
+        android:background="@color/bg"
         app:title="Xirmo Auto"
-        app:titleTextColor="@android:color/white" />
+        app:titleTextAppearance="@style/TextAppearance.Material3.HeadlineSmall"
+        app:titleTextColor="@color/on_bg" />
 
     <FrameLayout
         android:id="@+id/content"
@@ -22,5 +23,7 @@
         android:id="@+id/nav"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         app:labelVisibilityMode="labeled"
+        android:background="@color/surface"
+        app:elevation="0dp"
         app:menu="@menu/bottom_nav" />
 </LinearLayout>

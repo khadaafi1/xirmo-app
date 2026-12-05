@@ -31,7 +31,12 @@ class Prefs(ctx: Context) {
 
     var pin: String
         get() = secure.getString("pin", "") ?: ""
-        set(v) = secure.edit().putString("pin", v).apply()
+        set(v) { secure.edit().putString("pin", v).apply(); pinBlocked = false }
+
+    /** Shirkaddu waxay tiri "PIN khaldan" → dirista waa la joojiyay ilaa PIN-ka la saxo. */
+    var pinBlocked: Boolean
+        get() = sp.getBoolean("pinBlocked", false)
+        set(v) = sp.edit().putBoolean("pinBlocked", v).apply()
 
     /** Short code-ka/magaca operator-ka ee SMS-ka lacagta soo dira (tusaale 192). Kala saar comma. */
     var senders: String
@@ -169,6 +174,16 @@ class Prefs(ctx: Context) {
 
     /** Macaamiil SMS REG ku diiwaangashan oo weli aan portal-ka loo dirin: "payer:data;..." */
     /** Isbeddelka macaamiisha ee app-ka laga sameeyay (JSON array) — portal-ka ayaa loo dirayaa. */
+    /** Xirmooyinka app-ka laga sameeyay/beddelay (JSON array) — portal-ka ayaa loo dirayaa. */
+    var pendingBundleOps: String
+        get() = sp.getString("pendBundleOps", "[]") ?: "[]"
+        set(v) = sp.edit().putString("pendBundleOps", v).apply()
+
+    /** Khaladaadka portal-ku ku celiyay xirmooyinka app-ka (tusaale USSD khaldan). */
+    var bundleErrors: String
+        get() = sp.getString("bundleErrs", "") ?: ""
+        set(v) = sp.edit().putString("bundleErrs", v).apply()
+
     var pendingCustomerOps: String
         get() = sp.getString("pendCustOps", "[]") ?: "[]"
         set(v) = sp.edit().putString("pendCustOps", v).apply()
@@ -200,6 +215,15 @@ class Prefs(ctx: Context) {
     var pendingAudit: String
         get() = sp.getString("audit", "[]") ?: "[]"
         set(v) = sp.edit().putString("audit", v).apply()
+    /** Nooca ugu dambeeyay ee GitHub (Check update) */
+    var ghVersion: String
+        get() = sp.getString("ghVer", "") ?: ""
+        set(v) = sp.edit().putString("ghVer", v).apply()
+
+    var lastUpdateCheck: Long
+        get() = sp.getLong("updChk", 0L)
+        set(v) = sp.edit().putLong("updChk", v).apply()
+
     var updateVersion: String
         get() = sp.getString("updVer", "") ?: ""
         set(v) = sp.edit().putString("updVer", v).apply()

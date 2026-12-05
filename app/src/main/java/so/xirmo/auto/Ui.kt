@@ -28,16 +28,18 @@ import com.google.android.material.textfield.TextInputLayout
 
 // Midabbada app-ka — light iyo dark mode (si toos ah, sida taleefanka loo dejiyay)
 object C {
-    var PRIMARY = 0xFF0F766E.toInt()
-    var SUCCESS = 0xFF16A34A.toInt()
-    var WARNING = 0xFFD97706.toInt()
-    var DANGER = 0xFFDC2626.toInt()
-    var INFO = 0xFF2563EB.toInt()
-    var PURPLE = 0xFF7C3AED.toInt()
-    var TEXT = 0xFF111827.toInt()
-    var MUTED = 0xFF6B7280.toInt()
-    var BORDER = 0xFFE5E7EB.toInt()
+    var PRIMARY = 0xFF4F46E5.toInt()
+    var PRIMARY2 = 0xFF7C3AED.toInt()
+    var SUCCESS = 0xFF10B981.toInt()
+    var WARNING = 0xFFF59E0B.toInt()
+    var DANGER = 0xFFEF4444.toInt()
+    var INFO = 0xFF0EA5E9.toInt()
+    var PURPLE = 0xFFA855F7.toInt()
+    var TEXT = 0xFF0F172A.toInt()
+    var MUTED = 0xFF64748B.toInt()
+    var BORDER = 0xFFE2E8F0.toInt()
     var CARD = 0xFFFFFFFF.toInt()
+    var BG = 0xFFF5F6FB.toInt()
     val WHITE = 0xFFFFFFFF.toInt()
     var dark = false
         private set
@@ -47,13 +49,15 @@ object C {
         dark = (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         if (dark) {
-            PRIMARY = 0xFF0D9488.toInt(); SUCCESS = 0xFF22C55E.toInt(); WARNING = 0xFFF59E0B.toInt()
-            DANGER = 0xFFF87171.toInt(); INFO = 0xFF60A5FA.toInt(); PURPLE = 0xFFA78BFA.toInt()
-            TEXT = 0xFFE5E7EB.toInt(); MUTED = 0xFF9CA3AF.toInt(); BORDER = 0xFF26323A.toInt(); CARD = 0xFF151E22.toInt()
+            PRIMARY = 0xFF818CF8.toInt(); PRIMARY2 = 0xFFA78BFA.toInt(); SUCCESS = 0xFF34D399.toInt(); WARNING = 0xFFFBBF24.toInt()
+            DANGER = 0xFFF87171.toInt(); INFO = 0xFF38BDF8.toInt(); PURPLE = 0xFFC084FC.toInt()
+            TEXT = 0xFFE2E8F0.toInt(); MUTED = 0xFF94A3B8.toInt(); BORDER = 0xFF1E2333.toInt(); CARD = 0xFF141826.toInt()
+            BG = 0xFF0B0D17.toInt()
         } else {
-            PRIMARY = 0xFF0F766E.toInt(); SUCCESS = 0xFF16A34A.toInt(); WARNING = 0xFFD97706.toInt()
-            DANGER = 0xFFDC2626.toInt(); INFO = 0xFF2563EB.toInt(); PURPLE = 0xFF7C3AED.toInt()
-            TEXT = 0xFF111827.toInt(); MUTED = 0xFF6B7280.toInt(); BORDER = 0xFFE5E7EB.toInt(); CARD = 0xFFFFFFFF.toInt()
+            PRIMARY = 0xFF4F46E5.toInt(); PRIMARY2 = 0xFF7C3AED.toInt(); SUCCESS = 0xFF10B981.toInt(); WARNING = 0xFFF59E0B.toInt()
+            DANGER = 0xFFEF4444.toInt(); INFO = 0xFF0EA5E9.toInt(); PURPLE = 0xFFA855F7.toInt()
+            TEXT = 0xFF0F172A.toInt(); MUTED = 0xFF64748B.toInt(); BORDER = 0xFFE2E8F0.toInt(); CARD = 0xFFFFFFFF.toInt()
+            BG = 0xFFF5F6FB.toInt()
         }
     }
 }
@@ -70,14 +74,15 @@ fun alpha(color: Int, a: Int) = ColorUtils.setAlphaComponent(color, a)
  */
 fun Activity.scrollPage(title: String = ""): LinearLayout {
     if (this is androidx.activity.ComponentActivity) enableEdgeToEdge()
-    val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C.BG) }
     var bar: View? = null
     if (title.isNotBlank()) {
         bar = com.google.android.material.appbar.MaterialToolbar(this).apply {
             this.title = title
-            setTitleTextColor(C.WHITE)
-            setBackgroundColor(C.PRIMARY)
-            navigationIcon = ContextCompat.getDrawable(context, R.drawable.ic_back)?.mutate()?.apply { setTint(C.WHITE) }
+            setTitleTextColor(C.TEXT)
+            setBackgroundColor(C.BG)
+            setTitleTextAppearance(context, com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
+            navigationIcon = ContextCompat.getDrawable(context, R.drawable.ic_back)?.mutate()?.apply { setTint(C.TEXT) }
             setNavigationOnClickListener { onBackPressedDispatcherCompat() }
         }
         root.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -114,8 +119,9 @@ fun LinearLayout.text(
 }.also { addView(it) }
 
 fun LinearLayout.sectionTitle(s: String) {
-    text(s, 16f, bold = true).apply {
-        setPadding(context.dp(4), context.dp(12), 0, context.dp(8))
+    text(s, 17f, bold = true).apply {
+        letterSpacing = -0.01f
+        setPadding(context.dp(4), context.dp(16), 0, context.dp(10))
     }
 }
 
@@ -194,7 +200,7 @@ fun LinearLayout.card(
     bg: Int = C.CARD, stroke: Boolean = false, weight: Float = 0f, onClick: (() -> Unit)? = null
 ): LinearLayout {
     val card = MaterialCardView(context).apply {
-        radius = context.dp(24f)
+        radius = context.dp(28f)
         cardElevation = 0f
         strokeWidth = if (stroke) context.dp(1) else 0
         strokeColor = C.BORDER
@@ -221,8 +227,8 @@ fun LinearLayout.icon(res: Int, tint: Int, sizeDp: Int = 40, circle: Boolean = t
         val pad = if (circle) context.dp(sizeDp / 4) else 0
         setPadding(pad, pad, pad, pad)
         if (circle) background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(alpha(tint, 32))
+            cornerRadius = context.dp(sizeDp * 0.32f)
+            setColor(alpha(tint, if (C.dark) 46 else 28))
         }
         layoutParams = LinearLayout.LayoutParams(context.dp(sizeDp), context.dp(sizeDp))
             .apply { marginEnd = context.dp(12) }
@@ -256,10 +262,10 @@ fun LinearLayout.statRow(a: Stat, b: Stat) {
     }
     addView(r)
     for (s in listOf(a, b)) {
-        val c = r.card(weight = 1f, onClick = s.onClick)
-        c.icon(s.icon, s.color, 38)
-        c.text(s.value, 22f, bold = true).setPadding(0, context.dp(10), 0, 0)
-        c.text(s.label, 13f, color = C.MUTED)
+        val c = r.card(bg = if (C.dark) C.CARD else C.CARD, weight = 1f, onClick = s.onClick)
+        c.icon(s.icon, s.color, 40)
+        c.text(s.value, 24f, bold = true).apply { setPadding(0, context.dp(12), 0, 0); letterSpacing = -0.02f }
+        c.text(s.label, 12f, color = C.MUTED)
     }
 }
 
@@ -323,3 +329,42 @@ const val NUM_SIGNED = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG
 const val PHONE = InputType.TYPE_CLASS_PHONE
 const val PIN_TYPE = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
 const val MULTILINE = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+
+
+/** Kaar gradient ah (hero) — indigo → violet. */
+fun LinearLayout.heroCard(): LinearLayout {
+    val inner = card(bg = android.graphics.Color.TRANSPARENT)
+    inner.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(C.PRIMARY, C.PRIMARY2)).apply {
+        cornerRadius = context.dp(28f)
+    }
+    inner.setPadding(context.dp(22), context.dp(20), context.dp(22), context.dp(22))
+    return inner
+}
+
+/** Badhammo degdeg ah (quick actions) — 4 isku saf ah. */
+fun LinearLayout.quickActions(items: List<Triple<Int, String, () -> Unit>>) {
+    val r = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+            bottomMargin = context.dp(12); leftMargin = -context.dp(4); rightMargin = -context.dp(4)
+        }
+    }
+    addView(r)
+    items.forEach { (ic, label, action) ->
+        val cardV = MaterialCardView(context).apply {
+            radius = context.dp(22f); cardElevation = 0f; strokeWidth = 0
+            setCardBackgroundColor(C.CARD)
+            isClickable = true; isFocusable = true
+            setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); action() }
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = context.dp(4); marginEnd = context.dp(4) }
+        }
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(context.dp(4), context.dp(14), context.dp(4), context.dp(12))
+        }
+        cardV.addView(col)
+        col.icon(ic, C.PRIMARY, 44).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 }
+        col.text(label, 12f, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, context.dp(8), 0, 0); maxLines = 1 }
+        r.addView(cardV)
+    }
+}

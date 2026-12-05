@@ -8,12 +8,18 @@
         <item name="colorSecondaryContainer">@color/primary_container</item>
         <item name="colorOnSecondaryContainer">@color/on_primary_container</item>
         <item name="android:windowBackground">@color/bg</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorSurfaceContainer">@color/surface</item>
+        <item name="colorOnSurface">@color/on_bg</item>
+        <item name="colorOnBackground">@color/on_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="shapeAppearanceCornerLarge">@style/Shape.Xirmo.Large</item>
         <item name="shapeAppearanceCornerExtraLarge">@style/Shape.Xirmo.ExtraLarge</item>
     </style>
     <style name="Shape.Xirmo.Large" parent="">
         <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">24dp</item>
+        <item name="cornerSize">28dp</item>
     </style>
     <style name="Shape.Xirmo.ExtraLarge" parent="">
         <item name="cornerFamily">rounded</item>

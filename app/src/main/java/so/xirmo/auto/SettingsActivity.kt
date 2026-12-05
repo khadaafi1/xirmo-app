@@ -51,6 +51,7 @@ class SettingsActivity : AppCompatActivity() {
                 .show()
         }
 
+        page.button("Check update — nooca: ${Config.APP_VERSION}", R.drawable.ic_download, outlined = true) { Updater.check(this) }
         page.button("Ogolaanshaha (USSD access, SMS, battery…)", R.drawable.ic_check, outlined = true) {
             startActivity(android.content.Intent(this, PermissionsActivity::class.java))
         }

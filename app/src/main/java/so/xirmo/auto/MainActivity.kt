@@ -100,7 +100,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         toolbar.inflateMenu(R.menu.top_menu)
-        toolbar.menu.findItem(R.id.action_settings).icon?.setTint(C.WHITE)
+        toolbar.menu.findItem(R.id.action_settings).icon?.setTint(C.TEXT)
         toolbar.setOnMenuItemClickListener {
             if (it.itemId == R.id.action_settings) startActivity(Intent(this, SettingsActivity::class.java))
             true
@@ -108,6 +108,7 @@ class MainActivity : AppCompatActivity() {
         nav.setOnItemSelectedListener { tab = it.itemId; refresh(); true }
         handleIntent(intent)
         SyncManager.start(this)
+        Updater.check(this, silent = true) { refresh() }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -261,6 +262,9 @@ class MainActivity : AppCompatActivity() {
         })
         if (!batteryOk()) out.add("Battery: ha joojin app-ka" to {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        })
+        if (sends && prefs.pinBlocked) out.add("🔑 PIN-ka waa khaldan yahay — dirista waa la joojiyay. Riix si aad u saxdo" to {
+            startActivity(Intent(this, SettingsActivity::class.java))
         })
         if (sends && prefs.pin.isBlank()) out.add("Geli PIN-ka" to { startActivity(Intent(this, SettingsActivity::class.java)) })
         if (prefs.deviceRole != "send" && prefs.senderList().isEmpty()) out.add("Geli short code-ka operator-ka" to {

@@ -3,6 +3,8 @@ package so.xirmo.auto
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.view.Gravity
+import android.view.View
+import android.text.InputType
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -79,12 +81,12 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     }
 
     // --- Iibka maanta ---
-    val hero = col.card(bg = C.PRIMARY, stroke = false)
+    val hero = col.heroCard()
     hero.row().apply {
         icon(R.drawable.ic_money, C.WHITE, 38)
-        text("Iibka maanta", 15f, color = alpha(C.WHITE, 230))
+        text("Iibka maanta", 15f, bold = true, color = alpha(C.WHITE, 235))
     }
-    hero.text("$" + fmt(todaySum), 38f, bold = true, color = C.WHITE).setPadding(0, dp(8), 0, 0)
+    hero.text("$" + fmt(todaySum), 44f, bold = true, color = C.WHITE).apply { setPadding(0, dp(10), 0, dp(2)); letterSpacing = -0.03f }
     val trend = when {
         ySum == 0.0 -> ""
         todaySum >= ySum -> "  ▲ ${fmt((todaySum - ySum))}"
@@ -93,12 +95,20 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     hero.text("$todayCount xirmo la diray  •  Faa'iido: $${fmt(db.profitBetween(today, Long.MAX_VALUE))}  •  Shalay: $${fmt(ySum)}$trend",
         13f, color = alpha(C.WHITE, 220))
 
+    // --- Badhammo degdeg ah ---
+    col.quickActions(listOf(
+        Triple(R.drawable.ic_send, "Dir xirmo") { manualSend() },
+        Triple(R.drawable.ic_hourglass, "Waiting") { selectTab(R.id.nav_waiting) },
+        Triple(R.drawable.ic_tag, "Xirmo cusub") { editBundle(null) },
+        Triple(R.drawable.ic_people, "Macmiil") { editCustomer(null) }
+    ))
+
     // --- Update cusub ---
     if (Updater.available(prefs)) {
         val u = col.card(bg = alpha(C.INFO, 26), stroke = false)
         u.row().apply {
             icon(R.drawable.ic_send, C.INFO, 38)
-            text("Nooc cusub: ${prefs.updateVersion} (hadda ${Config.APP_VERSION})", 14f, bold = true)
+            text("Nooc cusub: ${Updater.latestVersion(prefs)} (hadda ${Config.APP_VERSION})", 14f, bold = true)
                 .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         }
         u.button("Cusboonaysii hadda", R.drawable.ic_send) { Updater.start(this) }
@@ -439,35 +449,38 @@ fun MainActivity.manualSend() {
 // ===================== Xirmooyinka =====================
 
 fun MainActivity.buildBundles(col: LinearLayout) {
+    val prefs = Prefs(this)
     val bundles = Db.get(this).bundles()
-    val portal = Prefs(this).loggedIn
-    if (portal) {
-        val n = col.card(bg = alpha(C.PRIMARY, 20), stroke = false)
-        n.row().apply {
-            icon(R.drawable.ic_sms, C.PRIMARY, 34)
-            text("Xirmooyinka waxaa laga maamulaa portal-ka (admin). Isbeddelku halkan wuxuu imanayaa 30 ilbiriqsi gudahood.", 13f)
+    col.button("Ku dar xirmo", R.drawable.ic_add) { editBundle(null) }
+    col.text("", 4f)
+
+    if (prefs.bundleErrors.isNotBlank()) {
+        val e = col.card(bg = alpha(C.DANGER, 26))
+        e.row().apply {
+            icon(R.drawable.ic_error, C.DANGER, 36)
+            text("Portal-ku wuu diiday:\n${prefs.bundleErrors}", 13f, bold = true, color = C.DANGER)
                 .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         }
-    } else {
-        col.button("Ku dar xirmo", R.drawable.ic_add) { editBundle(null) }
-        col.text("", 4f)
+        e.button("Waan fahmay", outlined = true) { prefs.bundleErrors = ""; refresh() }
     }
+    val pending = try { org.json.JSONArray(prefs.pendingBundleOps).length() } catch (e: Exception) { 0 }
+    if (pending > 0) col.text("⏳ $pending isbeddel ayaa sugaya in portal-ka loo diro (sync)", 12f, color = C.MUTED)
 
     if (bundles.isEmpty()) {
         col.emptyState(R.drawable.ic_tag, "Weli xirmo ma jirto",
-            if (portal) "Admin-ka ha ku daro xirmooyinka portal-ka (Xirmooyin)."
-            else "Ku dar xirmo kasta: lacagta macmiilku soo diro iyo USSD-ga lagu diro.")
+            "Riix \"Ku dar xirmo\": magaca, shirkadda, lacagta iyo USSD-ga lagu diro.")
     }
+    var lastOp: String? = null
     for (b in bundles) {
-        val c = col.card { if (!portal) editBundle(b) }
+        if (b.operator != lastOp) { col.sectionTitle(b.operator.ifBlank { "Shirkad la'aan" }); lastOp = b.operator }
+        val c = col.card { editBundle(b) }
         c.row().apply {
             icon(R.drawable.ic_tag, if (b.active) C.PRIMARY else C.MUTED, 46)
             val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
             t.text(b.name, 16f, bold = true)
-            if (b.operator.isNotBlank()) t.pill(b.operator, C.INFO)
-            t.text("USSD: ${b.ussd}", 12f, color = C.MUTED)
-            t.text("Jawaabaha: ${b.replies.ifBlank { "—" }}", 12f, color = C.MUTED)
+            t.text(b.ussd, 12f, color = C.MUTED).typeface = android.graphics.Typeface.MONOSPACE
+            if (b.replies.isNotBlank()) t.text("↳ ${b.replies}", 12f, color = C.MUTED).typeface = android.graphics.Typeface.MONOSPACE
             val r = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
             addView(r)
             r.text("$" + fmt(b.price), 22f, bold = true, color = C.PRIMARY).gravity = Gravity.END
@@ -477,49 +490,105 @@ fun MainActivity.buildBundles(col: LinearLayout) {
     }
 
     col.sectionTitle("Caawimaad")
-    val h = col.card(bg = alpha(C.INFO, 18), stroke = false)
+    val h = col.card(bg = alpha(C.INFO, 18))
     h.text(
-        "Jawaabaha popup-yada kala saar \"|\".\n" +
-            "{phone} = number-ka macmiilka\n{pin} = PIN-kaaga\n{amount} = lacagta (0.10)\n{amount*} = lacagta USSD-ga (0*10)\n\n" +
-            "Tusaale: USSD = *707#   Jawaabaha = 2|1|{phone}|{pin}\n" +
-            "Xirmo kasta marka hore ku tijaabi \"Dir xirmo gacanta\" iyo number-kaaga.",
+        "{phone} = number-ka macmiilka   {pin} = PIN-kaaga\n" +
+            "{amount} = lacagta (0.10)   {amount*} = lacagta USSD (0*10)\n\n" +
+            "Hal mar (popup la'aan):  *928*{phone}*{amount*}#\n" +
+            "Menu:  USSD = *707#   Jawaabaha = 2|1|{phone}|{pin}\n\n" +
+            "USSD-gu waa inuu ku bilaabmaa * kuna dhammaadaa #. Xirmo kasta marka hore ku tijaabi \"Dir xirmo\" iyo number-kaaga.",
         13f
     )
 }
 
+/** USSD sax ah? (* … #) */
+fun validUssd(s: String) = Regex("^[*#].*#$").matches(s.replace(" ", ""))
+
 fun MainActivity.editBundle(b: Xirmo?) {
+    val prefs = Prefs(this)
+    val db = Db.get(this)
     val box = vbox()
     val name = box.input("Magaca xirmada", b?.name ?: "", hint = "1GB 30 maalmood")
-    val price = box.input("Lacagta (USD)", b?.price?.let { fmt(it) } ?: "", NUM_DECIMAL, "5")
-    val ussd = box.input("USSD code", b?.ussd ?: "", PHONE, "*707#")
-    val replies = box.input("Jawaabaha (kala saar |)", b?.replies ?: "", hint = "2|1|{phone}|{pin}")
+    box.text("Shirkadda (SIM-ka lagu diro)", 14f, bold = true).setPadding(0, dp(12), 0, 0)
+    val ops = listOf("") + Operators.list(prefs).map { it.name }
+    val cg = com.google.android.material.chip.ChipGroup(this).apply { isSingleSelection = true; isSelectionRequired = true }
+    ops.forEachIndexed { i, op ->
+        cg.addView(com.google.android.material.chip.Chip(this).apply {
+            id = 500 + i; text = op.ifBlank { "SIM default" }; isCheckable = true
+            isChecked = (b?.operator ?: "") == op
+        })
+    }
+    if (cg.checkedChipId == View.NO_ID) cg.check(500)
+    box.addView(cg)
+    val price = box.input("Lacagta macmiilku bixiyo (USD)", b?.price?.let { fmt(it) } ?: "", NUM_DECIMAL, "1")
+    val cost = box.input("Qiimaha aad ku iibsato (faa'iidada)", b?.cost?.takeIf { it > 0 }?.let { fmt(it) } ?: "", NUM_DECIMAL, "0.90")
+    val ussd = box.input("USSD code", b?.ussd ?: "", InputType.TYPE_CLASS_TEXT, "*928*{phone}*{amount*}#")
+    val replies = box.input("Jawaabaha (kala saar |) — ikhtiyaari", b?.replies ?: "", hint = "{pin}  ama  1|{phone}|{pin}")
     val active = box.check("Shidan (automatic ayaa loo isticmaalayaa)", b?.active ?: true)
+    val err = box.text("", 13f, bold = true, color = C.DANGER)
 
     val dlg = MaterialAlertDialogBuilder(this)
         .setTitle(if (b == null) "Xirmo cusub" else "Wax ka beddel xirmada")
-        .setView(box)
-        .setPositiveButton("Kaydi") { _, _ ->
-            val p = price.text.toString().replace(",", ".").toDoubleOrNull()
-            if (name.text.isNullOrBlank() || p == null || ussd.text.isNullOrBlank()) return@setPositiveButton
-            Db.get(this).saveBundle(
-                Xirmo(
-                    b?.id ?: 0L, name.text.toString().trim(), p,
-                    ussd.text.toString().trim(), replies.text.toString().trim(), active.isChecked
-                )
-            )
-            refresh()
-        }
+        .setIcon(R.drawable.ic_tag)
+        .setView(android.widget.ScrollView(this).apply { addView(box) })
+        .setPositiveButton("Kaydi", null)
         .setNegativeButton("Jooji", null)
     if (b != null) dlg.setNeutralButton("Tirtir") { _, _ ->
         MaterialAlertDialogBuilder(this)
             .setMessage("Ma hubtaa inaad tirtirayso ${b.name}?")
-            .setPositiveButton("Tirtir") { _, _ -> Db.get(this).deleteBundle(b.id); refresh() }
-            .setNegativeButton("Maya", null)
-            .show()
+            .setPositiveButton("Tirtir") { _, _ ->
+                db.deleteBundle(b.id)
+                if (prefs.loggedIn) queueBundleOp(prefs, org.json.JSONObject().put("op", "del").put("id", b.id).put("localId", b.id))
+                Audit.log(prefs, "xirmo:tirtir", b.name)
+                refresh()
+            }
+            .setNegativeButton("Maya", null).show()
     }
-    dlg.show()
+    val d = dlg.show()
+    d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+        val p = price.text.toString().replace(",", ".").toDoubleOrNull()
+        val cst = cost.text.toString().replace(",", ".").toDoubleOrNull() ?: 0.0
+        val u = ussd.text.toString().replace(" ", "").trim()
+        val op = ops.getOrElse(cg.checkedChipId - 500) { "" }
+        val nm = name.text.toString().trim()
+        val problem = when {
+            nm.isBlank() -> "Geli magaca xirmada"
+            p == null || p <= 0 -> "Geli lacagta (tusaale 1 ama 0.10)"
+            !validUssd(u) -> "USSD-gu waa inuu ku bilaabmaa * kuna dhammaadaa # — tusaale *928*{phone}*{amount*}#"
+            active.isChecked && db.bundles(true).any { it.id != b?.id && it.operator == op && kotlin.math.abs(it.price - p!!) < 0.001 } ->
+                "Xirmo kale oo ${op.ifBlank { "shirkad la'aan" }} ah ayaa leh lacagtan — automatic-ku ma kala garan karo"
+            else -> null
+        }
+        if (problem != null) { err.text = "⚠️ $problem"; return@setOnClickListener }
+        val isNew = b == null
+        val id = b?.id ?: (1_000_000L + (System.currentTimeMillis() % 1_000_000L))
+        val x = Xirmo(id, nm, p!!, u, replies.text.toString().trim(), active.isChecked, op, cst)
+        db.saveBundle(x)
+        if (prefs.loggedIn) queueBundleOp(prefs, org.json.JSONObject()
+            .put("op", "save").put("id", if (isNew || id >= 1_000_000L) 0 else id).put("localId", id)
+            .put("name", x.name).put("price", x.price).put("cost", x.cost).put("ussd", x.ussd)
+            .put("replies", x.replies).put("active", x.active).put("operator", x.operator))
+        Audit.log(prefs, if (isNew) "xirmo:cusub" else "xirmo:beddel", "${x.name} $${fmt(x.price)}")
+        d.dismiss()
+        android.widget.Toast.makeText(this, "Waa la kaydiyay", android.widget.Toast.LENGTH_SHORT).show()
+        refresh()
+    }
 }
 
+private fun MainActivity.queueBundleOp(prefs: Prefs, op: org.json.JSONObject) {
+    val old = try { org.json.JSONArray(prefs.pendingBundleOps) } catch (e: Exception) { org.json.JSONArray() }
+    // Xirmo cusub oo weli portal-ka aan la gaarsiin → isbeddelkii hore beddel (ha labo noqon)
+    val lid = op.optLong("localId", -1)
+    val arr = org.json.JSONArray()
+    for (i in 0 until old.length()) {
+        val o = old.getJSONObject(i)
+        if (lid >= 1_000_000L && o.optLong("localId", -2) == lid && o.optString("op") == "save") continue
+        arr.put(o)
+    }
+    if (!(op.optString("op") == "del" && lid >= 1_000_000L)) arr.put(op)
+    prefs.pendingBundleOps = arr.toString()
+    SyncManager.syncSoon(this)
+}
 
 fun simLabel(ctx: android.content.Context, slot: Int): String {
     val s = SimHelper.sims(ctx).firstOrNull { it.slot == slot }

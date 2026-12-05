@@ -261,6 +261,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
             put("replies", b.replies); put("active", if (b.active) 1 else 0); put("operator", b.operator); put("cost", b.cost)
         }
         if (b.id == 0L) writableDatabase.insert("bundles", null, v)
+        else if (bundle(b.id) == null) writableDatabase.insert("bundles", null, v.apply { put("id", b.id) })
         else writableDatabase.update("bundles", v, "id=?", arrayOf(b.id.toString()))
     }
 
@@ -371,8 +372,12 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
         val db = writableDatabase
         db.beginTransaction()
         try {
-            for ((old, new) in map) db.execSQL("UPDATE txns SET bundle_id=? WHERE bundle_id=?", arrayOf<Any>(-new, old))
+            for ((old, new) in map) {
+                db.execSQL("UPDATE txns SET bundle_id=? WHERE bundle_id=?", arrayOf<Any>(-new, old))
+                db.execSQL("UPDATE customers SET bundle_id=? WHERE bundle_id=?", arrayOf<Any>(-new, old))
+            }
             db.execSQL("UPDATE txns SET bundle_id=-bundle_id WHERE bundle_id<0")
+            db.execSQL("UPDATE customers SET bundle_id=-bundle_id WHERE bundle_id<0")
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()

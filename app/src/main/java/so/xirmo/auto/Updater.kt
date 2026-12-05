@@ -28,10 +28,66 @@ object Updater {
         return false
     }
 
-    fun available(p: Prefs) = p.updateUrl.startsWith("https://") && p.updateVersion.isNotBlank() && newer(p.updateVersion)
+    private fun portalNewer(p: Prefs) = p.updateUrl.startsWith("https://") && p.updateVersion.isNotBlank() && newer(p.updateVersion)
+    private fun ghNewer(p: Prefs) = p.ghVersion.isNotBlank() && newer(p.ghVersion)
+
+    fun available(p: Prefs) = portalNewer(p) || ghNewer(p)
+
+    /** Nooca la heli karo (kan ugu cusub ee portal-ka iyo GitHub). */
+    fun latestVersion(p: Prefs): String = when {
+        ghNewer(p) && (!portalNewer(p) || newer(p.ghVersion, p.updateVersion)) -> p.ghVersion
+        portalNewer(p) -> p.updateVersion
+        else -> Config.APP_VERSION
+    }
+
+    private fun latestUrl(p: Prefs): String =
+        if (ghNewer(p) && (!portalNewer(p) || newer(p.ghVersion, p.updateVersion))) Config.APK_URL else p.updateUrl
+
+    /**
+     * Check update: GitHub-ka weydii nooca ugu dambeeyay.
+     * silent=true → kaliya haddii nooc cusub jiro ayuu wax muujinayaa (app-ka marka la furo, maalintii hal mar).
+     */
+    fun check(act: Activity, silent: Boolean = false, done: (() -> Unit)? = null) {
+        val p = Prefs(act)
+        if (silent && System.currentTimeMillis() - p.lastUpdateCheck < 6 * 3600_000L) return
+        if (!silent) Toast.makeText(act, "Waa la hubinayaa…", Toast.LENGTH_SHORT).show()
+        Thread {
+            var err: String? = null
+            try {
+                val c = java.net.URL(Config.RELEASE_API).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 15000; c.readTimeout = 15000
+                c.setRequestProperty("Accept", "application/vnd.github+json")
+                c.setRequestProperty("User-Agent", "XirmoAuto/${Config.APP_VERSION}")
+                val code = c.responseCode
+                if (code != 200) throw IllegalStateException("HTTP $code")
+                val body = c.inputStream.bufferedReader().use { it.readText() }
+                val tag = org.json.JSONObject(body).optString("tag_name").removePrefix("v").trim()
+                if (tag.isNotBlank()) p.ghVersion = tag
+                p.lastUpdateCheck = System.currentTimeMillis()
+            } catch (e: Exception) { err = e.message ?: "internet" }
+            act.runOnUiThread {
+                if (act.isFinishing) return@runOnUiThread
+                done?.invoke()
+                when {
+                    available(p) -> com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
+                        .setTitle("Nooc cusub: ${latestVersion(p)}")
+                        .setIcon(R.drawable.ic_download)
+                        .setMessage("Waxaad haysataa ${Config.APP_VERSION}. Ma soo dejisaa oo ma rakibtaa hadda?\nXogtaada (xirmooyin, macaamiil, taariikh) waa ay sii jiraysaa.")
+                        .setPositiveButton("Cusboonaysii") { _, _ -> start(act) }
+                        .setNegativeButton("Hadda maya", null)
+                        .show()
+                    silent -> {}
+                    err != null -> Toast.makeText(act, "Lama hubin karo: $err", Toast.LENGTH_LONG).show()
+                    else -> Toast.makeText(act, "✅ Waxaad haysataa nooca ugu dambeeyay (${Config.APP_VERSION})", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
 
     fun start(act: Activity) {
         val p = Prefs(act)
+        val url = latestUrl(p)
+        val ver = latestVersion(p)
         if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
             Toast.makeText(act, "Ogolow \"Install unknown apps\" Xirmo Auto, kadib mar kale riix Cusboonaysii", Toast.LENGTH_LONG).show()
             act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}")))
@@ -40,8 +96,8 @@ object Updater {
         val file = File(act.getExternalFilesDir(null), "XirmoAuto-update.apk")
         if (file.exists()) file.delete()
         val dm = act.getSystemService(DownloadManager::class.java)
-        val id = dm.enqueue(DownloadManager.Request(Uri.parse(p.updateUrl))
-            .setTitle("Xirmo Auto ${p.updateVersion}")
+        val id = dm.enqueue(DownloadManager.Request(Uri.parse(url))
+            .setTitle("Xirmo Auto $ver")
             .setDescription("Update-ka app-ka")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setDestinationInExternalFilesDir(act, null, "XirmoAuto-update.apk"))

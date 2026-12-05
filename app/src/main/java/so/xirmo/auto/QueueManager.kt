@@ -60,6 +60,7 @@ object QueueManager {
         val prefs = Prefs(ctx)
         if (!License.active(prefs)) return // kirada/internet → app-ku wuu xiran yahay
         if (prefs.deviceRole == "receive") return
+        if (prefs.pinBlocked) return // PIN khaldan → ha isku dayin mar kale (akoonka ayaa xirmi kara)
 
         val db = Db.get(ctx)
         db.resetStuckSending() // job ma socdo, markaas SENDING kasta wuu istaagay
@@ -169,6 +170,8 @@ object QueueManager {
             timeoutTask?.let { main.removeCallbacks(it) }
             timeoutTask = null
 
+            val why = if (success) null else UssdErrors.explain(message)
+            if (why?.kind == "pin") { Prefs(app).pinBlocked = true; Notif.waiting(app, why.text) }
             if (job.kind == "balance") {
                 Balance.record(app, job.operator, job.mask(message))
                 SyncManager.syncSoon(app)
@@ -183,8 +186,8 @@ object QueueManager {
                 if (success) db.update(job.txnId, Status.REFUNDED, "Lacagta waa loo celiyay ✓\n$msg$steps")
                 else {
                     // Dib si automatic ah looma celinayo (laba jeer ha noqon) — dealer-ka ayaa EVC-ga ka hubinaya
-                    db.update(job.txnId, Status.WAITING, "Lacag celinta lama hubin — EVC ka hubi ka hor intaadan mar kale celin:\n$msg$steps")
-                    Notif.waiting(app, "Lacag celinta lama hubin: $msg")
+                    db.update(job.txnId, Status.WAITING, (why?.let { "${it.text}\n" } ?: "Lacag celinta lama hubin — EVC ka hubi ka hor intaadan mar kale celin:\n") + "$msg$steps")
+                    Notif.waiting(app, why?.text ?: "Lacag celinta lama hubin: $msg")
                 }
                 SyncManager.syncSoon(app)
                 main.postDelayed({ kickInternal(app) }, 4000)
@@ -195,8 +198,8 @@ object QueueManager {
                 Balance.afterSend(Prefs(app), job.operator)
             } else {
                 // Si aan labo jeer loo dirin, automatic dib ugama dirno — dealer-ka ayaa hubinaya
-                db.update(job.txnId, Status.WAITING, "Fashil ama lama hubo — akhri jawaabta:\n$msg$steps")
-                Notif.waiting(app, "Dirista ma hubsana: $msg")
+                db.update(job.txnId, Status.WAITING, (why?.let { "${it.text}\n\nJawaabta: " } ?: "Fashil ama lama hubo — akhri jawaabta:\n") + "$msg$steps")
+                Notif.waiting(app, why?.text ?: "Dirista ma hubsana: $msg")
             }
             SyncManager.syncSoon(app)
             // Popup-ka ha xirmo ka hor USSD-ga xiga
