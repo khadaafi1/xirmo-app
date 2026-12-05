@@ -50,7 +50,7 @@ object Updater {
     fun check(act: Activity, silent: Boolean = false, done: (() -> Unit)? = null) {
         val p = Prefs(act)
         if (silent && System.currentTimeMillis() - p.lastUpdateCheck < 6 * 3600_000L) return
-        if (!silent) Toast.makeText(act, "Waa la hubinayaa…", Toast.LENGTH_SHORT).show()
+        if (!silent) Toast.makeText(act, L("Waa la hubinayaa…"), Toast.LENGTH_SHORT).show()
         Thread {
             var err: String? = null
             try {
@@ -77,8 +77,8 @@ object Updater {
                         .setNegativeButton("Hadda maya", null)
                         .show()
                     silent -> {}
-                    err != null -> Toast.makeText(act, "Lama hubin karo: $err", Toast.LENGTH_LONG).show()
-                    else -> Toast.makeText(act, "✅ Waxaad haysataa nooca ugu dambeeyay (${Config.APP_VERSION})", Toast.LENGTH_LONG).show()
+                    err != null -> Toast.makeText(act, L("Lama hubin karo: $err"), Toast.LENGTH_LONG).show()
+                    else -> Toast.makeText(act, L("✅ Waxaad haysataa nooca ugu dambeeyay (${Config.APP_VERSION})"), Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
@@ -89,7 +89,7 @@ object Updater {
         val url = latestUrl(p)
         val ver = latestVersion(p)
         if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(act, "Ogolow \"Install unknown apps\" Xirmo Auto, kadib mar kale riix Cusboonaysii", Toast.LENGTH_LONG).show()
+            Toast.makeText(act, L("Ogolow \"Install unknown apps\" Xirmo Auto, kadib mar kale riix Cusboonaysii"), Toast.LENGTH_LONG).show()
             act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}")))
             return
         }
@@ -101,7 +101,7 @@ object Updater {
             .setDescription("Update-ka app-ka")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setDestinationInExternalFilesDir(act, null, "XirmoAuto-update.apk"))
-        Toast.makeText(act, "Waa la soo dejinayaa…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(act, L("Waa la soo dejinayaa…"), Toast.LENGTH_SHORT).show()
 
         val app = act.applicationContext
         val rx = object : BroadcastReceiver() {
@@ -115,7 +115,7 @@ object Updater {
     }
 
     private fun install(ctx: Context, file: File) {
-        if (!file.exists()) { Toast.makeText(ctx, "Soo dejintu way fashilantay", Toast.LENGTH_LONG).show(); return }
+        if (!file.exists()) { Toast.makeText(ctx, L("Soo dejintu way fashilantay"), Toast.LENGTH_LONG).show(); return }
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
         ctx.startActivity(Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")

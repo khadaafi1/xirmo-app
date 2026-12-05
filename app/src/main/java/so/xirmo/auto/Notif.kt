@@ -40,6 +40,7 @@ object Notif {
     }
 
     fun loginNeeded(ctx: Context) {
+        I18n.init(ctx)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
@@ -53,8 +54,8 @@ object Notif {
         )
         val n = NotificationCompat.Builder(ctx, CH)
             .setSmallIcon(R.drawable.ic_launcher_mono)
-            .setContentTitle("Portal: login mar kale")
-            .setContentText("Fadhigaagu wuu dhacay. Automatic-ku wuu sii shaqeynayaa, laakiin portal-ka lama isku xirayo.")
+            .setContentTitle(L("Portal: login mar kale"))
+            .setContentText(L("Fadhigaagu wuu dhacay. Automatic-ku wuu sii shaqeynayaa, laakiin portal-ka lama isku xirayo."))
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
@@ -62,6 +63,7 @@ object Notif {
     }
 
     fun waiting(ctx: Context, text: String) {
+        I18n.init(ctx)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
@@ -79,8 +81,8 @@ object Notif {
         )
         val n = NotificationCompat.Builder(ctx, CH)
             .setSmallIcon(R.drawable.ic_launcher_mono)
-            .setContentTitle("Waiting list: go'aan ayaa loo baahan yahay")
-            .setContentText(text)
+            .setContentTitle(L("Waiting list: go'aan ayaa loo baahan yahay"))
+            .setContentText(L(text))
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)

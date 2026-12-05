@@ -123,6 +123,7 @@ class MainActivity : AppCompatActivity() {
             if (it.itemId == R.id.action_settings) startActivity(Intent(this, SettingsActivity::class.java))
             true
         }
+        for (i in 0 until nav.menu.size()) nav.menu.getItem(i).let { it.title = L(it.title.toString()) }
         nav.setOnItemSelectedListener { if (it.itemId == R.id.nav_center) false else { tab = it.itemId; refresh(); true } }
         findViewById<View>(R.id.centerFab).setOnClickListener {
             it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); manualSend()
@@ -151,8 +152,12 @@ class MainActivity : AppCompatActivity() {
         nav.selectedItemId = id
     }
 
+    private var createdLang = ""
+
     override fun onResume() {
         super.onResume()
+        if (createdLang.isNotEmpty() && createdLang != Prefs(this).lang) { C.init(this); recreate(); return }
+        createdLang = Prefs(this).lang
         handler.post(ticker)
         QueueManager.kick(this)
     }
@@ -195,13 +200,13 @@ class MainActivity : AppCompatActivity() {
         scroll.addView(col)
         val sv = scroll
 
-        toolbar.title = when (tab) {
+        toolbar.title = L(when (tab) {
             R.id.nav_waiting -> "Waiting list"
             R.id.nav_history -> "Taariikhda"
             R.id.nav_bundles -> "Xirmooyinka"
             R.id.nav_customers -> "Macaamiisha"
             else -> "Xirmo Auto"
-        }
+        })
         when (tab) {
             R.id.nav_waiting -> buildTxns(col, waiting = true)
             R.id.nav_history -> buildTxns(col, waiting = false)
@@ -244,7 +249,7 @@ class MainActivity : AppCompatActivity() {
         }
         col.button("Isku day mar kale", R.drawable.ic_history, outlined = true) {
             SyncManager.syncNow(this)
-            android.widget.Toast.makeText(this, "Waa la hubinayaa…", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, L("Waa la hubinayaa…"), android.widget.Toast.LENGTH_SHORT).show()
             handler.postDelayed({ refresh() }, 4000)
         }
         col.button("Ka bax", R.drawable.ic_error, outlined = true) {

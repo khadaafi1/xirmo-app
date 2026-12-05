@@ -147,7 +147,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         }
         bc.button("Hubi haraaga hadda", R.drawable.ic_history, outlined = true) {
             Balance.forceAll(this)
-            android.widget.Toast.makeText(this, "Haraaga waa la hubinayaa…", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, L("Haraaga waa la hubinayaa…"), android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -393,7 +393,7 @@ private fun MainActivity.moreActions(t: Txn, payer: String) {
         (if (canRefund) "↩  Celi + lacagta u celi $payer ($${fmt(t.amount)})"
          else "↩  Celi + lacag celin (Settings portal-ka: Lacag celin ma dejisna)") to {
             if (!canRefund) {
-                android.widget.Toast.makeText(this, "Admin-ka ha dejiyo \"Lacag celin\" (portal → Settings)", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(this, L("Admin-ka ha dejiyo \"Lacag celin\" (portal → Settings)"), android.widget.Toast.LENGTH_LONG).show()
             } else confirm("U celi $${fmt(t.amount)} number-ka $payer?",
                 "Lacagta waxaa lagu celinayaa USSD (${Operators.of(prefs, payer) ?: ""}) oo PIN-kaaga ah. Hubi number-ka iyo lacagta.") {
                 db.update(t.id, Status.REFUND_QUEUED, "Dealer: lacag celin")
@@ -444,7 +444,7 @@ fun MainActivity.manualSend(pre: Xirmo? = null) {
                 Db.get(this).insertTxn("M" + System.currentTimeMillis(), num, b.price, b.id, Status.sendStatus(prefs), "Gacanta (dealer)", "")
                 Audit.log(prefs, "dir:gacan", "$num → ${b.name}")
                 SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
-                android.widget.Toast.makeText(this, "➤ ${b.name} → $num", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this, L("➤ ${b.name} → $num"), android.widget.Toast.LENGTH_SHORT).show()
                 true
             }
         }
@@ -585,7 +585,7 @@ fun MainActivity.editBundle(b: Xirmo?) {
             .put("name", x.name).put("price", x.price).put("cost", x.cost).put("ussd", x.ussd)
             .put("replies", x.replies).put("active", x.active).put("operator", x.operator))
         Audit.log(prefs, if (isNew) "xirmo:cusub" else "xirmo:beddel", "${x.name} $${fmt(x.price)}")
-        android.widget.Toast.makeText(this, "Waa la kaydiyay", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, L("Waa la kaydiyay"), android.widget.Toast.LENGTH_SHORT).show()
         refresh()
         true
     }, danger = b?.let { bb -> "Tirtir" to {
@@ -668,7 +668,7 @@ fun MainActivity.clearWaitingDialog(list: List<Txn>) {
         val n = db.clearWaiting(onlyZero, "Dealer: waiting list-ka waa la nadiifiyay")
         Audit.log(prefs, "waiting:nadiifi", "$n" + if (onlyZero) " ($0)" else "")
         SyncManager.syncSoon(this); refresh()
-        android.widget.Toast.makeText(this, "✓ $n waa la nadiifiyay", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, L("✓ $n waa la nadiifiyay"), android.widget.Toast.LENGTH_SHORT).show()
         true
     })
     f.show()
@@ -696,7 +696,7 @@ fun MainActivity.learnSuccessDialog(reply: String) {
         if (p.length < 4) { f.error("Ugu yaraan 4 xaraf"); false }
         else {
             prefs.learnSuccess(p)
-            android.widget.Toast.makeText(this, "✓ La bartay: \"$p\"", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(this, L("✓ La bartay: \"$p\""), android.widget.Toast.LENGTH_LONG).show()
             true
         }
     }, secondary = "Maya" to {})

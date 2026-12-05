@@ -74,9 +74,9 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
         val til = TextInputLayout(act, null, com.google.android.material.R.attr.textInputOutlinedStyle).apply {
             boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
             setBoxCornerRadii(act.dp(16f), act.dp(16f), act.dp(16f), act.dp(16f))
-            this.hint = label
-            if (hint.isNotBlank()) placeholderText = hint
-            if (helper != null) helperText = helper
+            this.hint = L(label)
+            if (hint.isNotBlank()) placeholderText = L(hint)
+            if (helper != null) helperText = L(helper)
             boxStrokeColor = C.PRIMARY
             setBoxBackgroundColor(C.CARD)
             if (icon != null) {
@@ -98,7 +98,7 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
 
     /** Sanduuq macluumaad ah (midab khafiif ah). */
     fun info(s: String, color: Int = C.INFO, bold: Boolean = false): TextView = TextView(act).apply {
-        text = s; textSize = 13f; setTextColor(if (color == C.MUTED) C.TEXT else color)
+        text = L(s); textSize = 13f; setTextColor(if (color == C.MUTED) C.TEXT else color)
         if (bold) setTypeface(typeface, Typeface.BOLD)
         setLineSpacing(0f, 1.15f)
         setPadding(act.dp(14), act.dp(12), act.dp(14), act.dp(12))
@@ -120,7 +120,7 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
         options.forEachIndexed { i, s ->
             cg.addView(Chip(act).apply {
                 id = View.generateViewId(); tag = i
-                text = s; isCheckable = true; isCheckedIconVisible = false
+                text = L(s); isCheckable = true; isCheckedIconVisible = false
                 chipBackgroundColor = bg; setTextColor(fg); chipStrokeWidth = 0f
                 shapeAppearanceModel = shapeAppearanceModel.withCornerSize(act.dp(14f))
                 chipMinHeight = act.dp(44f); textSize = 14f
@@ -135,13 +135,13 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
     fun error(s: String?) {
         if (err.parent == null) body.addView(err, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(12) })
-        err.text = s ?: ""
+        err.text = L(s ?: "")
         err.visibility = if (s.isNullOrBlank()) View.GONE else View.VISIBLE
     }
 
     private fun btn(s: String, style: Int, icon: Int?): MaterialButton =
         (if (style == 0) MaterialButton(act) else MaterialButton(act, null, style)).apply {
-            text = s; isAllCaps = false; textSize = 15f
+            text = L(s); isAllCaps = false; textSize = 15f
             cornerRadius = act.dp(28); minHeight = act.dp(56)
             if (icon != null) { this.icon = ContextCompat.getDrawable(act, icon); iconPadding = act.dp(8); iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START }
         }

@@ -50,6 +50,7 @@ object C {
 
     /** Ka wac Activity kasta onCreate (ka hor inta aan shaashadda la dhisin). */
     fun init(ctx: Context) {
+        I18n.init(ctx)
         dark = (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         if (dark) {
@@ -82,7 +83,7 @@ fun Activity.scrollPage(title: String = ""): LinearLayout {
     var bar: View? = null
     if (title.isNotBlank()) {
         bar = com.google.android.material.appbar.MaterialToolbar(this).apply {
-            this.title = title
+            this.title = L(title)
             setTitleTextColor(C.TEXT)
             setBackgroundColor(C.BG)
             setTitleTextAppearance(context, com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
@@ -115,7 +116,7 @@ private fun Activity.onBackPressedDispatcherCompat() {
 fun LinearLayout.text(
     s: String, size: Float = 15f, bold: Boolean = false, color: Int = C.TEXT
 ): TextView = TextView(context).apply {
-    text = s
+    text = L(s)
     textSize = size
     setTextColor(color)
     if (bold) setTypeface(typeface, Typeface.BOLD)
@@ -136,7 +137,7 @@ fun LinearLayout.button(
     val b = if (outlined)
         MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
     else MaterialButton(context)
-    b.text = s
+    b.text = L(s)
     b.isAllCaps = false
     b.cornerRadius = context.dp(28)          // Material 3 Expressive: badhan pill ah
     b.minHeight = context.dp(54)
@@ -157,8 +158,8 @@ fun LinearLayout.input(
     val til = TextInputLayout(context).apply {
         boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
         setBoxCornerRadii(context.dp(16f), context.dp(16f), context.dp(16f), context.dp(16f))
-        this.hint = label
-        if (hint.isNotBlank()) placeholderText = hint
+        this.hint = L(label)
+        if (hint.isNotBlank()) placeholderText = L(hint)
         layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = context.dp(10) }
     }
     val et = TextInputEditText(til.context).apply {
@@ -174,7 +175,7 @@ fun Context.dp(v: Float) = v * resources.displayMetrics.density
 
 fun LinearLayout.check(label: String, value: Boolean): CompoundButton =
     MaterialSwitch(context).apply {
-        text = label
+        text = L(label)
         isChecked = value
         setTextColor(C.TEXT)
         layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = context.dp(8) }
@@ -243,7 +244,7 @@ fun LinearLayout.icon(res: Int, tint: Int, sizeDp: Int = 40, circle: Boolean = t
 
 /** Calaamad yar (pill/badge). */
 fun LinearLayout.pill(s: String, color: Int): TextView = TextView(context).apply {
-    text = s
+    text = L(s)
     textSize = 12f
     setTextColor(color)
     setTypeface(typeface, Typeface.BOLD)

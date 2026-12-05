@@ -97,7 +97,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?) {
                     .put("bundleId", bid ?: "").put("payPhones", JSONArray(payers))
                     .apply { if (g != null && g.custId.isBlank()) put("oldPayPhones", JSONArray(g.payPhones)) })
                 Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dp" + (bid?.let { " (xirmo $it)" } ?: ""))
-                Toast.makeText(this, "Waa la kaydiyay", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, L("Waa la kaydiyay"), Toast.LENGTH_SHORT).show()
                 refresh()
                 true
             }

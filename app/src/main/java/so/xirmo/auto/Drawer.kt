@@ -96,13 +96,17 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     item(R.drawable.ic_add, "Xirmo cusub") { editBundle(null) }
     item(R.drawable.ic_money, "Hubi haraaga") {
         Balance.forceAll(this)
-        android.widget.Toast.makeText(this, "Haraaga waa la hubinayaa…", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, L("Haraaga waa la hubinayaa…"), android.widget.Toast.LENGTH_SHORT).show()
     }
 
     label("Qalabka")
     item(R.drawable.ic_settings, "Settings") { startActivity(Intent(this, SettingsActivity::class.java)) }
     item(R.drawable.ic_check, "Ogolaanshaha (USSD, SMS…)") { startActivity(Intent(this, PermissionsActivity::class.java)) }
     item(R.drawable.ic_download, "Check update") { Updater.check(this) }
+    item(R.drawable.ic_info, if (I18n.en) "🌐  Af-Soomaali" else "🌐  English") {
+        prefs.lang = if (I18n.en) "so" else "en"
+        C.init(this); recreate()
+    }
     item(R.drawable.ic_info, "Caawimaad / La xiriir") {
         MaterialAlertDialogBuilder(this)
             .setTitle("Xirmo Auto ${Config.APP_VERSION}")

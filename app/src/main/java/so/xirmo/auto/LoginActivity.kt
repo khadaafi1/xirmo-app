@@ -42,7 +42,16 @@ class LoginActivity : AppCompatActivity() {
             setPadding(dp(24), dp(48), dp(24), dp(64))
         }
         root.addView(head)
-        head.icon(R.drawable.ic_sms, C.WHITE, 60)
+        val top = head.row()
+        top.icon(R.drawable.ic_sms, C.WHITE, 60)
+        top.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        top.addView(android.widget.TextView(this).apply {
+            text = if (I18n.en) "🌐 Soomaali" else "🌐 English"; textSize = 14f; setTextColor(C.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(20f); setColor(alpha(C.WHITE, 40)) }
+            setOnClickListener { prefs.lang = if (I18n.en) "so" else "en"; C.init(this@LoginActivity); recreate() }
+        })
         head.text("Xirmo Auto", 28f, bold = true, color = C.WHITE).setPadding(0, dp(14), 0, dp(2))
         head.text("Ku gal username iyo password-ka portal-ka.", 15f, color = alpha(C.WHITE, 225))
         ViewCompat.setOnApplyWindowInsetsListener(scrollView) { _, insets ->

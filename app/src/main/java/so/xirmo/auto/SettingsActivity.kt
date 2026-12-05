@@ -12,6 +12,16 @@ class SettingsActivity : AppCompatActivity() {
         C.init(this)
         val page = scrollPage("Settings")
         val p = Prefs(this)
+        page.text(if (I18n.en) "Language" else "Luqadda", 18f, bold = true)
+        val langRow = page.row()
+        listOf("so" to "Af-Soomaali", "en" to "English").forEach { (code, label) ->
+            val b = com.google.android.material.button.MaterialButton(this,
+                null, if (p.lang == code) com.google.android.material.R.attr.materialButtonStyle else com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            b.text = label; b.isAllCaps = false; b.cornerRadius = dp(22)
+            b.setOnClickListener { if (p.lang != code) { p.lang = code; C.init(this); recreate() } }
+            langRow.addView(b, android.widget.LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = dp(8) })
+        }
+        page.divider()
 
         // --- Akoonka / portal-ka ---
         val acc = page.card()
@@ -108,7 +118,7 @@ class SettingsActivity : AppCompatActivity() {
             val cur = senders.text.toString().split(",").map { it.trim() }.filter { it.isNotEmpty() }
             val add = Prefs.SUGGEST_SENDERS.split(",").map { it.trim() }.filter { s -> cur.none { it.equals(s, true) } }
             senders.setText((cur + add).joinToString(", "))
-            Toast.makeText(this, "Ku dar ${add.size} • riix Kaydi. Ka saar kuwa aanad isticmaalin.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, L("Ku dar ${add.size} • riix Kaydi. Ka saar kuwa aanad isticmaalin."), Toast.LENGTH_LONG).show()
         }
         page.text("⚠️ Kaliya SMS ka yimid magacan ayaa la aaminayaa. Tani waxay ka hortagtaa SMS been ah.", 12f)
         val must = page.input("SMS-ku waa inuu leeyahay (regex)", p.mustContain)
@@ -168,7 +178,7 @@ class SettingsActivity : AppCompatActivity() {
             roles.getOrNull(roleGroup.checkedRadioButtonId - 100)?.let { p.deviceRole = it.first }
             SyncManager.syncSoon(this)
             pin.setText("")
-            Toast.makeText(this, "Waa la kaydiyay", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, L("Waa la kaydiyay"), Toast.LENGTH_SHORT).show()
         }
         page.button("Regex-yada ku celi default", R.drawable.ic_history, outlined = true) {
             must.setText(Prefs.DEF_MUST_CONTAIN); amount.setText(Prefs.DEF_AMOUNT)
