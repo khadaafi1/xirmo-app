@@ -68,67 +68,52 @@ fun MainActivity.editCustomer(g: CustomerGroup?) {
     val db = Db.get(this)
     val bundles = db.bundles(true)
 
-    val box = vbox()
-    val name = box.input("Magaca macmiilka", g?.name ?: "", hint = "Cali Maxamed")
-    val data = box.input("Number-ka data-da lagu shubo", g?.dataPhone ?: "", InputType.TYPE_CLASS_PHONE, "62xxxxxxx")
-    val pays = box.input("Numbarada lacagta (kala saar comma)", g?.payPhones?.joinToString(", ") ?: "",
-        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, "61xxxxxxx, 90xxxxxxx")
-    box.text("Number-ka data-da sidoo kale lacag wuu ka soo diri karaa (si toos ah ayaa loogu darayaa).", 12f, color = C.MUTED)
-    box.text("Xirmada uu rabo:", 14f, bold = true).setPadding(0, dp(12), 0, 0)
-    val group = RadioGroup(this)
-    group.addView(RadioButton(this).apply { id = 1; text = "Lacagta ayaa go'aamisa"; isChecked = g?.bundleId == null })
-    bundles.forEachIndexed { i, b ->
-        group.addView(RadioButton(this).apply {
-            id = i + 2
-            text = "${b.name} — $${fmt(b.price)}" + (if (b.operator.isNotBlank()) " (${b.operator})" else "")
-            isChecked = g?.bundleId == b.id
-        })
-    }
-    box.addView(group)
+    val f = FormSheet(this, if (g == null) "Macmiil cusub" else "Wax ka beddel macmiilka",
+        "Numbarada lacagta → number-ka data-da", R.drawable.ic_people, C.PRIMARY2)
+    val name = f.field("Magaca macmiilka", g?.name ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS,
+        "Cali Maxamed", R.drawable.ic_people)
+    val data = f.field("Number-ka data-da lagu shubo", g?.dataPhone ?: "", InputType.TYPE_CLASS_PHONE, "62xxxxxxx", R.drawable.ic_send)
+    val pays = f.field("Numbarada lacagta laga soo diro", g?.payPhones?.filter { it != g.dataPhone }?.joinToString(", ") ?: "",
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, "61xxxxxxx, 90xxxxxxx", R.drawable.ic_money,
+        helper = "EVC, eDahab, MyCash… kala saar comma. Number-ka data-da si toos ah ayaa loogu darayaa.")
+    f.section("Xirmada uu rabo")
+    val opts = listOf("Lacagta ayaa go'aamisa") + bundles.map { b -> "${b.name} · $${fmt(b.price)}" + (if (b.operator.isNotBlank()) " · ${b.operator}" else "") }
+    val pick = f.chips(opts, (bundles.indexOfFirst { it.id == g?.bundleId } + 1).coerceAtLeast(0))
+    f.info("Haddii lacagtu la mid tahay qiimaha xirmadiisa → isla xirmadaas. Haddii kale → xirmada lacagtaas ku beegan.", C.INFO)
 
-    val dlg = MaterialAlertDialogBuilder(this)
-        .setTitle(if (g == null) "Macmiil cusub" else "Wax ka beddel macmiilka")
-        .setIcon(R.drawable.ic_people)
-        .setView(android.widget.ScrollView(this).apply { addView(box) })
-        .setPositiveButton("Kaydi", null)
-        .setNegativeButton("Jooji", null)
-    if (g != null) dlg.setNeutralButton("Tirtir") { _, _ ->
+    f.actions("Kaydi macmiilka", R.drawable.ic_check, onPrimary = {
+        val dp = SmsParser.normalizePhone(prefs, data.text.toString().trim())
+        val payers = (splitPhones(prefs, pays.text.toString()) + dp).filter { it.length >= 7 }.distinct()
+        val clash = payers.mapNotNull { p -> db.customerFor(p)?.takeIf { it.key != g?.key }?.let { p to it } }.firstOrNull()
+        when {
+            dp.length < 7 -> { f.error("📞 Geli number-ka data-da"); false }
+            clash != null -> { f.error("⚠️ ${clash.first} wuxuu horey ugu jiraa macmiil kale (${clash.second.name.ifBlank { clash.second.dataPhone }})"); false }
+            else -> {
+                val bid = bundles.getOrNull(pick() - 1)?.id
+                val id = g?.custId?.ifBlank { null } ?: UUID.randomUUID().toString().take(8)
+                val nm = name.text.toString().trim()
+                db.saveCustomerGroup(g?.key, payers.map { Customer(it, dp, nm, bid, id) })
+                queueCustomerOp(prefs, JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", dp)
+                    .put("bundleId", bid ?: "").put("payPhones", JSONArray(payers))
+                    .apply { if (g != null && g.custId.isBlank()) put("oldPayPhones", JSONArray(g.payPhones)) })
+                Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dp" + (bid?.let { " (xirmo $it)" } ?: ""))
+                Toast.makeText(this, "Waa la kaydiyay", Toast.LENGTH_SHORT).show()
+                refresh()
+                true
+            }
+        }
+    }, danger = g?.let { gg -> "Tirtir" to {
         MaterialAlertDialogBuilder(this)
-            .setMessage("Ma hubtaa inaad tirtirayso ${g.name.ifBlank { g.dataPhone }}?")
+            .setMessage("Ma hubtaa inaad tirtirayso ${gg.name.ifBlank { gg.dataPhone }}?")
             .setPositiveButton("Tirtir") { _, _ ->
-                db.deleteCustomerGroup(g.key)
-                queueCustomerOp(prefs, JSONObject().put("op", "del").put("id", g.custId)
-                    .put("payPhones", JSONArray(g.payPhones)))
-                Audit.log(prefs, "macmiil:tirtir", g.dataPhone)
+                db.deleteCustomerGroup(gg.key)
+                queueCustomerOp(prefs, JSONObject().put("op", "del").put("id", gg.custId).put("payPhones", JSONArray(gg.payPhones)))
+                Audit.log(prefs, "macmiil:tirtir", gg.dataPhone)
                 refresh()
             }
             .setNegativeButton("Maya", null).show()
-    }
-    val d = dlg.show()
-    d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-        val dp = SmsParser.normalizePhone(prefs, data.text.toString().trim())
-        val payers = (splitPhones(prefs, pays.text.toString()) + dp).filter { it.length >= 7 }.distinct()
-        if (dp.length < 7) { Toast.makeText(this, "Geli number-ka data-da", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
-        // Number lacag hal macmiil oo keliya ayuu yeelan karaa
-        val clash = payers.mapNotNull { p -> db.customerFor(p)?.takeIf { it.key != g?.key }?.let { p to it } }.firstOrNull()
-        if (clash != null) {
-            Toast.makeText(this, "${clash.first} wuxuu horey ugu jiraa macmiil kale (${clash.second.name.ifBlank { clash.second.dataPhone }})",
-                Toast.LENGTH_LONG).show()
-            return@setOnClickListener
-        }
-        val idx = group.checkedRadioButtonId - 2
-        val bid = bundles.getOrNull(idx)?.id
-        val id = g?.custId?.ifBlank { null } ?: UUID.randomUUID().toString().take(8)
-        val nm = name.text.toString().trim()
-        db.saveCustomerGroup(g?.key, payers.map { Customer(it, dp, nm, bid, id) })
-        queueCustomerOp(prefs, JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", dp)
-            .put("bundleId", bid ?: "").put("payPhones", JSONArray(payers))
-            .apply { if (g != null && g.custId.isBlank()) put("oldPayPhones", JSONArray(g.payPhones)) })
-        Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dp" + (bid?.let { " (xirmo $it)" } ?: ""))
-        d.dismiss()
-        Toast.makeText(this, "Waa la kaydiyay", Toast.LENGTH_SHORT).show()
-        refresh()
-    }
+    } })
+    f.show()
 }
 
 private fun MainActivity.queueCustomerOp(prefs: Prefs, op: JSONObject) {

@@ -339,49 +339,39 @@ fun MainActivity.decide(t: Txn) {
     val prefs = Prefs(this)
     val bundles = db.bundles(true)
     val payer = t.payer.ifBlank { t.phone }
-    val box = vbox()
-    box.text(t.sms.ifBlank { "SMS ma jiro" }, 13f, color = C.MUTED)
-    if (t.note.isNotBlank()) box.text(t.note.substringBefore("— Tallaabooyinka"), 13f, bold = true, color = C.WARNING)
-    if (t.attempts > 0 || t.note.contains("Fashil") || t.note.contains("lama hubin"))
-        box.text("⚠️ Hore ayaa loo isku dayay${if (t.attempts > 0) " (${t.attempts + 1} jeer)" else ""}. Marka hore macmiilka ama fariinta shirkadda ka hubi in xirmadu aysan bixin.",
-            13f, bold = true, color = C.DANGER)
-    box.text("Lacagta: $payer", 12f, color = C.MUTED)
-    val phone = box.input("Number-ka datada", t.phone, PHONE)
-    box.text("Dooro xirmada:", 14f, bold = true).setPadding(0, dp(12), 0, 0)
-    val group = RadioGroup(this)
-    bundles.forEachIndexed { i, b ->
-        group.addView(RadioButton(this).apply {
-            id = i + 1
-            text = "${b.name} — $${fmt(b.price)}"
-            isChecked = b.id == t.bundleId
-        })
-    }
-    box.addView(group)
-    val retry = t.attempts > 0 || t.note.contains("Fashil") || t.note.contains("lama hubin")
-
-    MaterialAlertDialogBuilder(this)
-        .setTitle("Lacag la helay: $${fmt(t.amount)}")
-        .setView(box)
-        .setPositiveButton(if (retry) "Dir mar kale" else "Dir") { _, _ ->
-            val idx = group.checkedRadioButtonId - 1
-            val num = SmsParser.normalizePhone(prefs, phone.text.toString())
-            if (idx !in bundles.indices || num.isBlank()) return@setPositiveButton
-            val b = bundles[idx]
-            MaterialAlertDialogBuilder(this)
-                .setTitle(if (retry) "Dir mar kale?" else "Xaqiiji")
-                .setMessage("U dir ${b.name} number-ka $num?" + if (retry) "\n\nHubi in markii hore aysan bixin — haddii kale macmiilku laba xirmo ayuu helayaa." else "")
-                .setPositiveButton("Haa, dir") { _, _ ->
-                    if (retry) db.bumpAttempts(t.id)
-                    db.update(t.id, Status.sendStatus(prefs), if (retry) "Dealer: dib ayaa loo diray (retry)" else "Dealer ayaa ansixiyay", b.id, num)
-                    Audit.log(prefs, if (retry) "retry" else "dir", "$payer $${fmt(t.amount)} → $num (${b.name})")
-                    SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
-                }
-                .setNegativeButton("Maya", null)
-                .show()
+    val retry = t.attempts > 0 || t.note.contains("Fashil") || t.note.contains("lama hubin") || t.note.contains("Jawaabta:")
+    val f = FormSheet(this, "Lacag la helay", "Ka timid $payer  •  ${DateFormat.format("dd/MM HH:mm", t.created)}",
+        R.drawable.ic_money, C.WARNING, badge = "$" + fmt(t.amount))
+    if (t.note.isNotBlank()) f.info(t.note.substringBefore("— Tallaabooyinka").trim(), C.WARNING, bold = true)
+    if (retry) f.info("⚠️ Hore ayaa loo isku dayay${if (t.attempts > 0) " (${t.attempts + 1} jeer)" else ""}. Marka hore macmiilka ama fariinta shirkadda ka hubi in xirmadu aysan bixin.", C.DANGER, bold = true)
+    if (t.sms.isNotBlank()) f.info("💬 " + t.sms, C.MUTED)
+    val phone = f.field("Number-ka data-da lagu shubo", t.phone, PHONE, "", R.drawable.ic_people)
+    f.section("Dooro xirmada")
+    val pick = f.chips(bundles.map { b -> "${b.name} · $${fmt(b.price)}" + (if (b.operator.isNotBlank()) " · ${b.operator}" else "") },
+        bundles.indexOfFirst { it.id == t.bundleId })
+    f.actions(if (retry) "Dir mar kale" else "Dir xirmada", R.drawable.ic_send, onPrimary = {
+        val num = SmsParser.normalizePhone(prefs, phone.text.toString())
+        val b = bundles.getOrNull(pick())
+        when {
+            num.length < 7 -> { f.error("📞 Geli number-ka data-da"); false }
+            b == null -> { f.error("🏷 Dooro xirmada"); false }
+            else -> {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(if (retry) "Dir mar kale?" else "Xaqiiji")
+                    .setMessage("U dir ${b.name} number-ka $num?" + if (retry) "\n\nHubi in markii hore aysan bixin — haddii kale macmiilku laba xirmo ayuu helayaa." else "")
+                    .setPositiveButton("Haa, dir") { _, _ ->
+                        if (retry) db.bumpAttempts(t.id)
+                        db.update(t.id, Status.sendStatus(prefs), if (retry) "Dealer: dib ayaa loo diray (retry)" else "Dealer ayaa ansixiyay", b.id, num)
+                        Audit.log(prefs, if (retry) "retry" else "dir", "$payer $${fmt(t.amount)} → $num (${b.name})")
+                        SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
+                        f.dlg.dismiss()
+                    }
+                    .setNegativeButton("Maya", null).show()
+                false
+            }
         }
-        .setNeutralButton("Ka badan…") { _, _ -> moreActions(t, payer) }
-        .setNegativeButton("Xir", null)
-        .show()
+    }, secondary = "Ka badan…" to { moreActions(t, payer) })
+    f.show()
 }
 
 /** Waa la diray • Celi + lacag celi • Celi oo keliya */
@@ -434,34 +424,28 @@ fun MainActivity.manualSend(pre: Xirmo? = null) {
             .setPositiveButton("OK") { _, _ -> selectTab(R.id.nav_bundles) }.show()
         return
     }
-    val box = vbox()
-    val phone = box.input("Number-ka macmiilka", type = PHONE, hint = "61xxxxxxx")
-    box.text("Xirmada:", 14f, bold = true).setPadding(0, dp(12), 0, 0)
-    val group = RadioGroup(this)
-    bundles.forEachIndexed { i, b ->
-        group.addView(RadioButton(this).apply { id = i + 1; text = "${b.name} — $${fmt(b.price)}" + (if (b.operator.isNotBlank()) " (${b.operator})" else ""); isChecked = pre?.id == b.id })
-    }
-    box.addView(group)
-
-    MaterialAlertDialogBuilder(this)
-        .setTitle("Dir xirmo gacanta")
-        .setIcon(R.drawable.ic_send)
-        .setView(box)
-        .setPositiveButton("Dir") { _, _ ->
-            val num = SmsParser.normalizePhone(Prefs(this), phone.text.toString())
-            val idx = group.checkedRadioButtonId - 1
-            if (num.isBlank() || idx !in bundles.indices) return@setPositiveButton
-            val b = bundles[idx]
-            Db.get(this).insertTxn(
-                "M" + System.currentTimeMillis(), num, b.price, b.id, Status.sendStatus(Prefs(this)), "Gacanta (dealer)", ""
-            )
-            Audit.log(Prefs(this), "dir:gacan", "$num → ${b.name}")
-            SyncManager.syncSoon(this)
-            QueueManager.kick(this)
-            refresh()
+    val prefs = Prefs(this)
+    val f = FormSheet(this, "Dir xirmo", "Gacan ahaan ugu dir macmiil", R.drawable.ic_send)
+    val phone = f.field("Number-ka macmiilka", "", PHONE, "61xxxxxxx", R.drawable.ic_people)
+    f.section("Dooro xirmada")
+    val pick = f.chips(bundles.map { b -> "${b.name} · $${fmt(b.price)}" + (if (b.operator.isNotBlank()) " · ${b.operator}" else "") },
+        bundles.indexOfFirst { it.id == pre?.id })
+    f.actions("Dir hadda", R.drawable.ic_send, onPrimary = {
+        val num = SmsParser.normalizePhone(prefs, phone.text.toString())
+        val b = bundles.getOrNull(pick())
+        when {
+            num.length < 7 -> { f.error("📞 Geli number-ka macmiilka"); false }
+            b == null -> { f.error("🏷 Dooro xirmada"); false }
+            else -> {
+                Db.get(this).insertTxn("M" + System.currentTimeMillis(), num, b.price, b.id, Status.sendStatus(prefs), "Gacanta (dealer)", "")
+                Audit.log(prefs, "dir:gacan", "$num → ${b.name}")
+                SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
+                android.widget.Toast.makeText(this, "➤ ${b.name} → $num", android.widget.Toast.LENGTH_SHORT).show()
+                true
+            }
         }
-        .setNegativeButton("Jooji", null)
-        .show()
+    })
+    f.show()
 }
 
 // ===================== Xirmooyinka =====================
@@ -550,49 +534,34 @@ fun validUssd(s: String) = Regex("^[*#].*#$").matches(s.replace(" ", ""))
 fun MainActivity.editBundle(b: Xirmo?) {
     val prefs = Prefs(this)
     val db = Db.get(this)
-    val box = vbox()
-    val name = box.input("Magaca xirmada", b?.name ?: "", hint = "1GB 30 maalmood")
-    box.text("Shirkadda (SIM-ka lagu diro)", 14f, bold = true).setPadding(0, dp(12), 0, 0)
+    val f = FormSheet(this, if (b == null) "Xirmo cusub" else "Wax ka beddel xirmada",
+        "Lacagta macmiilku soo diro → xirmada USSD-ga lagu diro", R.drawable.ic_tag)
+    val name = f.field("Magaca xirmada", b?.name ?: "", InputType.TYPE_CLASS_TEXT, "1GB 30 maalmood", R.drawable.ic_tag)
+    f.section("Shirkadda (SIM-ka lagu diro)")
     val ops = listOf("") + Operators.list(prefs).map { it.name }
-    val cg = com.google.android.material.chip.ChipGroup(this).apply { isSingleSelection = true; isSelectionRequired = true }
-    ops.forEachIndexed { i, op ->
-        cg.addView(com.google.android.material.chip.Chip(this).apply {
-            id = 500 + i; text = op.ifBlank { "SIM default" }; isCheckable = true
-            isChecked = (b?.operator ?: "") == op
-        })
+    val opPick = f.chips(ops.map { it.ifBlank { "SIM default" } }, ops.indexOf(b?.operator ?: "").coerceAtLeast(0))
+    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    f.body.addView(row)
+    val price = f.field("Lacagta (USD)", b?.price?.let { fmt(it) } ?: "", NUM_DECIMAL, "1", R.drawable.ic_money)
+    val cost = f.field("Qiimaha iibsiga", b?.cost?.takeIf { it > 0 }?.let { fmt(it) } ?: "", NUM_DECIMAL, "0.90", R.drawable.ic_trending,
+        helper = "Faa'iidada ayaa laga xisaabiyaa")
+    // labada goobood isku saf
+    listOf(price, cost).forEach { e ->
+        val til = (e.parent?.parent as? View) ?: return@forEach
+        f.body.removeView(til)
+        row.addView(til, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (e === price) marginEnd = dp(6) else marginStart = dp(6); topMargin = dp(10) })
     }
-    if (cg.checkedChipId == View.NO_ID) cg.check(500)
-    box.addView(cg)
-    val price = box.input("Lacagta macmiilku bixiyo (USD)", b?.price?.let { fmt(it) } ?: "", NUM_DECIMAL, "1")
-    val cost = box.input("Qiimaha aad ku iibsato (faa'iidada)", b?.cost?.takeIf { it > 0 }?.let { fmt(it) } ?: "", NUM_DECIMAL, "0.90")
-    val ussd = box.input("USSD code", b?.ussd ?: "", InputType.TYPE_CLASS_TEXT, "*928*{phone}*{amount*}#")
-    val replies = box.input("Jawaabaha (kala saar |) — ikhtiyaari", b?.replies ?: "", hint = "{pin}  ama  1|{phone}|{pin}")
-    val active = box.check("Shidan (automatic ayaa loo isticmaalayaa)", b?.active ?: true)
-    val err = box.text("", 13f, bold = true, color = C.DANGER)
+    val ussd = f.field("USSD code", b?.ussd ?: "", InputType.TYPE_CLASS_TEXT, "*928*{phone}*{amount*}#", R.drawable.ic_send,
+        helper = "{phone} number  •  {amount*} lacagta (0*10)  •  {pin} PIN")
+    val replies = f.field("Jawaabaha popup-ka (ikhtiyaari)", b?.replies ?: "", InputType.TYPE_CLASS_TEXT, "{pin}  ama  1|{phone}|{pin}", R.drawable.ic_sms,
+        helper = "Kala saar |  — madhan haddii koodhku hal mar yahay")
+    val active = f.body.check("Shidan — automatic ayaa loo isticmaalayaa", b?.active ?: true)
 
-    val dlg = MaterialAlertDialogBuilder(this)
-        .setTitle(if (b == null) "Xirmo cusub" else "Wax ka beddel xirmada")
-        .setIcon(R.drawable.ic_tag)
-        .setView(android.widget.ScrollView(this).apply { addView(box) })
-        .setPositiveButton("Kaydi", null)
-        .setNegativeButton("Jooji", null)
-    if (b != null) dlg.setNeutralButton("Tirtir") { _, _ ->
-        MaterialAlertDialogBuilder(this)
-            .setMessage("Ma hubtaa inaad tirtirayso ${b.name}?")
-            .setPositiveButton("Tirtir") { _, _ ->
-                db.deleteBundle(b.id)
-                if (prefs.loggedIn) queueBundleOp(prefs, org.json.JSONObject().put("op", "del").put("id", b.id).put("localId", b.id))
-                Audit.log(prefs, "xirmo:tirtir", b.name)
-                refresh()
-            }
-            .setNegativeButton("Maya", null).show()
-    }
-    val d = dlg.show()
-    d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+    f.actions("Kaydi xirmada", R.drawable.ic_check, onPrimary = {
         val p = price.text.toString().replace(",", ".").toDoubleOrNull()
         val cst = cost.text.toString().replace(",", ".").toDoubleOrNull() ?: 0.0
         val u = ussd.text.toString().replace(" ", "").trim()
-        val op = ops.getOrElse(cg.checkedChipId - 500) { "" }
+        val op = ops.getOrElse(opPick()) { "" }
         val nm = name.text.toString().trim()
         val problem = when {
             nm.isBlank() -> "Geli magaca xirmada"
@@ -602,7 +571,7 @@ fun MainActivity.editBundle(b: Xirmo?) {
                 "Xirmo kale oo ${op.ifBlank { "shirkad la'aan" }} ah ayaa leh lacagtan — automatic-ku ma kala garan karo"
             else -> null
         }
-        if (problem != null) { err.text = "⚠️ $problem"; return@setOnClickListener }
+        if (problem != null) { f.error("⚠️ $problem"); return@actions false }
         val isNew = b == null
         val id = b?.id ?: (1_000_000L + (System.currentTimeMillis() % 1_000_000L))
         val x = Xirmo(id, nm, p!!, u, replies.text.toString().trim(), active.isChecked, op, cst)
@@ -612,10 +581,21 @@ fun MainActivity.editBundle(b: Xirmo?) {
             .put("name", x.name).put("price", x.price).put("cost", x.cost).put("ussd", x.ussd)
             .put("replies", x.replies).put("active", x.active).put("operator", x.operator))
         Audit.log(prefs, if (isNew) "xirmo:cusub" else "xirmo:beddel", "${x.name} $${fmt(x.price)}")
-        d.dismiss()
         android.widget.Toast.makeText(this, "Waa la kaydiyay", android.widget.Toast.LENGTH_SHORT).show()
         refresh()
-    }
+        true
+    }, danger = b?.let { bb -> "Tirtir" to {
+        MaterialAlertDialogBuilder(this)
+            .setMessage("Ma hubtaa inaad tirtirayso ${bb.name}?")
+            .setPositiveButton("Tirtir") { _, _ ->
+                db.deleteBundle(bb.id)
+                if (prefs.loggedIn) queueBundleOp(prefs, org.json.JSONObject().put("op", "del").put("id", bb.id).put("localId", bb.id))
+                Audit.log(prefs, "xirmo:tirtir", bb.name)
+                refresh()
+            }
+            .setNegativeButton("Maya", null).show()
+    } })
+    f.show()
 }
 
 private fun MainActivity.queueBundleOp(prefs: Prefs, op: org.json.JSONObject) {
