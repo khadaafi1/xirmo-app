@@ -11,8 +11,8 @@ android {
         applicationId = "so.xirmo.auto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 41
-        versionName = "3.8.1"
+        versionCode = 42
+        versionName = "3.8.2"
     }
     buildTypes {
         release { isMinifyEnabled = false }

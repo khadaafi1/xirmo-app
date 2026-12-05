@@ -21,7 +21,9 @@ class Prefs(ctx: Context) {
 
     companion object {
         const val DEF_MUST_CONTAIN = "(?i)(heshay|helay|received)"
-        const val DEF_AMOUNT = "\\$\\s?([0-9]+(?:[.,][0-9]+)?)"
+        // "$5", "USD 0.10", "USD1.78", "5 USD" — kan ugu horreeya ayaa la qaataa (haraaga ka dib ayuu yimaadaa)
+        const val DEF_AMOUNT = "(?i)(?:\\$|usd)\\s?([0-9]+(?:[.,][0-9]+)?)|([0-9]+(?:[.,][0-9]+)?)\\s?usd"
+        const val OLD_AMOUNT = "\\$\\s?([0-9]+(?:[.,][0-9]+)?)"
         const val DEF_PHONE = "(?<![0-9])(\\+?252[0-9]{9}|0?[0-9]{9})(?![0-9])"
         const val DEF_TXID = "(?i)(?:tix|tixraac|ref|txn|trans(?:action)? ?id|id)\\s*[:#]?\\s*([A-Za-z0-9]{4,})"
         const val DEF_SUCCESS = "guul,waad ku guuleysatay,waxaad u dirtay,la diray,successful,success"
@@ -41,7 +43,7 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putString("must", v).apply()
 
     var amountRegex: String
-        get() = sp.getString("amount", DEF_AMOUNT) ?: DEF_AMOUNT
+        get() = (sp.getString("amount", DEF_AMOUNT) ?: DEF_AMOUNT).let { if (it == OLD_AMOUNT) DEF_AMOUNT else it }
         set(v) = sp.edit().putString("amount", v).apply()
 
     var phoneRegex: String
