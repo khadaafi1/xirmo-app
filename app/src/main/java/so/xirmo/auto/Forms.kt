@@ -57,9 +57,9 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
         tcol.text(title, 20f, bold = true).letterSpacing = -0.01f
         if (subtitle.isNotBlank()) tcol.text(subtitle, 13f, color = C.MUTED)
         if (badge != null) head.addView(TextView(act).apply {
-            text = badge; textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(C.PRIMARY)
+            text = badge; textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(C.WHITE)
             setPadding(act.dp(12), act.dp(6), act.dp(12), act.dp(6))
-            background = GradientDrawable().apply { cornerRadius = act.dp(14f); setColor(C.ACCENT) }
+            background = GradientDrawable().apply { cornerRadius = act.dp(14f); setColor(C.PRIMARY2) }
         })
         err = TextView(act).apply {
             textSize = 13f; setTextColor(C.DANGER); setTypeface(typeface, Typeface.BOLD); visibility = View.GONE

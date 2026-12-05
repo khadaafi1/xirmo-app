@@ -25,11 +25,45 @@ object Incoming {
     private val REG = Regex("(?i)^\\s*(REG|DIIWAAN|XIRMO)\\s*[:\\-]?\\s*(\\+?[0-9][0-9 ]{7,15})\\s*$")
     private const val DAY = 86_400_000L
 
+    private val SENT = Regex("(?i)(u dirtay|u shubtay|ku shubtay|lagu shubay|la shubay|waad iibsatay|waxaad iibsatay|la iibsaday|" +
+        "la hawlgeliyay|hawlgeliyay|you have sent|has been sent|sent to|transferred|purchased|you have bought|activated|successfully)")
+    private val RECEIVED = Regex("(?i)(heshay|helay|received|you have received)")
+
+    /** Number-yada shirkaddu SMS ku xaqiijisay (number → waqti) — haddii SMS-ku yimaado ka hor intaan popup-ku dhammaan */
+    private val recent = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    fun confirmedRecently(phone: String, withinMs: Long = 180_000L): Boolean {
+        val t = recent[phone.takeLast(9)] ?: return false
+        return System.currentTimeMillis() - t < withinMs
+    }
+
+    /** SMS "waxaad u dirtay / lagu shubay … 710000594" → dalabka la isku dayay ee number-kaas → DONE. */
+    private fun confirmSent(ctx: Context, address: String, body: String): String? {
+        // Kaliya shirkad (magac ama short code) — ma aha number caadi ah (macmiil ma been abuuri karo)
+        val a = address.trim()
+        val official = a.any { it.isLetter() } || a.filter { it.isDigit() }.length in 1..6 || SmsParser.senderTrusted(Prefs(ctx), a)
+        if (!official) return null
+        if (!SENT.containsMatchIn(body) || RECEIVED.containsMatchIn(body)) return null
+        val digits = body.filter { it.isDigit() }
+        val db = Db.get(ctx)
+        val since = System.currentTimeMillis() - 20 * 60_000L
+        val cands = (db.txns(Status.WAITING, 50) + db.txns(Status.SENDING, 20))
+            .filter { it.updated >= since && it.phone.length >= 7 && digits.contains(it.phone.takeLast(9)) }
+        cands.forEach { recent[it.phone.takeLast(9)] = System.currentTimeMillis() }
+        val t = cands.filter { it.status == Status.WAITING && it.note.contains("Tallaabooyinka USSD") }
+            .maxByOrNull { it.updated } ?: return if (cands.isNotEmpty()) "Xaqiijin SMS: ${cands.first().phone} (wali waa la dirayaa)" else null
+        db.update(t.id, Status.DONE, "✅ Shirkadda ayaa SMS ku xaqiijisay:\n$body\n\n— hore —\n${t.note}")
+        Audit.log(Prefs(ctx), "xaqiijin:sms", "${t.phone} $${fmt(t.amount)}")
+        SyncManager.syncSoon(ctx)
+        return "Xaqiijin: ${t.phone} → Waa la diray ✅"
+    }
+
     data class Decision(val bundle: Xirmo?, val dataPhone: String, val status: String, val note: String)
 
     /** Waxaa loo isticmaalaa SMS dhab ah iyo tijaabada Settings-ka. Wuxuu soo celiyaa sharaxaad. */
     fun handle(ctx: Context, address: String, body: String, simName: String = ""): String {
         val prefs = Prefs(ctx)
+        // SMS-ka shirkadda ee xaqiijinaya in xirmadu/lacagtu baxday → dalabka Waiting-ka ku jira "Waa la diray ✅"
+        confirmSent(ctx, address, body)?.let { return it }
         if (prefs.deviceRole == "send") return "La iska dhaafay: taleefankan wuxuu diraa xirmada oo keliya"
 
         REG.find(body.trim())?.let { m -> return register(ctx, address, m.groupValues[2]) }

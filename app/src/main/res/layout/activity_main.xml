@@ -56,7 +56,7 @@
                 app:maxImageSize="28dp"
                 app:shapeAppearanceOverlay="@style/Xirmo.Round"
                 app:backgroundTint="@color/primary"
-                app:tint="@color/accent"
+                app:tint="@color/fab_icon"
                 app:srcCompat="@drawable/ic_send" />
         </FrameLayout>
     </FrameLayout>

@@ -1,16 +1,17 @@
 <resources>
-    <!-- Xirmo: cagaar mugdi ah (forest) + dahab (amber) — naqshad u gaar ah -->
-    <color name="primary">#0F3D3E</color>
-    <color name="primary_dark">#0A2B2C</color>
-    <color name="primary_container">#DDEFE7</color>
-    <color name="on_primary_container">#0A2B2C</color>
-    <color name="accent">#F2A541</color>
-    <color name="bg">#F2F6F4</color>
+    <!-- Xirmo: buluug badeed (navy) + cad -->
+    <color name="primary">#1E3A8A</color>
+    <color name="primary_dark">#172554</color>
+    <color name="primary_container">#DBE7FF</color>
+    <color name="on_primary_container">#172554</color>
+    <color name="accent">#3B82F6</color>
+    <color name="bg">#F5F8FF</color>
     <color name="surface">#FFFFFF</color>
-    <color name="on_bg">#102624</color>
-    <color name="nav_bg">#0F3D3E</color>
-    <color name="nav_icon">#8A9E9B</color>
-    <color name="nav_icon_on">#0F3D3E</color>
-    <color name="primary_icon">#0F3D3E</color>
-    <color name="splash_bg">#0F3D3E</color>
+    <color name="on_bg">#0B1B3F</color>
+    <color name="nav_bg">#FFFFFF</color>
+    <color name="nav_icon">#94A3B8</color>
+    <color name="nav_icon_on">#1E3A8A</color>
+    <color name="fab_icon">#FFFFFF</color>
+    <color name="primary_icon">#1E3A8A</color>
+    <color name="splash_bg">#1E3A8A</color>
 </resources>

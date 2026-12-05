@@ -35,7 +35,7 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     head.addView(TextView(this).apply {
         text = initials; textSize = 22f; gravity = Gravity.CENTER
         setTextColor(C.PRIMARY); setTypeface(typeface, Typeface.BOLD)
-        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.ACCENT) }
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.WHITE) }
     }, LinearLayout.LayoutParams(dp(60), dp(60)))
     head.text(name, 19f, bold = true, color = C.WHITE).setPadding(0, dp(14), 0, 0)
     val role = when (prefs.userRole) { "admin" -> "Admin"; "superadmin" -> "Superadmin"; else -> "Dealer" }
@@ -49,8 +49,8 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
     chip("v${Config.APP_VERSION}", alpha(C.WHITE, 40), C.WHITE)
     val left = License.daysLeft(prefs)
-    if (prefs.licenseExpires > 0) chip("Kiro: $left maalmood", if (left <= 30) C.ACCENT else alpha(C.WHITE, 40), if (left <= 30) C.PRIMARY else C.WHITE)
-    if (Updater.available(prefs)) chip("Update ✦", C.ACCENT, C.PRIMARY)
+    if (prefs.licenseExpires > 0) chip("Kiro: $left maalmood", if (left <= 30) C.ACCENT else alpha(C.WHITE, 40), if (left <= 30) C.WHITE else C.WHITE)
+    if (Updater.available(prefs)) chip("Update ✦", C.WHITE, C.PRIMARY)
 
     // ---------- Shay (item) ----------
     fun item(icon: Int, label: String, selected: Boolean = false, badge: Int = 0, danger: Boolean = false, onClick: () -> Unit) {
@@ -73,7 +73,7 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
         r.text(label, 15f, bold = selected, color = if (danger) C.DANGER else C.TEXT)
             .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         if (badge > 0) r.addView(TextView(this).apply {
-            text = if (badge > 99) "99+" else "$badge"; textSize = 11f; setTextColor(C.PRIMARY); setTypeface(typeface, Typeface.BOLD)
+            text = if (badge > 99) "99+" else "$badge"; textSize = 11f; setTextColor(C.WHITE); setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER; minWidth = dp(26)
             setPadding(dp(8), dp(3), dp(8), dp(3))
             background = GradientDrawable().apply { cornerRadius = dp(20f); setColor(C.ACCENT) }

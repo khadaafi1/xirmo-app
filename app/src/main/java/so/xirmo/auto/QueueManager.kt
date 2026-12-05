@@ -165,11 +165,17 @@ object QueueManager {
     fun finish(ctx: Context, success: Boolean, message: String) {
         val app = ctx.applicationContext
         main.post {
-            val job = current ?: return@post
+            val job0 = current ?: return@post
+            val job = job0
             current = null
             timeoutTask?.let { main.removeCallbacks(it) }
             timeoutTask = null
 
+            var success = success
+            if (!success && job.kind == "send") {
+                val ph = Db.get(app).txn(job.txnId)?.phone.orEmpty()
+                if (ph.isNotBlank() && Incoming.confirmedRecently(ph)) success = true // SMS-ka shirkadda ayaa xaqiijiyay
+            }
             val why = if (success) null else UssdErrors.explain(message)
             if (why?.kind == "pin") { Prefs(app).pinBlocked = true; Notif.waiting(app, why.text) }
             if (job.kind == "balance") {
