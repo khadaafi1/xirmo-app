@@ -169,6 +169,7 @@ object I18n {
             "Dakhliga 12-kii bilood" to "Revenue, last 12 months",
             "Kiradu waxay dhacaysaa" to "Rental expires",
             "Macmiilka ugu sarreeya" to "Top customer",
+            "warbixin iyo taageero" to "reports and support",
             "Caawimaad / La xiriir" to "Help / Contact",
             "Celi + lacagta u celi" to "Reject + refund",
             "Wax ka beddel xirmada" to "Edit bundle",
@@ -226,6 +227,7 @@ object I18n {
             "Kiro firfircoon" to "Active rental",
             "Dhowaan dhacaya" to "Expiring soon",
             "Ku xir Telegram" to "Connect Telegram",
+            "xirmo la diray" to "bundles sent",
             "Baro jawaabtan" to "Learn this reply",
             "Ku dar macmiil" to "Add customer",
             "Lacag la helay" to "Payment received",
@@ -251,6 +253,7 @@ object I18n {
             "Safka ku jira" to "In queue",
             "La gudbinayaa" to "Forwarding",
             "Lacag-bixinno" to "Payments",
+            "Xirmo Portal" to "Xirmo Portal",
             "Dir mar kale" to "Resend",
             "Eeg dhammaan" to "View all",
             "Hubi haraaga" to "Check balance",
@@ -267,6 +270,7 @@ object I18n {
             "Taleefannada" to "Phones",
             "Ogeysiisyada" to "Announcements",
             "Ogolaanshaha" to "Permissions",
+            "lacag celin" to "refund",
             "Waan fahmay" to "Got it",
             "Xirmo cusub" to "New bundle",
             "Dir xirmada" to "Send bundle",
@@ -284,6 +288,9 @@ object I18n {
             "Xirmooyinka" to "Bundles",
             "Macaamiisha" to "Customers",
             "Lacag celin" to "Refund",
+            "Xirmo Auto" to "Xirmo Auto",
+            "la celiyay" to "rejected",
+            "Bixi sanad" to "Pay a year",
             "Habka USSD" to "USSD mode",
             "Hadda maya" to "Not now",
             "Nooc cusub" to "New version",
@@ -301,6 +308,7 @@ object I18n {
             "Shirkadaha" to "Operators",
             "Ogeysiisyo" to "Announcements",
             "Superadmin" to "Superadmin",
+            "XirmoAuto" to "XirmoAuto",
             "Dir hadda" to "Send now",
             "Ka badan…" to "More…",
             "maalintii" to "per day",
@@ -319,6 +327,8 @@ object I18n {
             "Dib u xir" to "Close again",
             "ilbiriqsi" to "seconds",
             "saacadood" to "hours",
+            "la diray" to "sent",
+            "faa'iido" to "profit",
             "Haa, dir" to "Yes, send",
             "Sanadkan" to "This year",
             "La amray" to "Ordered",
@@ -331,6 +341,7 @@ object I18n {
             "Jawaabta" to "Reply",
             "Tallaabo" to "Step",
             "maalmood" to "days",
+            "bilaash" to "free",
             "Qalabka" to "Tools",
             "Bogagga" to "Pages",
             "Kharash" to "Cost",
@@ -346,6 +357,8 @@ object I18n {
             "Ka saar" to "Remove",
             "daqiiqo" to "minutes",
             "macmiil" to "customer",
+            "sugaya" to "waiting",
+            "oo hel" to "and get",
             "Dirid…" to "Sending…",
             "Celin…" to "Refunding…",
             "Dakhli" to "Revenue",
@@ -384,6 +397,13 @@ object I18n {
             "Kiro" to "Rental",
             "Ilaa" to "To",
             "jeer" to "times",
+            "Axd" to "Sun",
+            "Isn" to "Mon",
+            "Tal" to "Tue",
+            "Arb" to "Wed",
+            "Kha" to "Thu",
+            "Jim" to "Fri",
+            "Sab" to "Sat",
             "Gal" to "Log in",
             "Xir" to "Close",
             "Dir" to "Send",
@@ -393,9 +413,12 @@ object I18n {
 
     fun t(s: String): String {
         if (!en || s.isEmpty()) return s
+        // Laba marxaladood: weedh kasta calaamad (marker) → dabadeed English (si aan mar labaad loo tarjumin)
         var o = s
-        for ((re, e) in pairs) if (o.contains(re)) o = re.replace(o, Regex.escapeReplacement(e))
-        return o
+        val out = ArrayList<String>()
+        for ((re, e) in pairs) if (o.contains(re)) o = re.replace(o) { out.add(e); "\u0001${out.size - 1}\u0002" }
+        if (out.isEmpty()) return o
+        return Regex("\u0001(\\d+)\u0002").replace(o) { out[it.groupValues[1].toInt()] }
     }
 
     fun t(s: CharSequence?): CharSequence? = if (!en || s == null || s !is String) s else t(s)
