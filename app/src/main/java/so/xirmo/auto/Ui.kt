@@ -28,8 +28,10 @@ import com.google.android.material.textfield.TextInputLayout
 
 // Midabbada app-ka — light iyo dark mode (si toos ah, sida taleefanka loo dejiyay)
 object C {
-    var PRIMARY = 0xFF4F46E5.toInt()
-    var PRIMARY2 = 0xFF7C3AED.toInt()
+    var PRIMARY = 0xFF5B3426.toInt()
+    var PRIMARY2 = 0xFF9A5A41.toInt()
+    /** Kaararka xirmooyinka (casaan khafiif ah) */
+    var ROSE = 0xFFF6E7E1.toInt()
     var SUCCESS = 0xFF10B981.toInt()
     var WARNING = 0xFFF59E0B.toInt()
     var DANGER = 0xFFEF4444.toInt()
@@ -39,7 +41,7 @@ object C {
     var MUTED = 0xFF64748B.toInt()
     var BORDER = 0xFFE2E8F0.toInt()
     var CARD = 0xFFFFFFFF.toInt()
-    var BG = 0xFFF5F6FB.toInt()
+    var BG = 0xFFF8F2EE.toInt()
     val WHITE = 0xFFFFFFFF.toInt()
     var dark = false
         private set
@@ -49,15 +51,15 @@ object C {
         dark = (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         if (dark) {
-            PRIMARY = 0xFF818CF8.toInt(); PRIMARY2 = 0xFFA78BFA.toInt(); SUCCESS = 0xFF34D399.toInt(); WARNING = 0xFFFBBF24.toInt()
+            PRIMARY = 0xFFE0B4A2.toInt(); PRIMARY2 = 0xFFB07A64.toInt(); SUCCESS = 0xFF34D399.toInt(); WARNING = 0xFFFBBF24.toInt()
             DANGER = 0xFFF87171.toInt(); INFO = 0xFF38BDF8.toInt(); PURPLE = 0xFFC084FC.toInt()
-            TEXT = 0xFFE2E8F0.toInt(); MUTED = 0xFF94A3B8.toInt(); BORDER = 0xFF1E2333.toInt(); CARD = 0xFF141826.toInt()
-            BG = 0xFF0B0D17.toInt()
+            TEXT = 0xFFF3E9E4.toInt(); MUTED = 0xFFB8A59D.toInt(); BORDER = 0xFF3A2C27.toInt(); CARD = 0xFF211816.toInt()
+            BG = 0xFF140E0C.toInt(); ROSE = 0xFF2E201C.toInt()
         } else {
-            PRIMARY = 0xFF4F46E5.toInt(); PRIMARY2 = 0xFF7C3AED.toInt(); SUCCESS = 0xFF10B981.toInt(); WARNING = 0xFFF59E0B.toInt()
+            PRIMARY = 0xFF5B3426.toInt(); PRIMARY2 = 0xFF9A5A41.toInt(); SUCCESS = 0xFF10B981.toInt(); WARNING = 0xFFF59E0B.toInt()
             DANGER = 0xFFEF4444.toInt(); INFO = 0xFF0EA5E9.toInt(); PURPLE = 0xFFA855F7.toInt()
-            TEXT = 0xFF0F172A.toInt(); MUTED = 0xFF64748B.toInt(); BORDER = 0xFFE2E8F0.toInt(); CARD = 0xFFFFFFFF.toInt()
-            BG = 0xFFF5F6FB.toInt()
+            TEXT = 0xFF2B1A14.toInt(); MUTED = 0xFF8A766D.toInt(); BORDER = 0xFFEEE2DB.toInt(); CARD = 0xFFFFFFFF.toInt()
+            BG = 0xFFF8F2EE.toInt(); ROSE = 0xFFF6E7E1.toInt()
         }
     }
 }

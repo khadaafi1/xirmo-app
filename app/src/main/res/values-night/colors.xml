@@ -1,11 +1,10 @@
 <resources>
-    <!-- Dark mode: si toos ah marka taleefanka dark mode laga shido -->
-    <color name="primary">#818CF8</color>
-    <color name="primary_dark">#0B0D17</color>
-    <color name="primary_container">#2E2A6B</color>
-    <color name="on_primary_container">#E0E7FF</color>
-    <color name="bg">#0B0D17</color>
-    <color name="surface">#141826</color>
-    <color name="on_bg">#E2E8F0</color>
-    <color name="splash_bg">#0B0D17</color>
+    <color name="primary">#E0B4A2</color>
+    <color name="primary_dark">#140E0C</color>
+    <color name="primary_container">#4A2E24</color>
+    <color name="on_primary_container">#F8E6DE</color>
+    <color name="bg">#140E0C</color>
+    <color name="surface">#211816</color>
+    <color name="on_bg">#F3E9E4</color>
+    <color name="splash_bg">#140E0C</color>
 </resources>

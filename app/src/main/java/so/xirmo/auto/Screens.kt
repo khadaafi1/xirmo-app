@@ -103,6 +103,24 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         Triple(R.drawable.ic_people, "Macmiil") { editCustomer(null) }
     ))
 
+    // --- Xirmooyinka (grid) — riix si aad gacanta ugu dirto ---
+    val shop = db.bundles(true)
+    if (shop.isNotEmpty()) {
+        val hdr = col.row()
+        hdr.text("Xirmooyinka", 17f, bold = true).apply { setPadding(dp(4), dp(8), 0, dp(10)) }
+            .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        hdr.text("Eeg dhammaan ›", 13f, bold = true, color = C.PRIMARY).setOnClickListener { selectTab(R.id.nav_bundles) }
+        shop.take(4).chunked(2).forEach { pair ->
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) }
+            }
+            col.addView(r)
+            pair.forEachIndexed { i, b -> bundleTile(r, b, i == 0) { manualSend(b) } }
+            if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(6) })
+        }
+    }
+
     // --- Update cusub ---
     if (Updater.available(prefs)) {
         val u = col.card(bg = alpha(C.INFO, 26), stroke = false)
@@ -409,7 +427,7 @@ private fun MainActivity.confirm(title: String, msg: String, ok: () -> Unit) {
         .show()
 }
 
-fun MainActivity.manualSend() {
+fun MainActivity.manualSend(pre: Xirmo? = null) {
     val bundles = Db.get(this).bundles(true)
     if (bundles.isEmpty()) {
         MaterialAlertDialogBuilder(this).setMessage("Marka hore xirmo ku dar (Xirmooyin).")
@@ -421,7 +439,7 @@ fun MainActivity.manualSend() {
     box.text("Xirmada:", 14f, bold = true).setPadding(0, dp(12), 0, 0)
     val group = RadioGroup(this)
     bundles.forEachIndexed { i, b ->
-        group.addView(RadioButton(this).apply { id = i + 1; text = "${b.name} — $${fmt(b.price)}" })
+        group.addView(RadioButton(this).apply { id = i + 1; text = "${b.name} — $${fmt(b.price)}" + (if (b.operator.isNotBlank()) " (${b.operator})" else ""); isChecked = pre?.id == b.id })
     }
     box.addView(group)
 
@@ -470,22 +488,17 @@ fun MainActivity.buildBundles(col: LinearLayout) {
         col.emptyState(R.drawable.ic_tag, "Weli xirmo ma jirto",
             "Riix \"Ku dar xirmo\": magaca, shirkadda, lacagta iyo USSD-ga lagu diro.")
     }
-    var lastOp: String? = null
-    for (b in bundles) {
-        if (b.operator != lastOp) { col.sectionTitle(b.operator.ifBlank { "Shirkad la'aan" }); lastOp = b.operator }
-        val c = col.card { editBundle(b) }
-        c.row().apply {
-            icon(R.drawable.ic_tag, if (b.active) C.PRIMARY else C.MUTED, 46)
-            val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-            addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
-            t.text(b.name, 16f, bold = true)
-            t.text(b.ussd, 12f, color = C.MUTED).typeface = android.graphics.Typeface.MONOSPACE
-            if (b.replies.isNotBlank()) t.text("↳ ${b.replies}", 12f, color = C.MUTED).typeface = android.graphics.Typeface.MONOSPACE
-            val r = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-            addView(r)
-            r.text("$" + fmt(b.price), 22f, bold = true, color = C.PRIMARY).gravity = Gravity.END
-            if (b.cost > 0) r.text("+$" + fmt(b.price - b.cost), 12f, bold = true, color = C.SUCCESS).gravity = Gravity.END
-            r.pill(if (b.active) "Shidan" else "Dansan", if (b.active) C.SUCCESS else C.MUTED)
+    // Kaararka xirmooyinka: laba-laba (grid), shirkad kasta qayb gaar ah
+    bundles.groupBy { it.operator }.forEach { (op, list) ->
+        col.sectionTitle(op.ifBlank { "Shirkad la'aan" } + "  ·  ${list.size}")
+        list.chunked(2).forEach { pair ->
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) }
+            }
+            col.addView(r)
+            pair.forEachIndexed { i, b -> bundleTile(r, b, i == 0) }
+            if (pair.size == 1) r.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(6) })
         }
     }
 
@@ -499,6 +512,36 @@ fun MainActivity.buildBundles(col: LinearLayout) {
             "USSD-gu waa inuu ku bilaabmaa * kuna dhammaadaa #. Xirmo kasta marka hore ku tijaabi \"Dir xirmo\" iyo number-kaaga.",
         13f
     )
+}
+
+/** Kaar xirmo (grid): calaamad shirkad sare, magaca dhexda, qiimaha hoose. */
+fun MainActivity.bundleTile(row: LinearLayout, b: Xirmo, first: Boolean, onClick: (() -> Unit)? = null) {
+    val card = com.google.android.material.card.MaterialCardView(this).apply {
+        radius = dp(22f); cardElevation = 0f; strokeWidth = 0
+        setCardBackgroundColor(if (b.active) C.ROSE else alpha(C.MUTED, 30))
+        isClickable = true; isFocusable = true
+        setOnClickListener { if (onClick != null) onClick() else editBundle(b) }
+        layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (first) marginEnd = dp(6) else marginStart = dp(6) }
+    }
+    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14)) }
+    card.addView(col)
+    row.addView(card)
+    // calaamadda sare (bunni madow, qoraal cad)
+    col.addView(android.widget.TextView(this).apply {
+        text = (b.operator.ifBlank { "XIRMO" }).uppercase()
+        textSize = 10f; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = 0.06f
+        setPadding(dp(10), dp(4), dp(10), dp(4))
+        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(8f); setColor(C.PRIMARY) }
+    }, LinearLayout.LayoutParams(WRAP, WRAP))
+    col.text(b.name, 20f, bold = true).apply {
+        gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(18)); maxLines = 2
+        ellipsize = android.text.TextUtils.TruncateAt.END; letterSpacing = -0.01f
+    }
+    val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    col.addView(bottom, LinearLayout.LayoutParams(MATCH, WRAP))
+    bottom.text("$ " + fmt(b.price), 18f, bold = true, color = C.PRIMARY).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+    bottom.pill(if (b.active) "Shidan" else "Dansan", if (b.active) C.SUCCESS else C.MUTED)
+    if (b.cost > 0) col.text("Faa'iido +$" + fmt(b.price - b.cost), 11f, bold = true, color = C.SUCCESS)
 }
 
 /** USSD sax ah? (* … #) */
