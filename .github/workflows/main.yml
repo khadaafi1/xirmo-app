@@ -55,11 +55,16 @@ jobs:
             echo "::error::Secrets-ka keystore-ka ma jiraan. Ku dar: Settings → Secrets and variables → Actions (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)"
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > release.jks
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > release.jks 2>err.txt || { echo "::error::KEYSTORE_BASE64 sax ma aha (base64 decode): $(cat err.txt)"; exit 1; }
+          echo "jks size: $(stat -c%s release.jks)"
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          $BT/zipalign -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          U=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          [ -n "$U" ] || { echo "::error::APK lama helin: $(ls -R app/build/outputs | head -20 | tr '\n' ' ')"; exit 1; }
+          $BT/zipalign -p -f 4 "$U" aligned.apk 2>err.txt || { echo "::error::zipalign: $(tail -3 err.txt | tr '\n' ' ')"; exit 1; }
+          A=$(printf '%s' "$KEY_ALIAS" | tr -d ' \r\n'); [ -n "$A" ] || A=xirmo
           $BT/apksigner sign --ks release.jks --ks-pass env:KEYSTORE_PASSWORD \
-            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD --out XirmoAuto.apk aligned.apk
+            --ks-key-alias "$A" --key-pass env:KEY_PASSWORD --out XirmoAuto.apk aligned.apk 2>err.txt \
+            || { echo "::error::apksigner (jks $(stat -c%s release.jks) bytes, pw len ${#KEYSTORE_PASSWORD}/${#KEY_PASSWORD}): $(tail -4 err.txt | tr '\n' ' ')"; exit 1; }
           $BT/apksigner verify XirmoAuto.apk
           rm release.jks
 
