@@ -86,12 +86,9 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             toolbar.setPadding(0, b.top, 0, 0)
-            v.setPadding(0, 0, 0, b.bottom)
             insetTop = b.top; insetBottom = b.bottom   // bar-ka hoose ee sabaynaya → ka sarreeya navigation bar-ka
             insets
         }
-        // Bar-ka hoose (pill) ha qaadan padding-ka system-ka (wuu dheeraan lahaa)
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.nav)) { n, _ -> n.setPadding(0, 0, 0, 0); WindowInsetsCompat.CONSUMED }
 
         // Pull-to-refresh + bog scroll ah oo joogto ah
         scroll = NestedScrollView(this).apply { clipToPadding = false; setPadding(0, 0, 0, dp(80)) }
@@ -126,7 +123,10 @@ class MainActivity : AppCompatActivity() {
             if (it.itemId == R.id.action_settings) startActivity(Intent(this, SettingsActivity::class.java))
             true
         }
-        nav.setOnItemSelectedListener { tab = it.itemId; refresh(); true }
+        nav.setOnItemSelectedListener { if (it.itemId == R.id.nav_center) false else { tab = it.itemId; refresh(); true } }
+        findViewById<View>(R.id.centerFab).setOnClickListener {
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); manualSend()
+        }
         handleIntent(intent)
         SyncManager.start(this)
         Updater.check(this, silent = true) { refresh() }
@@ -142,6 +142,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun selectTab(id: Int) {
+        if (id == R.id.nav_history) { // Taariikh: bar-ka hoose kuma jirto
+            nav.menu.setGroupCheckable(0, true, false)
+            for (i in 0 until nav.menu.size()) nav.menu.getItem(i).isChecked = false
+            nav.menu.setGroupCheckable(0, true, true)
+            tab = id; refresh(); return
+        }
         nav.selectedItemId = id
     }
 
@@ -170,6 +176,7 @@ class MainActivity : AppCompatActivity() {
         val lic = License.state(prefs)
         if (lic != License.State.OK) {      // 🔒 kirada ama internet
             nav.visibility = android.view.View.GONE
+            findViewById<View>(R.id.navWrap).visibility = View.GONE
             fab.visibility = View.GONE
             toolbar.title = "Xirmo Auto"
             drawer.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
@@ -177,8 +184,9 @@ class MainActivity : AppCompatActivity() {
             return
         }
         nav.visibility = android.view.View.VISIBLE
+        findViewById<View>(R.id.navWrap).visibility = View.VISIBLE
         drawer.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
-        fab.visibility = if (tab == R.id.nav_dashboard || tab == R.id.nav_waiting) View.VISIBLE else View.GONE
+        fab.visibility = View.GONE // "Dir xirmo" → badhanka dhexe ee bar-ka hoose
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

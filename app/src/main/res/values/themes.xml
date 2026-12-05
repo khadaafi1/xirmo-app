@@ -18,7 +18,11 @@
         <item name="shapeAppearanceCornerExtraLarge">@style/Shape.Xirmo.ExtraLarge</item>
     </style>
     <style name="Xirmo.NavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
-        <item name="android:color">@color/accent</item>
+        <item name="android:color">@color/primary_container</item>
+    </style>
+    <style name="Xirmo.Round" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
     </style>
     <style name="Shape.Xirmo.Large" parent="">
         <item name="cornerFamily">rounded</item>

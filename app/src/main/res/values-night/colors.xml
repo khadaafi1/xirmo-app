@@ -8,7 +8,7 @@
     <color name="surface">#13201E</color>
     <color name="on_bg">#E4F0EC</color>
     <color name="nav_bg">#1A2E2B</color>
-    <color name="nav_icon">#99FFFFFF</color>
+    <color name="nav_icon">#8DA5A0</color>
     <color name="nav_icon_on">#0B1514</color>
     <color name="splash_bg">#0B1514</color>
 </resources>
