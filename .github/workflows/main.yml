@@ -55,6 +55,9 @@ jobs:
             echo "::error::Secrets-ka keystore-ka ma jiraan. Ku dar: Settings → Secrets and variables → Actions (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)"
             exit 1
           fi
+          cl(){ printf '%s' "$1" | tr -d '\r' | head -1 | sed -E 's/^.*[=:][[:space:]]*//; s/^[[:space:]"'"'"'`]+//; s/[[:space:]"'"'"'`]+$//'; }
+          export KEYSTORE_PASSWORD="$(cl "$KEYSTORE_PASSWORD")" KEY_PASSWORD="$(cl "$KEY_PASSWORD")"
+          [ -n "$KEY_PASSWORD" ] || export KEY_PASSWORD="$KEYSTORE_PASSWORD"
           printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > release.jks 2>err.txt || { echo "::error::KEYSTORE_BASE64 sax ma aha (base64 decode): $(cat err.txt)"; exit 1; }
           echo "jks size: $(stat -c%s release.jks)"
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
