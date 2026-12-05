@@ -14,7 +14,30 @@ import android.view.accessibility.AccessibilityNodeInfo
  */
 class UssdService : AccessibilityService() {
 
+    companion object {
+        @Volatile var instance: UssdService? = null
+            private set
+    }
+
     private val main = Handler(Looper.getMainLooper())
+    private var overlay: ProgressOverlay? = null
+
+    fun showProgress(job: QueueManager.Job, operator: String) {
+        if (!Prefs(this).showProgress) return
+        (overlay ?: ProgressOverlay(this).also { overlay = it }).show(job, operator)
+    }
+    fun hideProgress(ok: Boolean, reason: String?) { overlay?.finish(ok, reason) }
+
+    /** Popup-ka USSD-ga xir (Cancel) — dealer-ka ayaa joojiyay. */
+    fun dismissUssd() {
+        main.post {
+            clickButton(positive = false)
+            main.postDelayed({
+                // Haddii popup-ku weli furan yahay (badhan Cancel ma lahayn) → Back
+                if (isUssdPackage(rootInActiveWindow?.packageName?.toString() ?: "")) performGlobalAction(GLOBAL_ACTION_BACK)
+            }, 500)
+        }
+    }
     private var lastHandled = ""
     private var lastJobId = -1L
 
@@ -22,17 +45,20 @@ class UssdService : AccessibilityService() {
     private val positiveWords = listOf("send", "dir", "reply", "jawaab", "ok", "gudbi", "haa", "yes", "submit")
 
     override fun onServiceConnected() {
+        instance = this
         QueueManager.serviceAlive = true
         QueueManager.kick(this)
         SyncManager.start(this) // service-ku wuu nool yahay xitaa marka app-ka la xiro
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        instance = null; overlay?.hideNow()
         QueueManager.serviceAlive = false
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        instance = null; overlay?.hideNow()
         QueueManager.serviceAlive = false
         super.onDestroy()
     }
@@ -74,6 +100,7 @@ class UssdService : AccessibilityService() {
             lastHandled = message
             val reply = job.replies.removeFirstOrNull()
             job.step(message, reply ?: "(jawaab ma jirto — waa la joojiyay)")
+            overlay?.step(message, reply != null)
             if (reply == null) {
                 clickButton(positive = false)
                 QueueManager.finish(this, false, "USSD-gu wuxuu weydiiyay su'aal aan la filayn:\n$message")

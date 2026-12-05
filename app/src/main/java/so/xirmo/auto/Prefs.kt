@@ -90,6 +90,11 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putInt("ussdStep", v).apply()
 
     /** Jawaab kama dambays ah oo aan khalad la yaqaan ahayn → "Waa la diray" (ha galin Waiting) */
+    /** Kaarka "processing" (Jooji) inta USSD socdo */
+    var showProgress: Boolean
+        get() = sp.getBoolean("showProg", true)
+        set(v) = sp.edit().putBoolean("showProg", v).apply()
+
     var lenientSuccess: Boolean
         get() = sp.getBoolean("lenient", true)
         set(v) = sp.edit().putBoolean("lenient", v).apply()

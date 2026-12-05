@@ -28,8 +28,11 @@ object QueueManager {
         private val pin: String,
         val kind: String = "send",
         val operator: String = "",
-        var silent: Boolean = false
+        var silent: Boolean = false,
+        /** Kaarka "processing": tusaale "1GB · $1 → 710000594" */
+        val title: String = ""
     ) {
+        @Volatile var cancelled = false
         /** Tallaabo kasta oo USSD ah (popup + jawaab) — PIN-ka waa la qariyaa. */
         val log = StringBuilder()
         fun mask(s: String) = if (pin.length >= 3) s.replace(pin, "••••") else s
@@ -99,7 +102,8 @@ object QueueManager {
         val silent = useSilent(prefs, replies)
         if (!silent && !serviceAlive) return // Popup ayuu u baahan yahay, Accessibility-na ma shidna — sug
         db.update(t.id, Status.SENDING, "")
-        current = Job(t.id, replies, prefs.successList(), pin, "send", b.operator, silent)
+        current = Job(t.id, replies, prefs.successList(), pin, "send", b.operator, silent,
+            "${b.name} · $${fmt(t.amount)} → ${t.phone}")
         current?.log?.append("☎ ")?.append(current!!.mask(code))?.append('\n')
         start(ctx, prefs, code, b.operator)
     }
@@ -125,7 +129,8 @@ object QueueManager {
         val silent = useSilent(prefs, replies)
         if (!silent && !serviceAlive) return
         db.update(t.id, Status.REFUNDING, "")
-        current = Job(t.id, replies, prefs.successList(), pin, "refund", check.operator, silent)
+        current = Job(t.id, replies, prefs.successList(), pin, "refund", check.operator, silent,
+            "Lacag celin $${fmt(t.amount)} → $payer")
         current?.log?.append("↩ ")?.append(current!!.mask(code))?.append('\n')
         start(ctx, prefs, code, check.operator)
     }
@@ -138,7 +143,8 @@ object QueueManager {
         val silent = useSilent(prefs, replies)
         if (!silent && !serviceAlive) return
         Balance.markChecked(prefs, check.operator)
-        current = Job(-1, replies, emptyList(), pin, "balance", check.operator, silent)
+        current = Job(-1, replies, emptyList(), pin, "balance", check.operator, silent,
+            "Hubinta haraaga ${check.operator}")
         start(ctx, prefs, fill(check.ussd.trim()), check.operator)
     }
 
@@ -150,6 +156,7 @@ object QueueManager {
         Build.VERSION.SDK_INT >= 26 && prefs.ussdMode != "popup" && replies.isEmpty()
 
     private fun start(ctx: Context, prefs: Prefs, code: String, operator: String) {
+        current?.let { j -> if (j.kind != "balance") UssdService.instance?.showProgress(j, operator) }
         try {
             if (current?.silent == true) sendSilent(ctx, prefs, code, operator)
             else dial(ctx, code, operator, prefs.simIndex)
@@ -159,6 +166,18 @@ object QueueManager {
         }
         timeoutTask = Runnable { finish(ctx, false, "Waqtigii wuu dhamaaday — jawaab USSD lama helin") }
             .also { main.postDelayed(it, prefs.timeoutSec * 1000L) }
+    }
+
+    /** Dealer-ka ayaa riixay "Jooji" kaarka processing-ka. */
+    fun cancel(ctx: Context) {
+        val app = ctx.applicationContext
+        main.post {
+            val job = current ?: return@post
+            job.cancelled = true
+            job.log.append("⛔ Dealer ayaa joojiyay\n")
+            UssdService.instance?.dismissUssd()
+            finish(app, false, "⛔ Dealer ayaa joojiyay (Jooji)")
+        }
     }
 
     /** UssdService ayaa wacda marka popup-kii ugu dambeeyay la akhriyo. */
@@ -181,6 +200,7 @@ object QueueManager {
                     && !message.contains("USSD qarsoon wuu fashilmay")) success = true
             }
             val why = if (success) null else UssdErrors.explain(message)
+            UssdService.instance?.hideProgress(success, if (success) null else (why?.text ?: "Lama hubin — Waiting list"))
             if (why?.kind == "pin") { Prefs(app).pinBlocked = true; Notif.waiting(app, why.text) }
             if (job.kind == "balance") {
                 Balance.record(app, job.operator, job.mask(message))
