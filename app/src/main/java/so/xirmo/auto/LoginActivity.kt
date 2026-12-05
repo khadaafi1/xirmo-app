@@ -73,23 +73,6 @@ class LoginActivity : AppCompatActivity() {
         val user = form.input("Username", prefs.userLogin)
         val pass = form.input("Password", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
 
-        // Server-ka: wuu qarsoon yahay haddii link-gu app-ka ku dhex dhisan yahay
-        val builtIn = Config.PORTAL_URL.isNotBlank()
-        val advToggle = form.text(
-            if (builtIn) "›  Server kale (Advanced)" else "Server URL (portal-ka)", 14f, bold = true, color = C.PRIMARY
-        ).apply { setPadding(0, dp(14), 0, dp(4)) }
-        val advBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        form.addView(advBox)
-        val server = advBox.input("Server URL", prefs.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, "https://script.google.com/macros/s/…/exec")
-        advBox.text(
-            if (builtIn) "Ka tag sidiisa. Kaliya beddel haddii laguu sheego link cusub." else "Geli link-ga portal-ka (/exec ku dhammaada).",
-            12f, color = C.MUTED
-        )
-        advBox.visibility = if (builtIn && prefs.serverUrl == Config.PORTAL_URL) View.GONE else View.VISIBLE
-        advToggle.setOnClickListener {
-            advBox.visibility = if (advBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        }
-
         val btn = form.button("Gal", R.drawable.ic_send) {}
         val err = form.text("", 14f, bold = true, color = C.DANGER)
 
@@ -104,7 +87,7 @@ class LoginActivity : AppCompatActivity() {
         // Promotion-ka superadmin-ka (tusaale "Ku biir kirada sanadlaha") — dadka cusub
         val promoBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, 0) }
         wrap.addView(promoBox)
-        prefs.serverUrl.takeIf { it.startsWith("https://") }?.let { url ->
+        Config.PORTAL_URL.takeIf { it.startsWith("https://") }?.let { url ->
             io.execute {
                 val list = try { Announce.parse(Api.post(url, JSONObject().put("action", "promo")).optJSONArray("announcements")) }
                     catch (e: Exception) { emptyList() }
@@ -115,10 +98,9 @@ class LoginActivity : AppCompatActivity() {
         btn.setOnClickListener {
             val u = user.text.toString().trim()
             val p = pass.text.toString()
-            val url = server.text.toString().trim()
+            val url = Config.PORTAL_URL   // link-ga portal-ka wuxuu ku dhex jiraa app-ka (server kale lama dooran karo)
             err.text = ""
             if (u.isBlank() || p.isBlank()) { err.text = "Geli username iyo password"; return@setOnClickListener }
-            if (!url.startsWith("https://")) { err.text = "Server URL waa inuu ku bilaabmaa https://"; advBox.visibility = View.VISIBLE; return@setOnClickListener }
 
             btn.isEnabled = false
             btn.text = "Sug…"
@@ -128,7 +110,7 @@ class LoginActivity : AppCompatActivity() {
                         .put("action", "login").put("username", u).put("password", p).put("device", prefs.deviceId))
                     if (res.optBoolean("ok")) {
                         val usr = res.getJSONObject("user")
-                        prefs.serverUrl = if (url == Config.PORTAL_URL) "" else url
+                        prefs.serverUrl = ""
                         prefs.token = res.getString("token")
                         prefs.userLogin = usr.optString("username")
                         prefs.userName = usr.optString("name")

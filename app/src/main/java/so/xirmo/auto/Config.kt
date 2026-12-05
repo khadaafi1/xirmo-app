@@ -12,5 +12,5 @@ object Config {
     /** Update-ka app-ka: GitHub Releases (nooca ugu dambeeyay) */
     const val RELEASE_API = "https://api.github.com/repos/khadaafi1/xirmo-app/releases/latest"
     const val APK_URL = "https://github.com/khadaafi1/xirmo-app/releases/latest/download/XirmoAuto.apk"
-    const val APP_VERSION = "3.20.1"
+    const val APP_VERSION = "3.20.2"
 }
