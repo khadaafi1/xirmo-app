@@ -108,7 +108,7 @@ object Incoming {
                 "Number-ka $dataPhone waa $dataOp, xirmaduna waa ${b.operator}. Number-ka ${b.operator} ee macmiilka lama yaqaan — " +
                     "ku dar Macaamiil, ama macmiilku ha ka soo diro number-kiisa ${b.operator} SMS: REG $payer", custNote))
         }
-        if (b.operator.isNotBlank() && prefs.deviceRole != "receive" && SimHelper.simFor(ctx, b.operator) == null) {
+        if (b.operator.isNotBlank() && prefs.deviceRole != "receive" && prefs.simIndex < 0 && SimHelper.simFor(ctx, b.operator) == null) {
             return Decision(b, dataPhone, Status.WAITING, join("SIM-ka ${b.operator} lama helin taleefankan", custNote))
         }
         if (b.operator.isNotBlank() && prefs.deviceRole != "receive" && Balance.isLow(prefs, b.operator))

@@ -205,10 +205,12 @@ object QueueManager {
     @SuppressLint("MissingPermission", "NewApi")
     private fun sendSilent(ctx: Context, prefs: Prefs, code: String, operator: String) {
         var tm = ctx.getSystemService(TelephonyManager::class.java)
-        val sim = if (operator.isNotBlank()) SimHelper.simFor(ctx, operator) ?: throw IllegalStateException(
+        val sim = if (prefs.simIndex >= 0) SimHelper.sims(ctx).firstOrNull { it.slot == prefs.simIndex }
+            ?: throw IllegalStateException("SIM ${prefs.simIndex + 1} kuma jiro taleefankan")
+        else if (operator.isNotBlank()) SimHelper.simFor(ctx, operator) ?: throw IllegalStateException(
             "SIM-ka $operator lama helin taleefankan. SIM-yada jira: " +
                 SimHelper.sims(ctx).joinToString { "SIM ${it.slot + 1}: ${it.carrier.ifBlank { it.display }}" }.ifBlank { "—" })
-        else if (prefs.simIndex >= 0) SimHelper.sims(ctx).firstOrNull { it.slot == prefs.simIndex } else null
+        else null
         if (sim != null) tm = tm.createForSubscriptionId(sim.subId)
         val job = current ?: return
         job.log.append("🔇 USSD qarsoon · ").append(if (sim != null) "SIM ${sim.slot + 1} (${sim.carrier.ifBlank { sim.display }})" else "SIM: default").append('\n')

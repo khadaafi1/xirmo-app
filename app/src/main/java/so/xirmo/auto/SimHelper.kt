@@ -43,11 +43,14 @@ object SimHelper {
         val accounts = try { tm.callCapablePhoneAccounts } catch (e: SecurityException) { emptyList() }
         val all = sims(ctx)
 
-        val sim: Sim? = if (operator.isNotBlank()) {
+        // SIM gacanta lagu doortay (app-ka / Settings) → had iyo jeer kaas
+        val sim: Sim? = if (simIndex >= 0) {
+            all.firstOrNull { it.slot == simIndex } ?: throw IllegalStateException("SIM ${simIndex + 1} kuma jiro taleefankan")
+        } else if (operator.isNotBlank()) {
             simFor(ctx, operator) ?: throw IllegalStateException(
                 "SIM-ka $operator lama helin taleefankan. SIM-yada jira: " +
                     all.joinToString { "SIM ${it.slot + 1}: ${it.carrier.ifBlank { it.display }}" }.ifBlank { "—" })
-        } else if (simIndex >= 0) all.firstOrNull { it.slot == simIndex } else null
+        } else null
         if (sim == null) return null
 
         // Isku xir SIM-ka iyo PhoneAccount-ka

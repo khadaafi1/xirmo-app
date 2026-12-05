@@ -58,6 +58,9 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         (if (prefs.licenseName.isNotBlank()) "  •  ${prefs.licenseName}" else ""), 13f, color = C.MUTED)
         .setPadding(dp(4), 0, 0, dp(14))
 
+    // --- SIM-ka xirmada (beddel halkan) ---
+    if (prefs.deviceRole != "receive") simSwitcher(col)
+
     // --- Ogeysiisyo / promotion (superadmin) ---
     Announce.visible(prefs).forEach { a -> Announce.card(this, col, a) { Announce.dismiss(prefs, a.id); refresh() } }
 
@@ -515,4 +518,40 @@ fun MainActivity.editBundle(b: Xirmo?) {
             .show()
     }
     dlg.show()
+}
+
+
+fun simLabel(ctx: android.content.Context, slot: Int): String {
+    val s = SimHelper.sims(ctx).firstOrNull { it.slot == slot }
+    return "SIM ${slot + 1}" + (s?.let { " · ${it.carrier.ifBlank { it.display }}" } ?: "")
+}
+
+/** SIM 1 / SIM 2 / Auto — dealer-ku app-ka dhexdiisa ayuu ka beddelaa. */
+fun MainActivity.simSwitcher(col: LinearLayout) {
+    val prefs = Prefs(this)
+    val sims = SimHelper.sims(this)
+    val c = col.card(stroke = true)
+    c.row().apply {
+        icon(R.drawable.ic_send, C.PRIMARY, 34)
+        text("SIM-ka xirmada lagu diro", 15f, bold = true)
+    }
+    val cg = ChipGroup(this).apply { isSingleSelection = true; isSelectionRequired = true }
+    val opts = listOf(-1 to "Auto") + (sims.map { it.slot }.ifEmpty { listOf(0, 1) }).map { it to simLabel(this, it) }
+    opts.forEach { (slot, label) ->
+        cg.addView(Chip(this).apply {
+            text = label; isCheckable = true; isChecked = prefs.simIndex == slot || (slot == -1 && prefs.simIndex < 0)
+            setOnClickListener {
+                if (prefs.simIndex == slot) return@setOnClickListener
+                prefs.simIndex = slot
+                Audit.log(prefs, "sim", label)
+                android.widget.Toast.makeText(this@simSwitcher,
+                    if (slot < 0) "Auto: xirmo kasta SIM-ka shirkaddeeda" else "Xirmooyinka waxaa lagu diri doonaa $label",
+                    android.widget.Toast.LENGTH_SHORT).show()
+                refresh()
+            }
+        })
+    }
+    c.addView(cg)
+    c.text(if (prefs.simIndex < 0) "Auto: xirmada Somtel → SIM-ka Somtel, Hormuud → SIM-ka Hormuud."
+        else "Dhammaan xirmooyinka waxaa lagu diraa ${simLabel(this, prefs.simIndex)}.", 12f, color = C.MUTED)
 }

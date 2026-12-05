@@ -113,7 +113,15 @@ class SettingsActivity : AppCompatActivity() {
         page.divider()
         page.text("USSD", 18f, bold = true)
         val success = page.input("Erayada guusha (jawaabta ugu dambeysa, kala saar comma)", p.successWords)
-        val sim = page.input("SIM-ka xirmada lagu diro: -1 = default, 0 = SIM 1, 1 = SIM 2", p.simIndex.toString(), NUM_SIGNED)
+        page.text("SIM-ka xirmada lagu diro", 15f, bold = true)
+        val simGroup = android.widget.RadioGroup(this)
+        simGroup.addView(android.widget.RadioButton(this).apply { id = 300; text = "Automatic — SIM-ka shirkadda xirmada"; isChecked = p.simIndex < 0 })
+        (SimHelper.sims(this).map { it.slot }.ifEmpty { listOf(0, 1) }).forEach { slot ->
+            simGroup.addView(android.widget.RadioButton(this).apply {
+                id = 301 + slot; text = simLabel(this@SettingsActivity, slot); isChecked = p.simIndex == slot
+            })
+        }
+        page.addView(simGroup)
         val timeout = page.input("Waqtiga ugu badan ee hal dirid (ilbiriqsi)", p.timeoutSec.toString(), NUM_SIGNED)
         page.text("Habka USSD", 15f, bold = true)
         val modes = listOf("auto" to "Auto (talo): qarsoon marka koodhku hal tallaabo yahay, haddii kale popup",
@@ -138,7 +146,7 @@ class SettingsActivity : AppCompatActivity() {
             p.txidRegex = txid.text.toString()
             p.phoneDigits = digits.text.toString().toIntOrNull() ?: 9
             p.successWords = success.text.toString()
-            p.simIndex = sim.text.toString().toIntOrNull() ?: -1
+            p.simIndex = if (simGroup.checkedRadioButtonId >= 301) simGroup.checkedRadioButtonId - 301 else -1
             p.timeoutSec = (timeout.text.toString().toIntOrNull() ?: 90).coerceIn(20, 300)
             p.autoEnabled = auto.isChecked
             modes.getOrNull(modeGroup.checkedRadioButtonId - 200)?.let { p.ussdMode = it.first }
