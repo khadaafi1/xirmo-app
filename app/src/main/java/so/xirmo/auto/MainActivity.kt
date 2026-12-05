@@ -33,6 +33,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var content: FrameLayout
     private lateinit var nav: BottomNavigationView
     private lateinit var toolbar: MaterialToolbar
+    lateinit var drawer: androidx.drawerlayout.widget.DrawerLayout
+    private lateinit var drawerPanel: NestedScrollView
+    var insetTop = 0
+    var insetBottom = 0
+    val currentTab: Int get() = tab
 
     private var tab = R.id.nav_dashboard
     private var lastTab = -1
@@ -64,12 +69,25 @@ class MainActivity : AppCompatActivity() {
         content = findViewById(R.id.content)
         nav = findViewById(R.id.nav)
         toolbar = findViewById(R.id.toolbar)
+        drawer = findViewById(R.id.drawer)
+        drawerPanel = findViewById(R.id.drawerPanel)
+        drawer.setScrimColor(alpha(0xFF000000.toInt(), 110))
+        toolbar.navigationIcon = ContextCompat.getDrawable(this, R.drawable.ic_menu)?.mutate()?.apply { setTint(C.TEXT) }
+        toolbar.setNavigationOnClickListener { buildDrawer(drawerPanel); drawer.openDrawer(androidx.core.view.GravityCompat.START) }
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (drawer.isDrawerOpen(androidx.core.view.GravityCompat.START)) drawer.closeDrawers()
+                else if (tab != R.id.nav_dashboard) selectTab(R.id.nav_dashboard)
+                else { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
+            }
+        })
 
         // Status bar-ka → toolbar-ka ayaa hoos u dhaca (edge-to-edge)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             toolbar.setPadding(0, b.top, 0, 0)
-            v.setPadding(0, 0, 0, b.bottom)   // bar-ka hoose ee sabaynaya → ka sarreeya navigation bar-ka
+            v.setPadding(0, 0, 0, b.bottom)
+            insetTop = b.top; insetBottom = b.bottom   // bar-ka hoose ee sabaynaya → ka sarreeya navigation bar-ka
             insets
         }
         // Bar-ka hoose (pill) ha qaadan padding-ka system-ka (wuu dheeraan lahaa)
@@ -154,10 +172,12 @@ class MainActivity : AppCompatActivity() {
             nav.visibility = android.view.View.GONE
             fab.visibility = View.GONE
             toolbar.title = "Xirmo Auto"
+            drawer.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
             lockScreen(prefs, lic)
             return
         }
         nav.visibility = android.view.View.VISIBLE
+        drawer.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
         fab.visibility = if (tab == R.id.nav_dashboard || tab == R.id.nav_waiting) View.VISIBLE else View.GONE
 
         val col = LinearLayout(this).apply {
