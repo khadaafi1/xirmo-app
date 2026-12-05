@@ -83,8 +83,11 @@ object Incoming {
         val cust = db.customerFor(payer)
         val dataPhone = cust?.dataPhone ?: payer
         val dataOp = Operators.of(prefs, dataPhone)
-        val b = db.findBundle(amount, dataOp)
-        val custNote = cust?.let { "Lacag: $payer → data: $dataPhone (${it.name.ifBlank { "macmiil kaydsan" }})" } ?: ""
+        // Xirmada macmiilka (haddii lacagtu la mid tahay qiimaheeda) → iyada; haddii kale lacagta ayaa go'aamisa
+        val pref = cust?.bundleId?.let { db.bundle(it) }?.takeIf { it.active && kotlin.math.abs(it.price - amount) < 0.001 }
+        val b = pref ?: db.findBundle(amount, dataOp)
+        val custNote = cust?.let { "Lacag: $payer → data: $dataPhone (${it.name.ifBlank { "macmiil kaydsan" }})" +
+            (if (pref != null) " • xirmadiisa: ${pref.name}" else "") } ?: ""
         fun join(vararg s: String) = s.filter { it.isNotBlank() }.joinToString(" • ")
 
         if (!licensed) return Decision(b, dataPhone, Status.WAITING, join("App-ku wuu xiran yahay (kiro ama internet) — lama dirin", custNote))

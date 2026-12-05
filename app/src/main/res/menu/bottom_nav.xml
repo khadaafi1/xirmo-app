@@ -4,4 +4,5 @@
     <item android:id="@+id/nav_waiting" android:icon="@drawable/ic_hourglass" android:title="Waiting" />
     <item android:id="@+id/nav_history" android:icon="@drawable/ic_history" android:title="Taariikh" />
     <item android:id="@+id/nav_bundles" android:icon="@drawable/ic_tag" android:title="Xirmooyin" />
+    <item android:id="@+id/nav_customers" android:icon="@drawable/ic_people" android:title="Macaamiil" />
 </menu>

@@ -166,6 +166,11 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putString("ops", v).apply()
 
     /** Macaamiil SMS REG ku diiwaangashan oo weli aan portal-ka loo dirin: "payer:data;..." */
+    /** Isbeddelka macaamiisha ee app-ka laga sameeyay (JSON array) — portal-ka ayaa loo dirayaa. */
+    var pendingCustomerOps: String
+        get() = sp.getString("pendCustOps", "[]") ?: "[]"
+        set(v) = sp.edit().putString("pendCustOps", v).apply()
+
     var pendingCustomers: String
         get() = sp.getString("pendCust", "") ?: ""
         set(v) = sp.edit().putString("pendCust", v).apply()

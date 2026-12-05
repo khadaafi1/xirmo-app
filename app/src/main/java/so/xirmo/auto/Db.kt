@@ -64,9 +64,19 @@ object Status {
     }
 }
 
-data class Customer(val payPhone: String, val dataPhone: String, val name: String)
+/** Hal saf = hal number lacag. Macmiil (custId) wuxuu yeelan karaa numbaro lacag oo badan → hal number data. */
+data class Customer(
+    val payPhone: String, val dataPhone: String, val name: String,
+    val bundleId: Long? = null, val custId: String = ""
+) {
+    val key: String get() = custId.ifBlank { "p:$payPhone" }
+}
 
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", null, 5) {
+/** Macmiil oo dhan (numbarada lacagta oo la isku geeyay). */
+data class CustomerGroup(val key: String, val custId: String, val name: String, val dataPhone: String,
+                         val bundleId: Long?, val payPhones: List<String>)
+
+class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", null, 6) {
 
     companion object {
         @Volatile private var inst: Db? = null
@@ -97,7 +107,8 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
     }
 
     private fun createCustomers(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS customers(pay_phone TEXT PRIMARY KEY, data_phone TEXT NOT NULL, name TEXT NOT NULL DEFAULT '')")
+        db.execSQL("CREATE TABLE IF NOT EXISTS customers(pay_phone TEXT PRIMARY KEY, data_phone TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', " +
+            "bundle_id INTEGER, cust_id TEXT NOT NULL DEFAULT '')")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -108,23 +119,64 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
             db.execSQL("ALTER TABLE txns ADD COLUMN payer TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE txns ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
         }
+        if (oldVersion < 6) {
+            val cols = db.rawQuery("PRAGMA table_info(customers)", null).use { c ->
+                val out = HashSet<String>(); while (c.moveToNext()) out.add(c.getString(1)); out }
+            if ("bundle_id" !in cols) db.execSQL("ALTER TABLE customers ADD COLUMN bundle_id INTEGER")
+            if ("cust_id" !in cols) db.execSQL("ALTER TABLE customers ADD COLUMN cust_id TEXT NOT NULL DEFAULT ''")
+        }
     }
 
     // ---------- Macaamiisha: number-ka lacagta → number-ka datada ----------
 
+    private fun android.database.Cursor.toCustomer() = Customer(
+        getString(0), getString(1), getString(2), if (isNull(3)) null else getLong(3), getString(4) ?: "")
+
     fun customerFor(payPhone: String): Customer? =
         readableDatabase.rawQuery(
-            "SELECT pay_phone,data_phone,name FROM customers WHERE pay_phone=?", arrayOf(payPhone)
-        ).use { c -> if (c.moveToFirst()) Customer(c.getString(0), c.getString(1), c.getString(2)) else null }
+            "SELECT pay_phone,data_phone,name,bundle_id,cust_id FROM customers WHERE pay_phone=?", arrayOf(payPhone)
+        ).use { c -> if (c.moveToFirst()) c.toCustomer() else null }
+
+    fun customers(): List<Customer> =
+        readableDatabase.rawQuery("SELECT pay_phone,data_phone,name,bundle_id,cust_id FROM customers ORDER BY name, data_phone", null)
+            .use { c -> val out = ArrayList<Customer>(); while (c.moveToNext()) out.add(c.toCustomer()); out }
+
+    fun customerGroups(): List<CustomerGroup> = customers().groupBy { it.key }.map { (k, rows) ->
+        val f = rows.first()
+        CustomerGroup(k, f.custId, f.name, f.dataPhone, f.bundleId, rows.map { it.payPhone })
+    }.sortedWith(compareBy({ it.name.ifBlank { "~" }.lowercase() }, { it.dataPhone }))
+
+    private fun ContentValues.putCustomer(c: Customer) {
+        put("pay_phone", c.payPhone); put("data_phone", c.dataPhone); put("name", c.name)
+        if (c.bundleId != null) put("bundle_id", c.bundleId) else putNull("bundle_id")
+        put("cust_id", c.custId)
+    }
+
+    /** Macmiil oo dhan beddel (numbaradii hore ee isaga ahaa waa la tirtiraa). */
+    fun saveCustomerGroup(oldKey: String?, rows: List<Customer>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (oldKey != null) deleteGroupRows(db, oldKey)
+            for (c in rows) db.insertWithOnConflict("customers", null, ContentValues().apply { putCustomer(c) }, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun deleteCustomerGroup(key: String) = deleteGroupRows(writableDatabase, key)
+
+    private fun deleteGroupRows(db: SQLiteDatabase, key: String) {
+        if (key.startsWith("p:")) db.delete("customers", "pay_phone=?", arrayOf(key.removePrefix("p:")))
+        else db.delete("customers", "cust_id=?", arrayOf(key))
+    }
 
     fun replaceCustomers(list: List<Customer>) {
         val db = writableDatabase
         db.beginTransaction()
         try {
             db.delete("customers", null, null)
-            for (c in list) db.insertWithOnConflict("customers", null, ContentValues().apply {
-                put("pay_phone", c.payPhone); put("data_phone", c.dataPhone); put("name", c.name)
-            }, SQLiteDatabase.CONFLICT_REPLACE)
+            for (c in list) db.insertWithOnConflict("customers", null, ContentValues().apply { putCustomer(c) },
+                SQLiteDatabase.CONFLICT_REPLACE)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -132,9 +184,8 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
     }
 
     fun saveCustomer(c: Customer) {
-        writableDatabase.insertWithOnConflict("customers", null, ContentValues().apply {
-            put("pay_phone", c.payPhone); put("data_phone", c.dataPhone); put("name", c.name)
-        }, SQLiteDatabase.CONFLICT_REPLACE)
+        writableDatabase.insertWithOnConflict("customers", null, ContentValues().apply { putCustomer(c) },
+            SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun waitingFrom(phone: String, since: Long): List<Txn> =
@@ -165,7 +216,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
         ).use { c -> if (c.moveToFirst()) c.getDouble(0) else 0.0 }
 
     fun customerCount(): Int =
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM customers", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        readableDatabase.rawQuery("SELECT COUNT(DISTINCT CASE WHEN cust_id='' THEN 'p:'||pay_phone ELSE cust_id END) FROM customers", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
     // ---------- Xirmooyinka ----------
 

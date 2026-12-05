@@ -63,6 +63,7 @@ object SyncManager {
         val db = Db.get(app)
 
         val txns = db.txnsUpdatedSince(prefs.lastPushAt)
+        val sentOps = prefs.pendingCustomerOps
         val req = JSONObject()
             .put("action", "sync")
             .put("token", prefs.token)
@@ -92,6 +93,8 @@ object SyncManager {
                     val (pay, data) = it.split(":")
                     put(JSONObject().put("payPhone", pay).put("dataPhone", data).put("name", "SMS REG"))
                 }
+                val ops = try { JSONArray(sentOps) } catch (e: Exception) { JSONArray() }
+                for (i in 0 until ops.length()) put(ops.getJSONObject(i))
             })
         if (!prefs.bundlesUploaded) {
             req.put("bundles", JSONArray().apply {
@@ -103,6 +106,7 @@ object SyncManager {
         }
 
         val res = Api.post(prefs.serverUrl, req)
+        val sentCount = try { JSONArray(sentOps).length() } catch (e: Exception) { 0 }
         if (!res.optBoolean("ok")) {
             if (res.optString("error") == "license") {
                 // Kiradu way dhacday → app-ku wuu xirmayaa (sync-ku wuu sii socdaa si loo ogaado cusboonaysiinta)
@@ -126,6 +130,10 @@ object SyncManager {
         prefs.bundlesUploaded = true
         prefs.pendingAcks = ""
         prefs.pendingCustomers = ""
+        // Isbeddelada macaamiisha ee la diray ka saar; kuwa cusub (inta sync-gu socday) ha sugaan
+        val opsNow = try { JSONArray(prefs.pendingCustomerOps) } catch (e: Exception) { JSONArray() }
+        val remaining = JSONArray().apply { for (i in sentCount until opsNow.length()) put(opsNow.get(i)) }
+        prefs.pendingCustomerOps = remaining.toString()
         prefs.pendingAudit = "[]"
         Announce.save(app, res.optJSONArray("announcements"))
         res.optJSONObject("settings")?.let { st ->
@@ -166,11 +174,13 @@ object SyncManager {
         }
 
         // ↓ Macaamiisha (number lacag → number data)
-        res.optJSONArray("customers")?.let { arr ->
+        if (remaining.length() == 0) res.optJSONArray("customers")?.let { arr ->
             db.replaceCustomers((0 until arr.length()).map { i ->
                 val c = arr.getJSONObject(i)
+                val bid = c.optString("bundleId").toLongOrNull()
                 Customer(SmsParser.normalizePhone(prefs, c.optString("payPhone")),
-                    SmsParser.normalizePhone(prefs, c.optString("dataPhone")), c.optString("name"))
+                    SmsParser.normalizePhone(prefs, c.optString("dataPhone")), c.optString("name"),
+                    bid, c.optString("id"))
             })
         }
 

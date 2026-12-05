@@ -167,12 +167,14 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_waiting -> "Waiting list"
             R.id.nav_history -> "Taariikhda"
             R.id.nav_bundles -> "Xirmooyinka"
+            R.id.nav_customers -> "Macaamiisha"
             else -> "Xirmo Auto"
         }
         when (tab) {
             R.id.nav_waiting -> buildTxns(col, waiting = true)
             R.id.nav_history -> buildTxns(col, waiting = false)
             R.id.nav_bundles -> buildBundles(col)
+            R.id.nav_customers -> buildCustomers(col)
             else -> buildDashboard(col)
         }
 
