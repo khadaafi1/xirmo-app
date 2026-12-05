@@ -1,0 +1,370 @@
+package so.xirmo.auto
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import kotlin.math.abs
+
+/** Xirmo (bundle): lacagta (price) + sida USSD-ga loogu diro. */
+data class Xirmo(
+    val id: Long,
+    val name: String,
+    val price: Double,
+    /** Code-ka la garaacayo, tusaale: *707#  (waxaa la isticmaali karaa {phone} {pin} {amount}) */
+    val ussd: String,
+    /** Jawaabaha popup kasta, kala saar "|". Tusaale: 1|{phone}|{pin} */
+    val replies: String,
+    val active: Boolean,
+    /** Shirkadda xirmada (tusaale "Somtel") → USSD-ga waxaa lagu dirayaa SIM-kaas. Madhan = SIM default. */
+    val operator: String = "",
+    /** Qiimaha aad ku iibsato (faa'iidada = price - cost) */
+    val cost: Double = 0.0
+)
+
+data class Txn(
+    val id: Long,
+    val txid: String,
+    val phone: String,
+    val amount: Double,
+    val bundleId: Long?,
+    val status: String,
+    val note: String,
+    val sms: String,
+    val created: Long,
+    val updated: Long,
+    /** Number-ka lacagta soo diray (EVC…) — lacag celinta halkan ayay ku noqotaa */
+    val payer: String = "",
+    /** Imisa jeer ayaa xirmada loo isku dayay */
+    val attempts: Int = 0
+)
+
+object Status {
+    const val QUEUED = "QUEUED"     // safka ku jira, automatic ayaa loo diri doonaa
+    const val SENDING = "SENDING"   // hadda ayaa la dirayaa
+    const val DONE = "DONE"         // waa la diray
+    const val WAITING = "WAITING"   // dealer-ka ayaa go'aan ka gaaraya
+    const val REJECTED = "REJECTED" // dealer-ku wuu celiyay
+    const val REFUND_QUEUED = "REFUND_QUEUED" // lacag celin ayaa safka ku jirta
+    const val REFUNDING = "REFUNDING"         // lacagta hadda ayaa la celinayaa (USSD)
+    const val REFUNDED = "REFUNDED"           // lacagta macmiilka waa loo celiyay
+    const val FORWARD = "FORWARD"   // taleefankan wuu qaataa oo keliya → portal-ka ayaa u gudbinaya taleefanka dira
+
+    /** Taleefanka "qaata oo keliya" xirmo ma diro — dalabka wuu gudbiyaa. */
+    fun sendStatus(prefs: Prefs) = if (prefs.deviceRole == "receive") FORWARD else QUEUED
+
+    fun label(s: String) = when (s) {
+        QUEUED -> "Safka ku jira"
+        SENDING -> "Waa la dirayaa"
+        DONE -> "Waa la diray ✅"
+        WAITING -> "Sugaya dealer ⏳"
+        REJECTED -> "La celiyay ❌"
+        else -> s
+    }
+}
+
+data class Customer(val payPhone: String, val dataPhone: String, val name: String)
+
+class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", null, 5) {
+
+    companion object {
+        @Volatile private var inst: Db? = null
+        fun get(ctx: Context): Db =
+            inst ?: synchronized(this) { inst ?: Db(ctx.applicationContext).also { inst = it } }
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE bundles(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL, price REAL NOT NULL,
+                ussd TEXT NOT NULL, replies TEXT NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1, operator TEXT NOT NULL DEFAULT '', cost REAL NOT NULL DEFAULT 0)"""
+        )
+        db.execSQL(
+            """CREATE TABLE txns(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                txid TEXT NOT NULL UNIQUE,
+                phone TEXT NOT NULL, amount REAL NOT NULL,
+                bundle_id INTEGER, status TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '', sms TEXT NOT NULL DEFAULT '',
+                created INTEGER NOT NULL, updated INTEGER NOT NULL,
+                payer TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0)"""
+        )
+        db.execSQL("CREATE INDEX idx_txn_status ON txns(status)")
+        createCustomers(db)
+    }
+
+    private fun createCustomers(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS customers(pay_phone TEXT PRIMARY KEY, data_phone TEXT NOT NULL, name TEXT NOT NULL DEFAULT '')")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createCustomers(db)
+        if (oldVersion < 3) db.execSQL("ALTER TABLE bundles ADD COLUMN operator TEXT NOT NULL DEFAULT ''")
+        if (oldVersion < 4) db.execSQL("ALTER TABLE bundles ADD COLUMN cost REAL NOT NULL DEFAULT 0")
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE txns ADD COLUMN payer TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE txns ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
+    // ---------- Macaamiisha: number-ka lacagta → number-ka datada ----------
+
+    fun customerFor(payPhone: String): Customer? =
+        readableDatabase.rawQuery(
+            "SELECT pay_phone,data_phone,name FROM customers WHERE pay_phone=?", arrayOf(payPhone)
+        ).use { c -> if (c.moveToFirst()) Customer(c.getString(0), c.getString(1), c.getString(2)) else null }
+
+    fun replaceCustomers(list: List<Customer>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("customers", null, null)
+            for (c in list) db.insertWithOnConflict("customers", null, ContentValues().apply {
+                put("pay_phone", c.payPhone); put("data_phone", c.dataPhone); put("name", c.name)
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun saveCustomer(c: Customer) {
+        writableDatabase.insertWithOnConflict("customers", null, ContentValues().apply {
+            put("pay_phone", c.payPhone); put("data_phone", c.dataPhone); put("name", c.name)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun waitingFrom(phone: String, since: Long): List<Txn> =
+        readableDatabase.rawQuery(
+            "SELECT $txnCols FROM txns WHERE status=? AND phone=? AND created>=? ORDER BY id",
+            arrayOf(Status.WAITING, phone, since.toString())
+        ).use { c ->
+            val out = ArrayList<Txn>()
+            while (c.moveToNext()) out.add(c.toTxn())
+            out
+        }
+
+    /** Khiyaano: imisa jeer / intee lacag ah ayuu number-kan soo diray tan iyo [since] (la celiyay mooyee). */
+    fun countFrom(phone: String, since: Long): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM txns WHERE phone=? AND created>=? AND status<>? AND amount>0",
+            arrayOf(phone, since.toString(), Status.REJECTED)).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+    fun sumFrom(phone: String, since: Long): Double =
+        readableDatabase.rawQuery("SELECT COALESCE(SUM(amount),0) FROM txns WHERE phone=? AND created>=? AND status<>?",
+            arrayOf(phone, since.toString(), Status.REJECTED)).use { c -> if (c.moveToFirst()) c.getDouble(0) else 0.0 }
+
+    /** Faa'iidada: lacagta - cost-ka xirmada, inta u dhaxaysa [from, to). */
+    fun profitBetween(from: Long, to: Long): Double =
+        readableDatabase.rawQuery(
+            """SELECT COALESCE(SUM(t.amount - COALESCE(b.cost,0)),0) FROM txns t LEFT JOIN bundles b ON b.id=t.bundle_id
+               WHERE t.status=? AND t.updated>=? AND t.updated<?""",
+            arrayOf(Status.DONE, from.toString(), to.toString())
+        ).use { c -> if (c.moveToFirst()) c.getDouble(0) else 0.0 }
+
+    fun customerCount(): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM customers", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+    // ---------- Xirmooyinka ----------
+
+    private fun Cursor.toXirmo() = Xirmo(
+        getLong(0), getString(1), getDouble(2), getString(3), getString(4), getInt(5) == 1, getString(6) ?: "", getDouble(7)
+    )
+
+    fun bundles(activeOnly: Boolean = false): List<Xirmo> {
+        val where = if (activeOnly) "WHERE active=1" else ""
+        readableDatabase.rawQuery(
+            "SELECT id,name,price,ussd,replies,active,operator,cost FROM bundles $where ORDER BY operator, price", null
+        ).use { c ->
+            val out = ArrayList<Xirmo>()
+            while (c.moveToNext()) out.add(c.toXirmo())
+            return out
+        }
+    }
+
+    fun bundle(id: Long): Xirmo? =
+        readableDatabase.rawQuery(
+            "SELECT id,name,price,ussd,replies,active,operator,cost FROM bundles WHERE id=?", arrayOf(id.toString())
+        ).use { c -> if (c.moveToFirst()) c.toXirmo() else null }
+
+    fun findBundleByPrice(amount: Double): Xirmo? = findBundle(amount, null)
+
+    /**
+     * Xirmada lacagtan: haddii shirkadda number-ka datada la yaqaan → xirmada shirkaddaas.
+     * Haddii kale → hal xirmo oo keliya haddii ay jirto (haddii ay badan yihiin, lama kala garan karo → null).
+     */
+    fun findBundle(amount: Double, operator: String?): Xirmo? {
+        val c = bundles(activeOnly = true).filter { abs(it.price - amount) < 0.001 }
+        if (c.isEmpty()) return null
+        if (operator != null) {
+            c.firstOrNull { it.operator.equals(operator, ignoreCase = true) }?.let { return it }
+        }
+        return c.singleOrNull() ?: c.firstOrNull { it.operator.isBlank() } ?: c.first()
+    }
+
+    fun saveBundle(b: Xirmo) {
+        val v = ContentValues().apply {
+            put("name", b.name); put("price", b.price); put("ussd", b.ussd)
+            put("replies", b.replies); put("active", if (b.active) 1 else 0); put("operator", b.operator); put("cost", b.cost)
+        }
+        if (b.id == 0L) writableDatabase.insert("bundles", null, v)
+        else writableDatabase.update("bundles", v, "id=?", arrayOf(b.id.toString()))
+    }
+
+    fun deleteBundle(id: Long) {
+        writableDatabase.delete("bundles", "id=?", arrayOf(id.toString()))
+    }
+
+    // ---------- Dhaqdhaqaaqa (transactions) ----------
+
+    private val txnCols = "id,txid,phone,amount,bundle_id,status,note,sms,created,updated,payer,attempts"
+
+    private fun Cursor.toTxn() = Txn(
+        getLong(0), getString(1), getString(2), getDouble(3),
+        if (isNull(4)) null else getLong(4),
+        getString(5), getString(6), getString(7), getLong(8), getLong(9), getString(10) ?: "", getInt(11)
+    )
+
+    /** Wuxuu soo celiyaa -1 haddii transaction ID-gan horey loo diiwaangeliyay (SMS labaad). */
+    fun insertTxn(
+        txid: String, phone: String, amount: Double, bundleId: Long?,
+        status: String, note: String, sms: String, payer: String = ""
+    ): Long {
+        val now = System.currentTimeMillis()
+        val v = ContentValues().apply {
+            put("txid", txid); put("phone", phone); put("amount", amount); put("payer", payer)
+            if (bundleId != null) put("bundle_id", bundleId) else putNull("bundle_id")
+            put("status", status); put("note", note); put("sms", sms)
+            put("created", now); put("updated", now)
+        }
+        return writableDatabase.insertWithOnConflict("txns", null, v, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    fun txns(status: String? = null, limit: Int = 300): List<Txn> {
+        val (where, args) = if (status != null) "WHERE status=?" to arrayOf(status) else "" to null
+        readableDatabase.rawQuery(
+            "SELECT $txnCols FROM txns $where ORDER BY id DESC LIMIT $limit", args
+        ).use { c ->
+            val out = ArrayList<Txn>()
+            while (c.moveToNext()) out.add(c.toTxn())
+            return out
+        }
+    }
+
+    fun next(status: String): Txn? =
+        readableDatabase.rawQuery(
+            "SELECT $txnCols FROM txns WHERE status=? ORDER BY id ASC LIMIT 1", arrayOf(status)
+        ).use { c -> if (c.moveToFirst()) c.toTxn() else null }
+
+    /** Retry: tirada isku dayga +1 */
+    fun bumpAttempts(id: Long) {
+        writableDatabase.execSQL("UPDATE txns SET attempts=attempts+1, updated=? WHERE id=?", arrayOf<Any>(System.currentTimeMillis(), id))
+    }
+
+    fun nextQueued(): Txn? =
+        readableDatabase.rawQuery(
+            "SELECT $txnCols FROM txns WHERE status=? ORDER BY id ASC LIMIT 1", arrayOf(Status.QUEUED)
+        ).use { c -> if (c.moveToFirst()) c.toTxn() else null }
+
+    fun update(id: Long, status: String, note: String? = null, bundleId: Long? = null, phone: String? = null) {
+        val v = ContentValues().apply {
+            put("status", status); put("updated", System.currentTimeMillis())
+            if (note != null) put("note", note)
+            if (bundleId != null) put("bundle_id", bundleId)
+            if (phone != null) put("phone", phone)
+        }
+        writableDatabase.update("txns", v, "id=?", arrayOf(id.toString()))
+    }
+
+    fun count(status: String): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM txns WHERE status=?", arrayOf(status))
+            .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+    fun txn(id: Long): Txn? =
+        readableDatabase.rawQuery("SELECT $txnCols FROM txns WHERE id=?", arrayOf(id.toString()))
+            .use { c -> if (c.moveToFirst()) c.toTxn() else null }
+
+    /** Dhaqdhaqaaqa isbeddelay tan iyo [since] — portal-ka ayaa loo dirayaa. */
+    fun txnsUpdatedSince(since: Long, limit: Int = 150): List<Txn> =
+        readableDatabase.rawQuery(
+            "SELECT $txnCols FROM txns WHERE updated>? ORDER BY updated ASC LIMIT $limit",
+            arrayOf(since.toString())
+        ).use { c ->
+            val out = ArrayList<Txn>()
+            while (c.moveToNext()) out.add(c.toTxn())
+            out
+        }
+
+    /** Xirmooyinka portal-ka ayaa beddelaya kuwa taleefanka (id-yadu waa kuwa portal-ka). */
+    fun replaceBundles(list: List<Xirmo>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("bundles", null, null)
+            for (b in list) {
+                db.insert("bundles", null, ContentValues().apply {
+                    put("id", b.id); put("name", b.name); put("price", b.price); put("ussd", b.ussd)
+                    put("replies", b.replies); put("active", if (b.active) 1 else 0); put("operator", b.operator); put("cost", b.cost)
+                })
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Marka portal-ku xirmooyinka id cusub siiyo: txns-ka u beddel id-yada cusub. */
+    fun remapBundles(map: Map<Long, Long>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for ((old, new) in map) db.execSQL("UPDATE txns SET bundle_id=? WHERE bundle_id=?", arrayOf<Any>(-new, old))
+            db.execSQL("UPDATE txns SET bundle_id=-bundle_id WHERE bundle_id<0")
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    // ---------- Tirakoob (dashboard) ----------
+
+    /** Lacagta iyo tirada xirmooyinka la diray inta u dhaxaysa [from, to). */
+    fun doneBetween(from: Long, to: Long): Pair<Double, Int> =
+        readableDatabase.rawQuery(
+            "SELECT COALESCE(SUM(amount),0), COUNT(*) FROM txns WHERE status=? AND updated>=? AND updated<?",
+            arrayOf(Status.DONE, from.toString(), to.toString())
+        ).use { c -> if (c.moveToFirst()) c.getDouble(0) to c.getInt(1) else 0.0 to 0 }
+
+    /** Xirmooyinka ugu badan ee la diray: (magac, tiro, lacag) */
+    fun topBundles(from: Long, limit: Int = 4): List<Triple<String, Int, Double>> =
+        readableDatabase.rawQuery(
+            """SELECT b.name, COUNT(*), SUM(t.amount) FROM txns t JOIN bundles b ON b.id=t.bundle_id
+               WHERE t.status=? AND t.updated>=? GROUP BY t.bundle_id ORDER BY COUNT(*) DESC LIMIT $limit""",
+            arrayOf(Status.DONE, from.toString())
+        ).use { c ->
+            val out = ArrayList<Triple<String, Int, Double>>()
+            while (c.moveToNext()) out.add(Triple(c.getString(0), c.getInt(1), c.getDouble(2)))
+            out
+        }
+
+    /**
+     * Haddii app-ku istaagay inta xirmo la dirayay, si automatic ah dib ugama dirno
+     * (si aan labo jeer loo dirin) — waiting list ayay galaysaa, dealer-ka ayaa hubinaya.
+     */
+    fun resetStuckSending() {
+        val v = ContentValues().apply {
+            put("status", Status.WAITING)
+            put("note", "App-ku wuu istaagay inta la dirayay — hubi in la diray ka hor intaadan dib u dirin")
+            put("updated", System.currentTimeMillis())
+        }
+        writableDatabase.update("txns", v, "status=?", arrayOf(Status.SENDING))
+        val r = ContentValues().apply {
+            put("status", Status.WAITING)
+            put("note", "App-ku wuu istaagay inta lacagta la celinayay — hubi (EVC) ka hor intaadan mar kale celin")
+            put("updated", System.currentTimeMillis())
+        }
+        writableDatabase.update("txns", r, "status=?", arrayOf(Status.REFUNDING))
+    }
+}

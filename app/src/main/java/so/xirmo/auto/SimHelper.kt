@@ -1,0 +1,65 @@
+package so.xirmo.auto
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Build
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
+
+/**
+ * Dual SIM: SIM-ka saxda ah waxaa lagu doortaa MAGACA SHIRKADDA (carrier), ma aha booska (slot).
+ * Sidaas haddii SIM-yada la isku beddelo, xirmada Somtel weligeed kuma baxayso SIM-ka Hormuud.
+ */
+object SimHelper {
+
+    data class Sim(val slot: Int, val subId: Int, val carrier: String, val display: String)
+
+    @SuppressLint("MissingPermission")
+    fun sims(ctx: Context): List<Sim> = try {
+        val sm = ctx.getSystemService(SubscriptionManager::class.java)
+        (sm.activeSubscriptionInfoList ?: emptyList()).map {
+            Sim(it.simSlotIndex, it.subscriptionId, it.carrierName?.toString().orEmpty(), it.displayName?.toString().orEmpty())
+        }.sortedBy { it.slot }
+    } catch (e: SecurityException) { emptyList() }
+
+    /** SIM-ka shirkaddan (tusaale "Somtel"). */
+    fun simFor(ctx: Context, operator: String): Sim? = sims(ctx).firstOrNull {
+        it.carrier.contains(operator, ignoreCase = true) || it.display.contains(operator, ignoreCase = true)
+    }
+
+    fun nameOfSub(ctx: Context, subId: Int): String =
+        sims(ctx).firstOrNull { it.subId == subId }?.let { s -> "SIM ${s.slot + 1} (${s.carrier.ifBlank { s.display }})" } ?: ""
+
+    /**
+     * PhoneAccountHandle-ka lagu garaacayo USSD-ga.
+     * operator la buuxiyay → SIM-ka shirkaddaas (haddii la waayo → Exception, si aan SIM khaldan loogu dirin)
+     * operator madhan → Settings simIndex (-1 = default)
+     */
+    @SuppressLint("MissingPermission")
+    fun accountFor(ctx: Context, operator: String, simIndex: Int): PhoneAccountHandle? {
+        val tm = ctx.getSystemService(TelecomManager::class.java)
+        val accounts = try { tm.callCapablePhoneAccounts } catch (e: SecurityException) { emptyList() }
+        val all = sims(ctx)
+
+        val sim: Sim? = if (operator.isNotBlank()) {
+            simFor(ctx, operator) ?: throw IllegalStateException(
+                "SIM-ka $operator lama helin taleefankan. SIM-yada jira: " +
+                    all.joinToString { "SIM ${it.slot + 1}: ${it.carrier.ifBlank { it.display }}" }.ifBlank { "—" })
+        } else if (simIndex >= 0) all.firstOrNull { it.slot == simIndex } else null
+        if (sim == null) return null
+
+        // Isku xir SIM-ka iyo PhoneAccount-ka
+        if (Build.VERSION.SDK_INT >= 30) {
+            val tel = ctx.getSystemService(TelephonyManager::class.java)
+            accounts.firstOrNull { h ->
+                try { tel.getSubscriptionId(h) == sim.subId } catch (e: Exception) { false }
+            }?.let { return it }
+        }
+        accounts.firstOrNull { it.id == sim.subId.toString() }?.let { return it }
+        // Fallback: tartiibka slot-ka
+        val idx = all.indexOf(sim)
+        return accounts.getOrNull(idx) ?: throw IllegalStateException("SIM ${sim.slot + 1} (${sim.carrier}) lama garaaci karo")
+    }
+}

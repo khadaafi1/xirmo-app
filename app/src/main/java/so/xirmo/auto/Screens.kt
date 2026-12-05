@@ -1,0 +1,518 @@
+package so.xirmo.auto
+
+import android.text.TextUtils
+import android.text.format.DateFormat
+import android.view.Gravity
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.util.Calendar
+
+// ===================== Waqtiga =====================
+
+fun dayStart(offsetDays: Int): Long = Calendar.getInstance().apply {
+    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    add(Calendar.DAY_OF_YEAR, offsetDays)
+}.timeInMillis
+
+fun monthStart(): Long = Calendar.getInstance().apply {
+    set(Calendar.DAY_OF_MONTH, 1)
+    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+private val somaliDays = listOf("Axd", "Isn", "Tal", "Arb", "Kha", "Jim", "Sab")
+fun dayName(t: Long): String =
+    somaliDays[Calendar.getInstance().apply { timeInMillis = t }.get(Calendar.DAY_OF_WEEK) - 1]
+
+/** (icon, midab, magac gaaban) ee status kasta */
+fun statusStyle(s: String): Triple<Int, Int, String> = when (s) {
+    Status.DONE -> Triple(R.drawable.ic_check, C.SUCCESS, "La diray")
+    Status.WAITING -> Triple(R.drawable.ic_hourglass, C.WARNING, "Sugaya")
+    Status.QUEUED -> Triple(R.drawable.ic_queue, C.INFO, "Safka")
+    Status.SENDING -> Triple(R.drawable.ic_send, C.INFO, "Dirid…")
+    Status.REJECTED -> Triple(R.drawable.ic_error, C.DANGER, "La celiyay")
+    Status.FORWARD -> Triple(R.drawable.ic_send, C.PURPLE, "La gudbiyay")
+    Status.REFUND_QUEUED, Status.REFUNDING -> Triple(R.drawable.ic_history, C.PURPLE, "Celin…")
+    Status.REFUNDED -> Triple(R.drawable.ic_money, C.INFO, "Lacag la celiyay")
+    else -> Triple(R.drawable.ic_sms, C.MUTED, s)
+}
+
+// ===================== Dashboard =====================
+
+fun MainActivity.buildDashboard(col: LinearLayout) {
+    val db = Db.get(this)
+    val prefs = Prefs(this)
+    val today = dayStart(0)
+    val (todaySum, todayCount) = db.doneBetween(today, Long.MAX_VALUE)
+    val (ySum, _) = db.doneBetween(dayStart(-1), today)
+
+    // --- Salaan (greeting) ---
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    val greet = when (hour) { in 4..11 -> "Subax wanaagsan"; in 12..16 -> "Galab wanaagsan"; else -> "Habeen wanaagsan" }
+    col.text("$greet, ${prefs.userName.ifBlank { "dealer" }.substringBefore(' ')} 👋", 24f, bold = true).setPadding(dp(4), dp(4), 0, 0)
+    col.text(DateFormat.format("EEEE, d MMMM", System.currentTimeMillis()).toString() +
+        (if (prefs.licenseName.isNotBlank()) "  •  ${prefs.licenseName}" else ""), 13f, color = C.MUTED)
+        .setPadding(dp(4), 0, 0, dp(14))
+
+    // --- Ogeysiisyo / promotion (superadmin) ---
+    Announce.visible(prefs).forEach { a -> Announce.card(this, col, a) { Announce.dismiss(prefs, a.id); refresh() } }
+
+    // --- Digniin: kiradu way dhowdahay ---
+    val left = License.daysLeft(prefs)
+    if (prefs.licenseExpires > 0 && left <= 30) {
+        val w = col.card(bg = alpha(C.WARNING, 26), stroke = false)
+        w.row().apply {
+            icon(R.drawable.ic_calendar, C.WARNING, 38)
+            text(
+                "Kirada app-ku waxay dhacaysaa $left maalmood kadib (${DateFormat.format("dd/MM/yyyy", prefs.licenseExpires)})." +
+                    (if (prefs.contact.isNotBlank()) " La xiriir: ${prefs.contact}" else ""),
+                13f, bold = true
+            ).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        }
+    }
+
+    // --- Iibka maanta ---
+    val hero = col.card(bg = C.PRIMARY, stroke = false)
+    hero.row().apply {
+        icon(R.drawable.ic_money, C.WHITE, 38)
+        text("Iibka maanta", 15f, color = alpha(C.WHITE, 230))
+    }
+    hero.text("$" + fmt(todaySum), 38f, bold = true, color = C.WHITE).setPadding(0, dp(8), 0, 0)
+    val trend = when {
+        ySum == 0.0 -> ""
+        todaySum >= ySum -> "  ▲ ${fmt((todaySum - ySum))}"
+        else -> "  ▼ ${fmt((ySum - todaySum))}"
+    }
+    hero.text("$todayCount xirmo la diray  •  Faa'iido: $${fmt(db.profitBetween(today, Long.MAX_VALUE))}  •  Shalay: $${fmt(ySum)}$trend",
+        13f, color = alpha(C.WHITE, 220))
+
+    // --- Update cusub ---
+    if (Updater.available(prefs)) {
+        val u = col.card(bg = alpha(C.INFO, 26), stroke = false)
+        u.row().apply {
+            icon(R.drawable.ic_send, C.INFO, 38)
+            text("Nooc cusub: ${prefs.updateVersion} (hadda ${Config.APP_VERSION})", 14f, bold = true)
+                .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        }
+        u.button("Cusboonaysii hadda", R.drawable.ic_send) { Updater.start(this) }
+    }
+
+    // --- Haraaga ---
+    val bal = Balance.list(prefs)
+    if (bal.isNotEmpty() && prefs.deviceRole != "receive") {
+        val bc = col.card()
+        bc.text("Haraaga", 15f, bold = true)
+        bal.forEach { (op, v, low) ->
+            bc.row().apply {
+                setPadding(0, dp(6), 0, dp(6))
+                icon(if (low) R.drawable.ic_warning else R.drawable.ic_money, if (low) C.DANGER else C.SUCCESS, 34)
+                text(op, 14f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+                text(if (low) "$v • yar" else v, 15f, bold = true, color = if (low) C.DANGER else C.SUCCESS)
+            }
+        }
+        bc.button("Hubi haraaga hadda", R.drawable.ic_history, outlined = true) {
+            Balance.forceAll(this)
+            android.widget.Toast.makeText(this, "Haraaga waa la hubinayaa…", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // --- Xaaladda nidaamka ---
+    val problems = problems()
+    val st = col.card()
+    if (problems.isEmpty()) {
+        st.row().apply {
+            icon(R.drawable.ic_check, C.SUCCESS, 42)
+            val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+            t.text("Nidaamku wuu shaqeynayaa", 15f, bold = true)
+            t.text("SMS-ka iyo USSD-ga si automatic ah ayaa loo maamulayaa", 12f, color = C.MUTED)
+        }
+    } else {
+        st.row().apply {
+            icon(R.drawable.ic_warning, C.WARNING, 42)
+            text("${problems.size} arrimood ayaa u baahan in la saxo", 15f, bold = true)
+        }
+        problems.forEach { (label, action) -> st.button(label, outlined = true) { action() } }
+    }
+    st.check("Automatic dirista", prefs.autoEnabled).setOnCheckedChangeListener { _, c -> prefs.autoEnabled = c }
+    st.row().apply {
+        setPadding(0, dp(8), 0, 0)
+        val ok = prefs.lastSyncError.isBlank() && prefs.lastSyncOk > 0
+        icon(R.drawable.ic_sms, if (ok) C.SUCCESS else C.WARNING, 28)
+        text(
+            if (prefs.lastSyncOk > 0) "Portal: ${prefs.userName}  •  sync ${DateFormat.format("HH:mm:ss", prefs.lastSyncOk)}"
+            else "Portal: weli lama isku xirin…",
+            12f, color = C.MUTED
+        )
+    }
+
+    // --- Tirakoob ---
+    val waiting = db.count(Status.WAITING)
+    val queued = db.count(Status.QUEUED) + db.count(Status.SENDING)
+    col.statRow(
+        Stat(R.drawable.ic_hourglass, "Waiting list", "$waiting", C.WARNING) { selectTab(R.id.nav_waiting) },
+        Stat(R.drawable.ic_queue, "Safka (la dirayo)", "$queued", C.INFO)
+    )
+    val (wSum, wCount) = db.doneBetween(dayStart(-6), Long.MAX_VALUE)
+    val (mSum, mCount) = db.doneBetween(monthStart(), Long.MAX_VALUE)
+    col.statRow(
+        Stat(R.drawable.ic_trending, "7 maalmood • $wCount xirmo", "$" + fmt(wSum), C.SUCCESS),
+        Stat(R.drawable.ic_calendar, "Bishan • $mCount xirmo", "$" + fmt(mSum), C.PURPLE)
+    )
+
+    // --- Jaantuska ---
+    col.sectionTitle("Iibka 7-dii maalmood")
+    val ch = col.card()
+    val values = (6 downTo 0).map { db.doneBetween(dayStart(-it), dayStart(-it + 1)).first }
+    val labels = (6 downTo 0).map { if (it == 0) "Maanta" else dayName(dayStart(-it)) }
+    ch.addView(BarChartView(this, values, labels))
+
+    // --- Xirmooyinka ugu iibka badan ---
+    val top = db.topBundles(dayStart(-29))
+    if (top.isNotEmpty()) {
+        col.sectionTitle("Xirmooyinka ugu iibka badan (30 maalmood)")
+        val tc = col.card()
+        top.forEachIndexed { i, (name, count, sum) ->
+            if (i > 0) tc.divider()
+            tc.row().apply {
+                icon(R.drawable.ic_tag, C.PRIMARY, 36)
+                val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+                t.text(name, 15f, bold = true)
+                t.text("$count jeer", 12f, color = C.MUTED)
+                text("$" + fmt(sum), 16f, bold = true, color = C.PRIMARY)
+            }
+        }
+    }
+
+    // --- Dhaqdhaqaaqii ugu dambeeyay ---
+    col.sectionTitle("Dhaqdhaqaaqii ugu dambeeyay")
+    val recent = db.txns(null, 5)
+    val rc = col.card()
+    if (recent.isEmpty()) {
+        rc.text("Weli wax lama diiwaan gelin. Marka macmiil lacag soo diro, halkan ayay ka muuqan doontaa.", 14f, color = C.MUTED)
+    } else {
+        val names = db.bundles().associateBy({ it.id }, { it.name })
+        recent.forEachIndexed { i, t ->
+            if (i > 0) rc.divider()
+            txnRow(rc, t, names, showNote = false) {
+                if (t.status == Status.WAITING) decide(t) else details(t, names)
+            }
+        }
+        rc.button("Eeg dhammaan", outlined = true) { selectTab(R.id.nav_history) }
+    }
+}
+
+/** Saf hal dhaqdhaqaaq ah: icon status, number, xirmo, waqti, lacag. */
+fun MainActivity.txnRow(
+    parent: LinearLayout, t: Txn, names: Map<Long, String>, showNote: Boolean, onClick: () -> Unit
+) {
+    val (ic, color, label) = statusStyle(t.status)
+    val r = parent.row()
+    r.setPadding(0, dp(6), 0, dp(6))
+    r.setOnClickListener { onClick() }
+    r.icon(ic, color, 42)
+
+    val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    r.addView(mid, LinearLayout.LayoutParams(0, WRAP, 1f))
+    mid.text(t.phone.ifBlank { "(number ma jiro)" }, 15f, bold = true)
+    val bundle = t.bundleId?.let { names[it] } ?: "Xirmo lama dooran"
+    mid.text("$bundle  •  ${DateFormat.format("dd/MM HH:mm", t.created)}", 12f, color = C.MUTED)
+    if (showNote && t.note.isNotBlank()) mid.text(t.note, 12f, color = color).apply {
+        maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+    }
+
+    val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+    r.addView(right, LinearLayout.LayoutParams(WRAP, WRAP))
+    right.text("$" + fmt(t.amount), 16f, bold = true).gravity = Gravity.END
+    right.pill(label, color)
+}
+
+// ===================== Waiting list & Taariikhda =====================
+
+fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
+    val db = Db.get(this)
+    val names = db.bundles().associateBy({ it.id }, { it.name })
+
+    if (!waiting) {
+        val filters = listOf(
+            null to "Dhammaan", Status.DONE to "La diray", Status.WAITING to "Sugaya",
+            Status.QUEUED to "Safka", Status.FORWARD to "La gudbiyay", Status.REFUNDED to "Lacag la celiyay",
+            Status.REJECTED to "La celiyay"
+        )
+        val group = ChipGroup(this).apply { isSingleLine = true; isSingleSelection = true }
+        filters.forEach { (st, label) ->
+            group.addView(Chip(this).apply {
+                text = label
+                isCheckable = true
+                isChecked = historyFilter == st
+                setOnClickListener { historyFilter = st; refresh() }
+            })
+        }
+        col.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(group)
+        })
+    }
+
+    val list = db.txns(if (waiting) Status.WAITING else historyFilter)
+    if (list.isEmpty()) {
+        if (waiting) col.emptyState(R.drawable.ic_check, "Waiting list-ku waa madhan yahay",
+            "Lacag kasta oo aan xirmo ku beegnayn halkan ayay imaan doontaa si aad go'aan uga gaarto.")
+        else col.emptyState(R.drawable.ic_history, "Wax lama helin", "Weli dhaqdhaqaaq kuma jiro qaybtan.")
+        return
+    }
+
+    if (waiting) {
+        val total = list.sumOf { it.amount }
+        val info = col.card(bg = alpha(C.WARNING, 22), stroke = false)
+        info.row().apply {
+            icon(R.drawable.ic_hourglass, C.WARNING, 36)
+            text("${list.size} lacag ayaa sugaya go'aankaaga  •  $${fmt(total)}", 14f, bold = true)
+        }
+    } else {
+        col.text("${list.size} dhaqdhaqaaq", 13f, color = C.MUTED).setPadding(dp(4), dp(10), 0, dp(6))
+    }
+
+    for (t in list) {
+        val c = col.card()
+        txnRow(c, t, names, showNote = true) { if (t.status == Status.WAITING) decide(t) else details(t, names) }
+    }
+}
+
+fun MainActivity.details(t: Txn, names: Map<Long, String>) {
+    val (_, _, label) = statusStyle(t.status)
+    MaterialAlertDialogBuilder(this)
+        .setTitle("#${t.id}  •  $label")
+        .setIcon(statusStyle(t.status).first)
+        .setMessage(
+            "Number: ${t.phone.ifBlank { "—" }}\nLacag: $${fmt(t.amount)}\n" +
+                "Xirmo: ${t.bundleId?.let { names[it] } ?: "—"}\nTransaction: ${t.txid}\n\n" +
+                "${t.note.ifBlank { "" }}\n\nSMS:\n${t.sms.ifBlank { "—" }}"
+        )
+        .setPositiveButton("Xir", null)
+        .show()
+}
+
+/**
+ * Dealer-ka ayaa go'aan ka gaaraya (kadib marka uu macmiilka la xaqiijiyo ama fariinta shirkadda arko):
+ *  • Dir / Dir mar kale (retry)  • Waa la diray (xaqiijin, dib ha loo dirin)
+ *  • Celi + lacag celi (USSD → number-kii lacagta soo diray)  • Celi oo keliya
+ */
+fun MainActivity.decide(t: Txn) {
+    val db = Db.get(this)
+    val prefs = Prefs(this)
+    val bundles = db.bundles(true)
+    val payer = t.payer.ifBlank { t.phone }
+    val box = vbox()
+    box.text(t.sms.ifBlank { "SMS ma jiro" }, 13f, color = C.MUTED)
+    if (t.note.isNotBlank()) box.text(t.note.substringBefore("— Tallaabooyinka"), 13f, bold = true, color = C.WARNING)
+    if (t.attempts > 0 || t.note.contains("Fashil") || t.note.contains("lama hubin"))
+        box.text("⚠️ Hore ayaa loo isku dayay${if (t.attempts > 0) " (${t.attempts + 1} jeer)" else ""}. Marka hore macmiilka ama fariinta shirkadda ka hubi in xirmadu aysan bixin.",
+            13f, bold = true, color = C.DANGER)
+    box.text("Lacagta: $payer", 12f, color = C.MUTED)
+    val phone = box.input("Number-ka datada", t.phone, PHONE)
+    box.text("Dooro xirmada:", 14f, bold = true).setPadding(0, dp(12), 0, 0)
+    val group = RadioGroup(this)
+    bundles.forEachIndexed { i, b ->
+        group.addView(RadioButton(this).apply {
+            id = i + 1
+            text = "${b.name} — $${fmt(b.price)}"
+            isChecked = b.id == t.bundleId
+        })
+    }
+    box.addView(group)
+    val retry = t.attempts > 0 || t.note.contains("Fashil") || t.note.contains("lama hubin")
+
+    MaterialAlertDialogBuilder(this)
+        .setTitle("Lacag la helay: $${fmt(t.amount)}")
+        .setView(box)
+        .setPositiveButton(if (retry) "Dir mar kale" else "Dir") { _, _ ->
+            val idx = group.checkedRadioButtonId - 1
+            val num = SmsParser.normalizePhone(prefs, phone.text.toString())
+            if (idx !in bundles.indices || num.isBlank()) return@setPositiveButton
+            val b = bundles[idx]
+            MaterialAlertDialogBuilder(this)
+                .setTitle(if (retry) "Dir mar kale?" else "Xaqiiji")
+                .setMessage("U dir ${b.name} number-ka $num?" + if (retry) "\n\nHubi in markii hore aysan bixin — haddii kale macmiilku laba xirmo ayuu helayaa." else "")
+                .setPositiveButton("Haa, dir") { _, _ ->
+                    if (retry) db.bumpAttempts(t.id)
+                    db.update(t.id, Status.sendStatus(prefs), if (retry) "Dealer: dib ayaa loo diray (retry)" else "Dealer ayaa ansixiyay", b.id, num)
+                    Audit.log(prefs, if (retry) "retry" else "dir", "$payer $${fmt(t.amount)} → $num (${b.name})")
+                    SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
+                }
+                .setNegativeButton("Maya", null)
+                .show()
+        }
+        .setNeutralButton("Ka badan…") { _, _ -> moreActions(t, payer) }
+        .setNegativeButton("Xir", null)
+        .show()
+}
+
+/** Waa la diray • Celi + lacag celi • Celi oo keliya */
+private fun MainActivity.moreActions(t: Txn, payer: String) {
+    val db = Db.get(this)
+    val prefs = Prefs(this)
+    val canRefund = Refund.available(prefs, payer) && prefs.deviceRole != "send"
+    val items = mutableListOf(
+        "✓  Waa la diray (fariinta shirkadda ayaa xaqiijisay)" to {
+            confirm("Calaamadee waa la diray?", "Dalabkan dib looma diri doono. Kaliya samee haddii aad hubto in xirmadu gaartay macmiilka.") {
+                db.update(t.id, Status.DONE, "Dealer: gacan ahaan waa la xaqiijiyay (waa la diray)")
+                Audit.log(prefs, "xaqiiji", "$payer $${fmt(t.amount)} — waa la diray")
+            }
+        },
+        (if (canRefund) "↩  Celi + lacagta u celi $payer ($${fmt(t.amount)})"
+         else "↩  Celi + lacag celin (Settings portal-ka: Lacag celin ma dejisna)") to {
+            if (!canRefund) {
+                android.widget.Toast.makeText(this, "Admin-ka ha dejiyo \"Lacag celin\" (portal → Settings)", android.widget.Toast.LENGTH_LONG).show()
+            } else confirm("U celi $${fmt(t.amount)} number-ka $payer?",
+                "Lacagta waxaa lagu celinayaa USSD (${Operators.of(prefs, payer) ?: ""}) oo PIN-kaaga ah. Hubi number-ka iyo lacagta.") {
+                db.update(t.id, Status.REFUND_QUEUED, "Dealer: lacag celin")
+                Audit.log(prefs, "celi+lacag", "$payer $${fmt(t.amount)}")
+            }
+        },
+        "✕  Celi oo keliya (lacag celin la'aan)" to {
+            confirm("Celi lacagtan?", "Xirmo looma diri doono, lacagtana si automatic ah looma celinayo.") {
+                db.update(t.id, Status.REJECTED, "Dealer ayaa celiyay")
+                Audit.log(prefs, "celi", "$payer $${fmt(t.amount)}")
+            }
+        }
+    )
+    MaterialAlertDialogBuilder(this)
+        .setTitle("$payer • $${fmt(t.amount)}")
+        .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+        .setNegativeButton("Xir", null)
+        .show()
+}
+
+private fun MainActivity.confirm(title: String, msg: String, ok: () -> Unit) {
+    MaterialAlertDialogBuilder(this).setTitle(title).setMessage(msg)
+        .setPositiveButton("Haa") { _, _ -> ok(); SyncManager.syncSoon(this); QueueManager.kick(this); refresh() }
+        .setNegativeButton("Maya", null)
+        .show()
+}
+
+fun MainActivity.manualSend() {
+    val bundles = Db.get(this).bundles(true)
+    if (bundles.isEmpty()) {
+        MaterialAlertDialogBuilder(this).setMessage("Marka hore xirmo ku dar (Xirmooyin).")
+            .setPositiveButton("OK") { _, _ -> selectTab(R.id.nav_bundles) }.show()
+        return
+    }
+    val box = vbox()
+    val phone = box.input("Number-ka macmiilka", type = PHONE, hint = "61xxxxxxx")
+    box.text("Xirmada:", 14f, bold = true).setPadding(0, dp(12), 0, 0)
+    val group = RadioGroup(this)
+    bundles.forEachIndexed { i, b ->
+        group.addView(RadioButton(this).apply { id = i + 1; text = "${b.name} — $${fmt(b.price)}" })
+    }
+    box.addView(group)
+
+    MaterialAlertDialogBuilder(this)
+        .setTitle("Dir xirmo gacanta")
+        .setIcon(R.drawable.ic_send)
+        .setView(box)
+        .setPositiveButton("Dir") { _, _ ->
+            val num = SmsParser.normalizePhone(Prefs(this), phone.text.toString())
+            val idx = group.checkedRadioButtonId - 1
+            if (num.isBlank() || idx !in bundles.indices) return@setPositiveButton
+            val b = bundles[idx]
+            Db.get(this).insertTxn(
+                "M" + System.currentTimeMillis(), num, b.price, b.id, Status.sendStatus(Prefs(this)), "Gacanta (dealer)", ""
+            )
+            Audit.log(Prefs(this), "dir:gacan", "$num → ${b.name}")
+            SyncManager.syncSoon(this)
+            QueueManager.kick(this)
+            refresh()
+        }
+        .setNegativeButton("Jooji", null)
+        .show()
+}
+
+// ===================== Xirmooyinka =====================
+
+fun MainActivity.buildBundles(col: LinearLayout) {
+    val bundles = Db.get(this).bundles()
+    val portal = Prefs(this).loggedIn
+    if (portal) {
+        val n = col.card(bg = alpha(C.PRIMARY, 20), stroke = false)
+        n.row().apply {
+            icon(R.drawable.ic_sms, C.PRIMARY, 34)
+            text("Xirmooyinka waxaa laga maamulaa portal-ka (admin). Isbeddelku halkan wuxuu imanayaa 30 ilbiriqsi gudahood.", 13f)
+                .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        }
+    } else {
+        col.button("Ku dar xirmo", R.drawable.ic_add) { editBundle(null) }
+        col.text("", 4f)
+    }
+
+    if (bundles.isEmpty()) {
+        col.emptyState(R.drawable.ic_tag, "Weli xirmo ma jirto",
+            if (portal) "Admin-ka ha ku daro xirmooyinka portal-ka (Xirmooyin)."
+            else "Ku dar xirmo kasta: lacagta macmiilku soo diro iyo USSD-ga lagu diro.")
+    }
+    for (b in bundles) {
+        val c = col.card { if (!portal) editBundle(b) }
+        c.row().apply {
+            icon(R.drawable.ic_tag, if (b.active) C.PRIMARY else C.MUTED, 46)
+            val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+            t.text(b.name, 16f, bold = true)
+            if (b.operator.isNotBlank()) t.pill(b.operator, C.INFO)
+            t.text("USSD: ${b.ussd}", 12f, color = C.MUTED)
+            t.text("Jawaabaha: ${b.replies.ifBlank { "—" }}", 12f, color = C.MUTED)
+            val r = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+            addView(r)
+            r.text("$" + fmt(b.price), 22f, bold = true, color = C.PRIMARY).gravity = Gravity.END
+            if (b.cost > 0) r.text("+$" + fmt(b.price - b.cost), 12f, bold = true, color = C.SUCCESS).gravity = Gravity.END
+            r.pill(if (b.active) "Shidan" else "Dansan", if (b.active) C.SUCCESS else C.MUTED)
+        }
+    }
+
+    col.sectionTitle("Caawimaad")
+    val h = col.card(bg = alpha(C.INFO, 18), stroke = false)
+    h.text(
+        "Jawaabaha popup-yada kala saar \"|\".\n" +
+            "{phone} = number-ka macmiilka\n{pin} = PIN-kaaga\n{amount} = lacagta\n\n" +
+            "Tusaale: USSD = *707#   Jawaabaha = 2|1|{phone}|{pin}\n" +
+            "Xirmo kasta marka hore ku tijaabi \"Dir xirmo gacanta\" iyo number-kaaga.",
+        13f
+    )
+}
+
+fun MainActivity.editBundle(b: Xirmo?) {
+    val box = vbox()
+    val name = box.input("Magaca xirmada", b?.name ?: "", hint = "1GB 30 maalmood")
+    val price = box.input("Lacagta (USD)", b?.price?.let { fmt(it) } ?: "", NUM_DECIMAL, "5")
+    val ussd = box.input("USSD code", b?.ussd ?: "", PHONE, "*707#")
+    val replies = box.input("Jawaabaha (kala saar |)", b?.replies ?: "", hint = "2|1|{phone}|{pin}")
+    val active = box.check("Shidan (automatic ayaa loo isticmaalayaa)", b?.active ?: true)
+
+    val dlg = MaterialAlertDialogBuilder(this)
+        .setTitle(if (b == null) "Xirmo cusub" else "Wax ka beddel xirmada")
+        .setView(box)
+        .setPositiveButton("Kaydi") { _, _ ->
+            val p = price.text.toString().replace(",", ".").toDoubleOrNull()
+            if (name.text.isNullOrBlank() || p == null || ussd.text.isNullOrBlank()) return@setPositiveButton
+            Db.get(this).saveBundle(
+                Xirmo(
+                    b?.id ?: 0L, name.text.toString().trim(), p,
+                    ussd.text.toString().trim(), replies.text.toString().trim(), active.isChecked
+                )
+            )
+            refresh()
+        }
+        .setNegativeButton("Jooji", null)
+    if (b != null) dlg.setNeutralButton("Tirtir") { _, _ ->
+        MaterialAlertDialogBuilder(this)
+            .setMessage("Ma hubtaa inaad tirtirayso ${b.name}?")
+            .setPositiveButton("Tirtir") { _, _ -> Db.get(this).deleteBundle(b.id); refresh() }
+            .setNegativeButton("Maya", null)
+            .show()
+    }
+    dlg.show()
+}

@@ -1,0 +1,222 @@
+package so.xirmo.auto
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+
+class Prefs(ctx: Context) {
+    private val app = ctx.applicationContext
+    private val sp: SharedPreferences = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** PIN-ka waxaa lagu kaydiyaa si qarsoon (Android Keystore + AES-256). Weligiis server looma diro. */
+    private val secure: SharedPreferences by lazy {
+        EncryptedSharedPreferences.create(
+            app, "secure",
+            MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+
+    companion object {
+        const val DEF_MUST_CONTAIN = "(?i)(heshay|helay|received)"
+        const val DEF_AMOUNT = "\\$\\s?([0-9]+(?:[.,][0-9]+)?)"
+        const val DEF_PHONE = "(?<![0-9])(\\+?252[0-9]{9}|0?[0-9]{9})(?![0-9])"
+        const val DEF_TXID = "(?i)(?:tix|tixraac|ref|txn|trans(?:action)? ?id|id)\\s*[:#]?\\s*([A-Za-z0-9]{4,})"
+        const val DEF_SUCCESS = "guul,waad ku guuleysatay,waxaad u dirtay,la diray,successful,success"
+    }
+
+    var pin: String
+        get() = secure.getString("pin", "") ?: ""
+        set(v) = secure.edit().putString("pin", v).apply()
+
+    /** Short code-ka/magaca operator-ka ee SMS-ka lacagta soo dira (tusaale 192). Kala saar comma. */
+    var senders: String
+        get() = sp.getString("senders", "") ?: ""
+        set(v) = sp.edit().putString("senders", v).apply()
+
+    var mustContain: String
+        get() = sp.getString("must", DEF_MUST_CONTAIN) ?: DEF_MUST_CONTAIN
+        set(v) = sp.edit().putString("must", v).apply()
+
+    var amountRegex: String
+        get() = sp.getString("amount", DEF_AMOUNT) ?: DEF_AMOUNT
+        set(v) = sp.edit().putString("amount", v).apply()
+
+    var phoneRegex: String
+        get() = sp.getString("phone", DEF_PHONE) ?: DEF_PHONE
+        set(v) = sp.edit().putString("phone", v).apply()
+
+    var txidRegex: String
+        get() = sp.getString("txid", DEF_TXID) ?: DEF_TXID
+        set(v) = sp.edit().putString("txid", v).apply()
+
+    var successWords: String
+        get() = sp.getString("success", DEF_SUCCESS) ?: DEF_SUCCESS
+        set(v) = sp.edit().putString("success", v).apply()
+
+    /** Number-ka macmiilka: imisa lambar oo dambe ayaa la qaadanayaa (9 = 61xxxxxxx). 0 = sidiisa. */
+    var phoneDigits: Int
+        get() = sp.getInt("digits", 9)
+        set(v) = sp.edit().putInt("digits", v).apply()
+
+    /** -1 = SIM-ka default-ka ah, 0 = SIM 1, 1 = SIM 2 */
+    var simIndex: Int
+        get() = sp.getInt("sim", -1)
+        set(v) = sp.edit().putInt("sim", v).apply()
+
+    var timeoutSec: Int
+        get() = sp.getInt("timeout", 90)
+        set(v) = sp.edit().putInt("timeout", v).apply()
+
+    var autoEnabled: Boolean
+        get() = sp.getBoolean("auto", true)
+        set(v) = sp.edit().putBoolean("auto", v).apply()
+
+    // ---------- Portal / login ----------
+
+    /** Link-ga portal-ka: kan Settings-ka (haddii la beddelay) ama kan Config.kt ku dhex dhisan. */
+    var serverUrl: String
+        get() = sp.getString("server", "")?.ifBlank { Config.PORTAL_URL } ?: Config.PORTAL_URL
+        set(v) = sp.edit().putString("server", v.trim()).apply()
+
+    var token: String
+        get() = secure.getString("token", "") ?: ""
+        set(v) = secure.edit().putString("token", v).apply()
+
+    var userName: String
+        get() = sp.getString("uname", "") ?: ""
+        set(v) = sp.edit().putString("uname", v).apply()
+
+    var userLogin: String
+        get() = sp.getString("ulogin", "") ?: ""
+        set(v) = sp.edit().putString("ulogin", v).apply()
+
+    var userRole: String
+        get() = sp.getString("urole", "") ?: ""
+        set(v) = sp.edit().putString("urole", v).apply()
+
+    /** Aqoonsiga taleefankan (hal mar ayaa la abuuraa). */
+    val deviceId: String
+        get() = sp.getString("device", null) ?: java.util.UUID.randomUUID().toString().also {
+            sp.edit().putString("device", it).apply()
+        }
+
+    var lastPushAt: Long
+        get() = sp.getLong("lastPush", 0L)
+        set(v) = sp.edit().putLong("lastPush", v).apply()
+
+    var lastSyncOk: Long
+        get() = sp.getLong("lastSyncOk", 0L)
+        set(v) = sp.edit().putLong("lastSyncOk", v).apply()
+
+    var lastSyncError: String
+        get() = sp.getString("lastSyncErr", "") ?: ""
+        set(v) = sp.edit().putString("lastSyncErr", v).apply()
+
+    var bundlesUploaded: Boolean
+        get() = sp.getBoolean("bUp", false)
+        set(v) = sp.edit().putBoolean("bUp", v).apply()
+
+    /** Amarrada portal-ka ee la fuliyay oo weli aan la xaqiijin (ack). */
+    var pendingAcks: String
+        get() = sp.getString("acks", "") ?: ""
+        set(v) = sp.edit().putString("acks", v).apply()
+
+    // ---------- Rukhsadda (kirada) ----------
+    var licenseExpires: Long
+        get() = sp.getLong("licExp", 0L)
+        set(v) = sp.edit().putLong("licExp", v).apply()
+    var licenseBlocked: Boolean
+        get() = sp.getBoolean("licBlocked", false)
+        set(v) = sp.edit().putBoolean("licBlocked", v).apply()
+    var licenseMsg: String
+        get() = sp.getString("licMsg", "") ?: ""
+        set(v) = sp.edit().putString("licMsg", v).apply()
+    var licenseName: String
+        get() = sp.getString("licName", "") ?: ""
+        set(v) = sp.edit().putString("licName", v).apply()
+    var contact: String
+        get() = sp.getString("contact", "") ?: ""
+        set(v) = sp.edit().putString("contact", v).apply()
+    var graceHours: Int
+        get() = sp.getInt("grace", 72)
+        set(v) = sp.edit().putInt("grace", v).apply()
+    var serverOffset: Long
+        get() = sp.getLong("srvOff", 0L)
+        set(v) = sp.edit().putLong("srvOff", v).apply()
+    var loginAt: Long
+        get() = sp.getLong("loginAt", 0L)
+        set(v) = sp.edit().putLong("loginAt", v).apply()
+
+    /** Shaqada taleefankan: "both" = qaata + dira, "receive" = qaata lacagta oo keliya, "send" = dira xirmada oo keliya */
+    var deviceRole: String
+        get() = sp.getString("role", "both") ?: "both"
+        set(v) = sp.edit().putString("role", v).apply()
+
+    /** Shirkadaha iyo prefix-yada (portal-ka ayaa soo dira). */
+    var operators: String
+        get() = sp.getString("ops", Operators.DEFAULT) ?: Operators.DEFAULT
+        set(v) = sp.edit().putString("ops", v).apply()
+
+    /** Macaamiil SMS REG ku diiwaangashan oo weli aan portal-ka loo dirin: "payer:data;..." */
+    var pendingCustomers: String
+        get() = sp.getString("pendCust", "") ?: ""
+        set(v) = sp.edit().putString("pendCust", v).apply()
+
+    // ---------- Settings-ka shirkadda (portal-ka ayaa soo dira) ----------
+    var balanceChecks: String
+        get() = sp.getString("balChecks", "[]") ?: "[]"
+        set(v) = sp.edit().putString("balChecks", v).apply()
+    var balances: String
+        get() = sp.getString("balances", "{}") ?: "{}"
+        set(v) = sp.edit().putString("balances", v).apply()
+    var dailyMaxCount: Int
+        get() = sp.getInt("maxCount", 0)
+        set(v) = sp.edit().putInt("maxCount", v).apply()
+    var dailyMaxAmount: Double
+        get() = sp.getFloat("maxAmount", 0f).toDouble()
+        set(v) = sp.edit().putFloat("maxAmount", v.toFloat()).apply()
+    var blacklist: String
+        get() = sp.getString("blacklist", "") ?: ""
+        set(v) = sp.edit().putString("blacklist", v).apply()
+    /** Lacag celinta: [{operator, ussd, replies}] — tusaale Hormuud: *712*{phone}*{amount}# , {pin} */
+    var refundChecks: String
+        get() = sp.getString("refundChecks", "[]") ?: "[]"
+        set(v) = sp.edit().putString("refundChecks", v).apply()
+    var pendingAudit: String
+        get() = sp.getString("audit", "[]") ?: "[]"
+        set(v) = sp.edit().putString("audit", v).apply()
+    var updateVersion: String
+        get() = sp.getString("updVer", "") ?: ""
+        set(v) = sp.edit().putString("updVer", v).apply()
+    var updateUrl: String
+        get() = sp.getString("updUrl", "") ?: ""
+        set(v) = sp.edit().putString("updUrl", v).apply()
+
+    fun isBlacklisted(phone: String) = phone.isNotBlank() && blacklist.split(",").any { it.isNotBlank() && it.trim() == phone }
+
+    // ---------- Ogeysiisyo + setup ----------
+    var announcements: String
+        get() = sp.getString("ann", "[]") ?: "[]"
+        set(v) = sp.edit().putString("ann", v).apply()
+    var notifiedAnn: String
+        get() = sp.getString("annNotified", "") ?: ""
+        set(v) = sp.edit().putString("annNotified", v).apply()
+    var dismissedAnn: String
+        get() = sp.getString("annDismissed", "") ?: ""
+        set(v) = sp.edit().putString("annDismissed", v).apply()
+    var setupDone: Boolean
+        get() = sp.getBoolean("setupDone", false)
+        set(v) = sp.edit().putBoolean("setupDone", v).apply()
+
+    val loggedIn get() = token.isNotBlank()
+
+    fun logout() {
+        token = ""; userName = ""; userLogin = ""; userRole = ""
+    }
+
+    fun senderList() = senders.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    fun successList() = successWords.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+}

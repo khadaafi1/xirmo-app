@@ -1,0 +1,325 @@
+package so.xirmo.auto
+
+import android.app.Activity
+import androidx.activity.enableEdgeToEdge
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.widget.CompoundButton
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+
+// Midabbada app-ka — light iyo dark mode (si toos ah, sida taleefanka loo dejiyay)
+object C {
+    var PRIMARY = 0xFF0F766E.toInt()
+    var SUCCESS = 0xFF16A34A.toInt()
+    var WARNING = 0xFFD97706.toInt()
+    var DANGER = 0xFFDC2626.toInt()
+    var INFO = 0xFF2563EB.toInt()
+    var PURPLE = 0xFF7C3AED.toInt()
+    var TEXT = 0xFF111827.toInt()
+    var MUTED = 0xFF6B7280.toInt()
+    var BORDER = 0xFFE5E7EB.toInt()
+    var CARD = 0xFFFFFFFF.toInt()
+    val WHITE = 0xFFFFFFFF.toInt()
+    var dark = false
+        private set
+
+    /** Ka wac Activity kasta onCreate (ka hor inta aan shaashadda la dhisin). */
+    fun init(ctx: Context) {
+        dark = (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        if (dark) {
+            PRIMARY = 0xFF0D9488.toInt(); SUCCESS = 0xFF22C55E.toInt(); WARNING = 0xFFF59E0B.toInt()
+            DANGER = 0xFFF87171.toInt(); INFO = 0xFF60A5FA.toInt(); PURPLE = 0xFFA78BFA.toInt()
+            TEXT = 0xFFE5E7EB.toInt(); MUTED = 0xFF9CA3AF.toInt(); BORDER = 0xFF26323A.toInt(); CARD = 0xFF151E22.toInt()
+        } else {
+            PRIMARY = 0xFF0F766E.toInt(); SUCCESS = 0xFF16A34A.toInt(); WARNING = 0xFFD97706.toInt()
+            DANGER = 0xFFDC2626.toInt(); INFO = 0xFF2563EB.toInt(); PURPLE = 0xFF7C3AED.toInt()
+            TEXT = 0xFF111827.toInt(); MUTED = 0xFF6B7280.toInt(); BORDER = 0xFFE5E7EB.toInt(); CARD = 0xFFFFFFFF.toInt()
+        }
+    }
+}
+
+const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
+const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
+
+fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+fun alpha(color: Int, a: Int) = ColorUtils.setAlphaComponent(color, a)
+
+/**
+ * Bog edge-to-edge ah (Android 15+): toolbar sare (leh badhan dib) + scroll.
+ * Padding-ka status bar-ka iyo navigation bar-ka si toos ah ayaa loo xisaabiyaa.
+ */
+fun Activity.scrollPage(title: String = ""): LinearLayout {
+    if (this is androidx.activity.ComponentActivity) enableEdgeToEdge()
+    val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    var bar: View? = null
+    if (title.isNotBlank()) {
+        bar = com.google.android.material.appbar.MaterialToolbar(this).apply {
+            this.title = title
+            setTitleTextColor(C.WHITE)
+            setBackgroundColor(C.PRIMARY)
+            navigationIcon = ContextCompat.getDrawable(context, R.drawable.ic_back)?.mutate()?.apply { setTint(C.WHITE) }
+            setNavigationOnClickListener { onBackPressedDispatcherCompat() }
+        }
+        root.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+    }
+    val col = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(24))
+    }
+    val sv = androidx.core.widget.NestedScrollView(this).apply { addView(col); clipToPadding = false }
+    root.addView(sv, LinearLayout.LayoutParams(MATCH, 0, 1f))
+    setContentView(root)
+    androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+        val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.ime())
+        (bar ?: sv).setPadding(0, b.top, 0, 0)
+        sv.setPadding(0, if (bar == null) b.top else 0, 0, b.bottom)
+        insets
+    }
+    return col
+}
+
+private fun Activity.onBackPressedDispatcherCompat() {
+    if (this is androidx.activity.ComponentActivity) onBackPressedDispatcher.onBackPressed() else finish()
+}
+
+
+fun LinearLayout.text(
+    s: String, size: Float = 15f, bold: Boolean = false, color: Int = C.TEXT
+): TextView = TextView(context).apply {
+    text = s
+    textSize = size
+    setTextColor(color)
+    if (bold) setTypeface(typeface, Typeface.BOLD)
+    setPadding(0, context.dp(2), 0, context.dp(2))
+}.also { addView(it) }
+
+fun LinearLayout.sectionTitle(s: String) {
+    text(s, 16f, bold = true).apply {
+        setPadding(context.dp(4), context.dp(12), 0, context.dp(8))
+    }
+}
+
+/** Badhan Material ah. outlined=true → badhan xariiq leh. */
+fun LinearLayout.button(
+    s: String, icon: Int? = null, outlined: Boolean = false, onClick: () -> Unit
+): MaterialButton {
+    val b = if (outlined)
+        MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+    else MaterialButton(context)
+    b.text = s
+    b.isAllCaps = false
+    b.cornerRadius = context.dp(28)          // Material 3 Expressive: badhan pill ah
+    b.minHeight = context.dp(54)
+    b.textSize = 15f
+    if (icon != null) { b.icon = ContextCompat.getDrawable(context, icon); b.iconPadding = context.dp(8) }
+    b.setOnClickListener {
+        it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+        onClick()
+    }
+    b.layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = context.dp(6) }
+    addView(b)
+    return b
+}
+
+fun LinearLayout.input(
+    label: String, value: String = "", type: Int = InputType.TYPE_CLASS_TEXT, hint: String = ""
+): EditText {
+    val til = TextInputLayout(context).apply {
+        boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
+        setBoxCornerRadii(context.dp(16f), context.dp(16f), context.dp(16f), context.dp(16f))
+        this.hint = label
+        if (hint.isNotBlank()) placeholderText = hint
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = context.dp(10) }
+    }
+    val et = TextInputEditText(til.context).apply {
+        setText(value)
+        inputType = type
+    }
+    til.addView(et)
+    addView(til)
+    return et
+}
+
+fun Context.dp(v: Float) = v * resources.displayMetrics.density
+
+fun LinearLayout.check(label: String, value: Boolean): CompoundButton =
+    MaterialSwitch(context).apply {
+        text = label
+        isChecked = value
+        setTextColor(C.TEXT)
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = context.dp(8) }
+    }.also { addView(it) }
+
+fun LinearLayout.divider() {
+    addView(View(context).apply {
+        setBackgroundColor(C.BORDER)
+        layoutParams = LinearLayout.LayoutParams(MATCH, context.dp(1))
+            .apply { topMargin = context.dp(8); bottomMargin = context.dp(8) }
+    })
+}
+
+fun Context.vbox(): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    setPadding(dp(24), dp(8), dp(24), 0)
+}
+
+fun LinearLayout.row(): LinearLayout = LinearLayout(context).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+}.also { addView(it) }
+
+/** Kaar cad oo geeso wareegsan leh. Wuxuu soo celiyaa meesha gudaha (column). */
+fun LinearLayout.card(
+    bg: Int = C.CARD, stroke: Boolean = false, weight: Float = 0f, onClick: (() -> Unit)? = null
+): LinearLayout {
+    val card = MaterialCardView(context).apply {
+        radius = context.dp(24f)
+        cardElevation = 0f
+        strokeWidth = if (stroke) context.dp(1) else 0
+        strokeColor = C.BORDER
+        setCardBackgroundColor(bg)
+        layoutParams = if (weight > 0f)
+            LinearLayout.LayoutParams(0, MATCH, weight).apply { marginEnd = context.dp(6); marginStart = context.dp(6) }
+        else LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = context.dp(12) }
+        if (onClick != null) { isClickable = true; isFocusable = true; setOnClickListener { onClick() } }
+    }
+    val inner = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(context.dp(18), context.dp(16), context.dp(18), context.dp(16))
+    }
+    card.addView(inner)
+    addView(card)
+    return inner
+}
+
+/** Icon ku dhex jira goobo midab khafiif ah leh. */
+fun LinearLayout.icon(res: Int, tint: Int, sizeDp: Int = 40, circle: Boolean = true): ImageView {
+    val iv = ImageView(context).apply {
+        setImageResource(res)
+        imageTintList = ColorStateList.valueOf(tint)
+        val pad = if (circle) context.dp(sizeDp / 4) else 0
+        setPadding(pad, pad, pad, pad)
+        if (circle) background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(alpha(tint, 32))
+        }
+        layoutParams = LinearLayout.LayoutParams(context.dp(sizeDp), context.dp(sizeDp))
+            .apply { marginEnd = context.dp(12) }
+    }
+    addView(iv)
+    return iv
+}
+
+/** Calaamad yar (pill/badge). */
+fun LinearLayout.pill(s: String, color: Int): TextView = TextView(context).apply {
+    text = s
+    textSize = 12f
+    setTextColor(color)
+    setTypeface(typeface, Typeface.BOLD)
+    setPadding(context.dp(10), context.dp(3), context.dp(10), context.dp(3))
+    background = GradientDrawable().apply {
+        cornerRadius = context.dp(20f)
+        setColor(alpha(color, 30))
+    }
+}.also { addView(it) }
+
+data class Stat(val icon: Int, val label: String, val value: String, val color: Int, val onClick: (() -> Unit)? = null)
+
+/** Laba kaar tirakoob oo isku saf ah. */
+fun LinearLayout.statRow(a: Stat, b: Stat) {
+    val r = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+            bottomMargin = context.dp(12); leftMargin = -context.dp(6); rightMargin = -context.dp(6)
+        }
+    }
+    addView(r)
+    for (s in listOf(a, b)) {
+        val c = r.card(weight = 1f, onClick = s.onClick)
+        c.icon(s.icon, s.color, 38)
+        c.text(s.value, 22f, bold = true).setPadding(0, context.dp(10), 0, 0)
+        c.text(s.label, 13f, color = C.MUTED)
+    }
+}
+
+fun LinearLayout.emptyState(iconRes: Int, title: String, body: String) {
+    val col = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(0, context.dp(60), 0, context.dp(20))
+    }
+    addView(col)
+    col.icon(iconRes, C.PRIMARY, 72).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 }
+    col.text(title, 18f, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, context.dp(16), 0, context.dp(4)) }
+    col.text(body, 14f, color = C.MUTED).gravity = Gravity.CENTER
+}
+
+/** Jaantus tiirar ah (bar chart) oo fudud. */
+class BarChartView(
+    ctx: Context,
+    private val values: List<Double>,
+    private val labels: List<String>,
+    private val highlightLast: Boolean = true
+) : View(ctx) {
+    private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        textSize = ctx.dp(11f)
+        color = C.MUTED
+    }
+    private val valTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        textSize = ctx.dp(11f)
+        color = C.TEXT
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), context.dp(170))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (values.isEmpty()) return
+        val max = (values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
+        val top = context.dp(22f)
+        val bottom = height - context.dp(24f)
+        val slot = width.toFloat() / values.size
+        val bw = slot * 0.55f
+        values.forEachIndexed { i, v ->
+            val cx = slot * i + slot / 2
+            val h = ((bottom - top) * (v / max)).toFloat().coerceAtLeast(context.dp(4f))
+            val last = highlightLast && i == values.lastIndex
+            bar.color = if (last) C.PRIMARY else alpha(C.PRIMARY, 70)
+            canvas.drawRoundRect(RectF(cx - bw / 2, bottom - h, cx + bw / 2, bottom), context.dp(6f), context.dp(6f), bar)
+            if (v > 0) canvas.drawText("$" + fmt(v), cx, bottom - h - context.dp(6f), valTxt)
+            canvas.drawText(labels.getOrElse(i) { "" }, cx, height - context.dp(6f), txt)
+        }
+    }
+}
+
+const val NUM_DECIMAL = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+const val NUM_SIGNED = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+const val PHONE = InputType.TYPE_CLASS_PHONE
+const val PIN_TYPE = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+const val MULTILINE = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE

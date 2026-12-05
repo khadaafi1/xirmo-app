@@ -1,0 +1,103 @@
+package so.xirmo.auto
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Haraaga (balance) shirkad kasta: USSD ayaa lagu hubiyaa 30-kii daqiiqo mar iyo 10-kii dirid kadib.
+ * Haddii uu ka yaraado xadka → automatic-ka shirkaddaas wuu joogsadaa (lacaguhu waxay galayaan Waiting).
+ */
+object Balance {
+    data class Check(val operator: String, val ussd: String, val replies: String, val low: Double)
+
+    private const val EVERY_MS = 30 * 60_000L
+    private const val EVERY_SENDS = 10
+
+    fun checks(p: Prefs): List<Check> = try {
+        val a = JSONArray(p.balanceChecks)
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            Check(o.optString("operator"), o.optString("ussd"), o.optString("replies"), o.optDouble("low", 0.0))
+        }.filter { it.operator.isNotBlank() && it.ussd.isNotBlank() }
+    } catch (e: Exception) { emptyList() }
+
+    private fun state(p: Prefs): JSONObject = try { JSONObject(p.balances) } catch (e: Exception) { JSONObject() }
+
+    /** Hubin wakhtigeedu yimid (ama la qasbay), SIM-keeduna jiro. */
+    fun due(p: Prefs): Check? {
+        val st = state(p)
+        val now = System.currentTimeMillis()
+        return checks(p).firstOrNull { c ->
+            val o = st.optJSONObject(c.operator.lowercase())
+            val last = o?.optLong("checked", 0L) ?: 0L
+            val sends = o?.optInt("sends", 0) ?: 0
+            now - last > EVERY_MS || sends >= EVERY_SENDS
+        }
+    }
+
+    fun markChecked(p: Prefs, op: String) = edit(p, op) { it.put("checked", System.currentTimeMillis()).put("sends", 0) }
+
+    fun afterSend(p: Prefs, op: String) {
+        if (op.isBlank() || checks(p).none { it.operator.equals(op, true) }) return
+        edit(p, op) { it.put("sends", it.optInt("sends", 0) + 1) }
+    }
+
+    /** Hubin degdeg ah (badhanka "Hubi haraaga"). */
+    fun forceAll(ctx: Context) {
+        val p = Prefs(ctx)
+        checks(p).forEach { c -> edit(p, c.operator) { it.put("checked", 0L) } }
+        QueueManager.kick(ctx)
+    }
+
+    private val KEYWORD = Regex("(?i)(haraag|hadhaa|balance|lacagta|credit|bal)[^0-9]{0,30}([0-9]+(?:[.,][0-9]+)?)")
+    private val DOLLAR = Regex("\\$\\s?([0-9]+(?:[.,][0-9]+)?)")
+
+    fun parse(msg: String): Double? {
+        val m = KEYWORD.find(msg)?.groupValues?.getOrNull(2) ?: DOLLAR.find(msg)?.groupValues?.getOrNull(1)
+        return m?.replace(",", ".")?.toDoubleOrNull()
+    }
+
+    fun record(ctx: Context, op: String, message: String) {
+        val p = Prefs(ctx)
+        val v = parse(message)
+        val c = checks(p).firstOrNull { it.operator.equals(op, true) }
+        val wasLow = isLow(p, op)
+        edit(p, op) {
+            it.put("msg", message.take(200)).put("time", System.currentTimeMillis())
+            if (v != null) it.put("value", v).put("low", c != null && c.low > 0 && v < c.low)
+        }
+        val nowLow = isLow(p, op)
+        if (nowLow && !wasLow) Notif.waiting(ctx, "Haraaga $op waa yar yahay: ${valueText(p, op)}. Automatic-ka $op wuu joogsaday — ku shub.")
+    }
+
+    fun isLow(p: Prefs, op: String) = state(p).optJSONObject(op.lowercase())?.optBoolean("low", false) ?: false
+
+    fun valueText(p: Prefs, op: String): String {
+        val o = state(p).optJSONObject(op.lowercase()) ?: return "—"
+        return if (o.has("value")) "$" + fmt(o.getDouble("value")) else "—"
+    }
+
+    /** Liiska haraaga (dashboard + portal). */
+    fun list(p: Prefs): List<Triple<String, String, Boolean>> = checks(p).map { c ->
+        Triple(c.operator, valueText(p, c.operator), isLow(p, c.operator))
+    }
+
+    fun json(p: Prefs): JSONArray = JSONArray().apply {
+        val st = state(p)
+        checks(p).forEach { c ->
+            val o = st.optJSONObject(c.operator.lowercase())
+            if (o != null && o.has("value")) put(JSONObject().put("operator", c.operator).put("value", o.getDouble("value"))
+                .put("low", o.optBoolean("low")).put("time", o.optLong("time")))
+        }
+    }
+
+    private fun edit(p: Prefs, op: String, f: (JSONObject) -> Unit) {
+        val st = state(p)
+        val key = op.lowercase()
+        val o = st.optJSONObject(key) ?: JSONObject()
+        f(o)
+        st.put(key, o)
+        p.balances = st.toString()
+    }
+}

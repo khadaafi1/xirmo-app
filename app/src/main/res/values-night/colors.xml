@@ -1,0 +1,9 @@
+<resources>
+    <!-- Dark mode: si toos ah marka taleefanka dark mode laga shido -->
+    <color name="primary">#0D9488</color>
+    <color name="primary_dark">#0B1215</color>
+    <color name="primary_container">#123F3B</color>
+    <color name="on_primary_container">#CCFBF1</color>
+    <color name="bg">#0B1215</color>
+    <color name="splash_bg">#0B1215</color>
+</resources>

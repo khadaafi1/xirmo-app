@@ -1,0 +1,283 @@
+package so.xirmo.auto
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.widget.NestedScrollView
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import android.view.Gravity
+import android.view.View
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var content: FrameLayout
+    private lateinit var nav: BottomNavigationView
+    private lateinit var toolbar: MaterialToolbar
+
+    private var tab = R.id.nav_dashboard
+    private var lastTab = -1
+    private lateinit var scroll: NestedScrollView
+    private lateinit var swipe: SwipeRefreshLayout
+    private lateinit var fab: ExtendedFloatingActionButton
+    var historyFilter: String? = null
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            refresh()
+            handler.postDelayed(this, 5000) // shaashadda si toos ah ayay isu cusboonaysiinaysaa
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()                 // splash screen (Android 12+ API)
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()                    // edge-to-edge: app-ku wuxuu buuxiyaa shaashadda oo dhan
+        C.init(this)
+        if (!Prefs(this).loggedIn) {
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+            return
+        }
+        if (!Prefs(this).setupDone) startActivity(Intent(this, PermissionsActivity::class.java)) // marka ugu horeysa: hage ogolaanshaha
+        setContentView(R.layout.activity_main)
+        content = findViewById(R.id.content)
+        nav = findViewById(R.id.nav)
+        toolbar = findViewById(R.id.toolbar)
+
+        // Status bar-ka → toolbar-ka ayaa hoos u dhaca (edge-to-edge)
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { _, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            toolbar.setPadding(0, b.top, 0, 0)
+            insets
+        }
+
+        // Pull-to-refresh + bog scroll ah oo joogto ah
+        scroll = NestedScrollView(this).apply { clipToPadding = false; setPadding(0, 0, 0, dp(88)) }
+        swipe = SwipeRefreshLayout(this).apply {
+            setColorSchemeColors(C.PRIMARY)
+            setProgressBackgroundColorSchemeColor(C.CARD)
+            addView(scroll)
+            setOnRefreshListener {
+                SyncManager.syncNow(this@MainActivity)
+                QueueManager.kick(this@MainActivity)
+                handler.postDelayed({ refresh(); isRefreshing = false }, 1500)
+            }
+        }
+        content.addView(swipe)
+
+        // Badhanka sabaynaya (Extended FAB): dir xirmo gacanta
+        fab = ExtendedFloatingActionButton(this).apply {
+            text = "Dir xirmo"
+            icon = ContextCompat.getDrawable(context, R.drawable.ic_send)
+            isAllCaps = false
+            setOnClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); manualSend() }
+        }
+        content.addView(fab, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(16), dp(16), dp(16), dp(16)) })
+        scroll.setOnScrollChangeListener(NestedScrollView.OnScrollChangeListener { _, _, y, _, oldY ->
+            if (y > oldY + 6 && fab.isExtended) fab.shrink() else if (y < oldY - 6 && !fab.isExtended) fab.extend()
+        })
+
+        toolbar.inflateMenu(R.menu.top_menu)
+        toolbar.menu.findItem(R.id.action_settings).icon?.setTint(C.WHITE)
+        toolbar.setOnMenuItemClickListener {
+            if (it.itemId == R.id.action_settings) startActivity(Intent(this, SettingsActivity::class.java))
+            true
+        }
+        nav.setOnItemSelectedListener { tab = it.itemId; refresh(); true }
+        handleIntent(intent)
+        SyncManager.start(this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(i: Intent?) {
+        if (i?.getStringExtra("tab") == "waiting") selectTab(R.id.nav_waiting)
+    }
+
+    fun selectTab(id: Int) {
+        nav.selectedItemId = id
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.post(ticker)
+        QueueManager.kick(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(ticker)
+    }
+
+    fun refresh() {
+        if (!Prefs(this).loggedIn) { // fadhigu wuu dhacay → login
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+            return
+        }
+        val keepY = if (tab == lastTab) scroll.scrollY else 0
+        lastTab = tab
+        scroll.removeAllViews()
+
+        val prefs = Prefs(this)
+        val lic = License.state(prefs)
+        if (lic != License.State.OK) {      // 🔒 kirada ama internet
+            nav.visibility = android.view.View.GONE
+            fab.visibility = View.GONE
+            toolbar.title = "Xirmo Auto"
+            lockScreen(prefs, lic)
+            return
+        }
+        nav.visibility = android.view.View.VISIBLE
+        fab.visibility = if (tab == R.id.nav_dashboard || tab == R.id.nav_waiting) View.VISIBLE else View.GONE
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(24))
+        }
+        scroll.addView(col)
+        val sv = scroll
+
+        toolbar.title = when (tab) {
+            R.id.nav_waiting -> "Waiting list"
+            R.id.nav_history -> "Taariikhda"
+            R.id.nav_bundles -> "Xirmooyinka"
+            else -> "Xirmo Auto"
+        }
+        when (tab) {
+            R.id.nav_waiting -> buildTxns(col, waiting = true)
+            R.id.nav_history -> buildTxns(col, waiting = false)
+            R.id.nav_bundles -> buildBundles(col)
+            else -> buildDashboard(col)
+        }
+
+        val waiting = Db.get(this).count(Status.WAITING)
+        nav.getOrCreateBadge(R.id.nav_waiting).apply {
+            isVisible = waiting > 0
+            number = waiting
+        }
+        sv.post { sv.scrollTo(0, keepY) }
+    }
+
+    private fun lockScreen(prefs: Prefs, s: License.State) {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(48), dp(24), dp(24))
+        }
+        scroll.addView(col)
+        col.icon(if (s == License.State.OFFLINE) R.drawable.ic_sms else R.drawable.ic_error, C.DANGER, 88)
+            .apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 }
+        col.text(License.title(s), 22f, bold = true).apply {
+            gravity = android.view.Gravity.CENTER; setPadding(0, dp(20), 0, dp(8))
+        }
+        col.text(License.message(prefs, s), 15f, color = C.MUTED).gravity = android.view.Gravity.CENTER
+        if (prefs.licenseName.isNotBlank() || prefs.licenseExpires > 0) {
+            val c = col.card()
+            c.text("Shirkadda: ${prefs.licenseName.ifBlank { "—" }}", 14f, bold = true)
+            if (prefs.licenseExpires > 0)
+                c.text("Kiradu waxay dhacaysaa / dhacday: ${android.text.format.DateFormat.format("dd/MM/yyyy", prefs.licenseExpires)}", 13f, color = C.MUTED)
+            c.text("Automatic-ku wuu joogsaday. Lacagaha soo gala waxay galayaan Waiting list.", 13f, color = C.MUTED)
+        }
+        Announce.visible(prefs).forEach { a -> Announce.card(this, col, a, null) }
+        if (prefs.contact.isNotBlank()) col.button("Wac: ${prefs.contact}", R.drawable.ic_send) {
+            startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + prefs.contact.filter { it.isDigit() || it == '+' })))
+        }
+        col.button("Isku day mar kale", R.drawable.ic_history, outlined = true) {
+            SyncManager.syncNow(this)
+            android.widget.Toast.makeText(this, "Waa la hubinayaa…", android.widget.Toast.LENGTH_SHORT).show()
+            handler.postDelayed({ refresh() }, 4000)
+        }
+        col.button("Ka bax", R.drawable.ic_error, outlined = true) {
+            prefs.logout()
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+        }
+    }
+
+    // ---------- Hubinta nidaamka ----------
+
+    fun perms(): Array<String> {
+        val p = mutableListOf(
+            Manifest.permission.RECEIVE_SMS,
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_PHONE_STATE
+        )
+        if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS)
+        return p.toTypedArray()
+    }
+
+    private fun allPermsGranted() = perms().all {
+        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun a11yEnabled(): Boolean {
+        val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+        return QueueManager.serviceAlive || s.contains("$packageName/")
+    }
+
+    private fun batteryOk(): Boolean =
+        getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+    /** Arrimaha u baahan in la saxo: (qoraal, ficil) */
+    @SuppressLint("BatteryLife")
+    fun problems(): List<Pair<String, () -> Unit>> {
+        val prefs = Prefs(this)
+        val db = Db.get(this)
+        val out = mutableListOf<Pair<String, () -> Unit>>()
+        if (!allPermsGranted()) out.add("Sii ogolaanshaha (SMS, Call, Phone)" to {
+            ActivityCompat.requestPermissions(this, perms(), 1)
+        })
+        val sends = prefs.deviceRole != "receive"
+        if (sends && !a11yEnabled()) out.add("Shid USSD access (Accessibility)" to {
+            startActivity(Intent(this, PermissionsActivity::class.java))
+        })
+        if (!batteryOk()) out.add("Battery: ha joojin app-ka" to {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        })
+        if (sends && prefs.pin.isBlank()) out.add("Geli PIN-ka" to { startActivity(Intent(this, SettingsActivity::class.java)) })
+        if (prefs.deviceRole != "send" && prefs.senderList().isEmpty()) out.add("Geli short code-ka operator-ka" to {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        })
+        if (sends) db.bundles(true).map { it.operator }.filter { it.isNotBlank() }.distinct().forEach { op ->
+            if (SimHelper.simFor(this, op) == null) out.add("SIM-ka $op lama helin — geli SIM $op ama beddel xirmooyinka" to {
+                startActivity(Intent(this, SettingsActivity::class.java))
+            })
+        }
+        if (db.bundles(true).isEmpty()) out.add("Xirmooyin ma jiraan — ku dar portal-ka" to { selectTab(R.id.nav_bundles) })
+        if (prefs.lastSyncError.isNotBlank()) out.add("Portal: ${prefs.lastSyncError}" to {
+            SyncManager.syncNow(this)
+        })
+        return out
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        refresh()
+    }
+}

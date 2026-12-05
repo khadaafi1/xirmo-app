@@ -1,0 +1,27 @@
+package so.xirmo.auto
+
+/**
+ * Shirkadaha isgaarsiinta Soomaaliya iyo prefix-yadooda (number 9 lambar ah: 61xxxxxxx).
+ * Liiska waxaa laga helaa portal-ka (superadmin → Settings); kan hoose waa default (ITU/NCA).
+ */
+object Operators {
+    const val DEFAULT = "Hormuud:61,68,77;Somtel:62,65,66,76;Telesom:63,67,73;Golis:60,70,72,90;Amtel:71,75;SomLink:64,74;NationLink:69"
+
+    data class Op(val name: String, val prefixes: List<String>)
+
+    fun list(prefs: Prefs): List<Op> = prefs.operators.ifBlank { DEFAULT }.split(";").mapNotNull { part ->
+        val bits = part.split(":")
+        val name = bits.getOrNull(0)?.trim().orEmpty()
+        if (name.isBlank()) null
+        else Op(name, bits.getOrNull(1).orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() })
+    }
+
+    /** Number → magaca shirkadda (null haddii aan la garanayn). */
+    fun of(prefs: Prefs, phone: String): String? {
+        val d = phone.filter { it.isDigit() }.let { if (it.length > 9) it.takeLast(9) else it }
+        if (d.length < 9) return null
+        return list(prefs).firstOrNull { op -> op.prefixes.any { d.startsWith(it) } }?.name
+    }
+
+    fun same(a: String?, b: String?) = a != null && b != null && a.equals(b, ignoreCase = true)
+}

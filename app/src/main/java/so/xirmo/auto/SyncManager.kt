@@ -1,0 +1,245 @@
+package so.xirmo.auto
+
+import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/**
+ * Isku-xirka portal-ka: 30-kii ilbiriqsi mar —
+ *  ↑ wuxuu diraa dhaqdhaqaaqa isbeddelay + xaaladda taleefanka
+ *  ↓ wuxuu helaa xirmooyinka + amarrada dealer-ka portal-ka ka soo diray
+ */
+object SyncManager {
+    private val exec = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var running = false
+    @Volatile private var started = false
+    @Volatile private var soonPosted = false
+
+    fun start(ctx: Context) {
+        val app = ctx.applicationContext
+        if (started) { syncNow(app); return }
+        started = true
+        loop(app)
+    }
+
+    private fun loop(app: Context) {
+        syncNow(app)
+        QueueManager.kick(app) // hubinta haraaga iyo safka
+        main.postDelayed({ loop(app) }, Config.SYNC_SECONDS * 1000L)
+    }
+
+    /** Isbeddel dhacay — 2 ilbiriqsi kadib sync samee. */
+    fun syncSoon(ctx: Context) {
+        val app = ctx.applicationContext
+        if (soonPosted) return
+        soonPosted = true
+        main.postDelayed({ soonPosted = false; syncNow(app) }, 2000)
+    }
+
+    fun syncNow(ctx: Context) {
+        val app = ctx.applicationContext
+        if (running) return
+        val prefs = Prefs(app)
+        if (!prefs.loggedIn || prefs.serverUrl.isBlank()) return
+        running = true
+        exec.execute {
+            try {
+                doSync(app)
+            } catch (e: Exception) {
+                prefs.lastSyncError = e.message ?: "Internet ama portal lama gaari karo"
+            } finally {
+                running = false
+            }
+        }
+    }
+
+    private fun doSync(app: Context) {
+        val prefs = Prefs(app)
+        val db = Db.get(app)
+
+        val txns = db.txnsUpdatedSince(prefs.lastPushAt)
+        val req = JSONObject()
+            .put("action", "sync")
+            .put("token", prefs.token)
+            .put("device", prefs.deviceId)
+            .put("txns", JSONArray().apply {
+                txns.forEach {
+                    put(JSONObject()
+                        .put("id", it.id).put("txid", it.txid).put("phone", it.phone).put("amount", it.amount)
+                        .put("bundleId", it.bundleId ?: JSONObject.NULL).put("status", it.status)
+                        .put("note", it.note).put("sms", it.sms).put("created", it.created).put("updated", it.updated)
+                        .put("payer", it.payer).put("attempts", it.attempts))
+                }
+            })
+            .put("acks", JSONArray(prefs.pendingAcks.split(",").filter { it.isNotBlank() }))
+            .put("status", JSONObject()
+                .put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
+                .put("a11y", QueueManager.serviceAlive)
+                .put("queued", db.count(Status.QUEUED) + db.count(Status.SENDING))
+                .put("waiting", db.count(Status.WAITING))
+                .put("version", Config.APP_VERSION)
+                .put("role", prefs.deviceRole)
+                .put("balances", Balance.json(prefs))
+                .put("sims", JSONArray(SimHelper.sims(app).map { "SIM ${it.slot + 1}: ${it.carrier}" })))
+            .put("audit", Audit.pending(prefs))
+            .put("customers", JSONArray().apply {
+                prefs.pendingCustomers.split(";").filter { it.contains(":") }.forEach {
+                    val (pay, data) = it.split(":")
+                    put(JSONObject().put("payPhone", pay).put("dataPhone", data).put("name", "SMS REG"))
+                }
+            })
+        if (!prefs.bundlesUploaded) {
+            req.put("bundles", JSONArray().apply {
+                db.bundles().forEach {
+                    put(JSONObject().put("id", it.id).put("name", it.name).put("price", it.price)
+                        .put("ussd", it.ussd).put("replies", it.replies).put("active", it.active))
+                }
+            })
+        }
+
+        val res = Api.post(prefs.serverUrl, req)
+        if (!res.optBoolean("ok")) {
+            if (res.optString("error") == "license") {
+                // Kiradu way dhacday → app-ku wuu xirmayaa (sync-ku wuu sii socdaa si loo ogaado cusboonaysiinta)
+                License.save(prefs, res.optJSONObject("license"), res.optLong("serverTime"), false, res.optString("message"))
+                Announce.save(app, res.optJSONArray("announcements"))
+                prefs.lastSyncOk = System.currentTimeMillis()
+                prefs.lastSyncError = ""
+                return
+            }
+            if (res.optString("error") == "auth") {
+                prefs.logout()
+                Notif.loginNeeded(app)
+            }
+            prefs.lastSyncError = res.optString("message", "Portal-ku wuu diiday")
+            return
+        }
+
+        // ✓ Guul
+        License.save(prefs, res.optJSONObject("license"), res.optLong("serverTime"), true)
+        if (txns.isNotEmpty()) prefs.lastPushAt = txns.last().updated
+        prefs.bundlesUploaded = true
+        prefs.pendingAcks = ""
+        prefs.pendingCustomers = ""
+        prefs.pendingAudit = "[]"
+        Announce.save(app, res.optJSONArray("announcements"))
+        res.optJSONObject("settings")?.let { st ->
+            prefs.balanceChecks = (st.optJSONArray("balanceChecks") ?: JSONArray()).toString()
+            prefs.dailyMaxCount = st.optInt("dailyMaxCount", 0)
+            prefs.dailyMaxAmount = st.optDouble("dailyMaxAmount", 0.0)
+            prefs.blacklist = st.optString("blacklist", "")
+            prefs.refundChecks = (st.optJSONArray("refundChecks") ?: JSONArray()).toString()
+        }
+        res.optJSONObject("update")?.let { u ->
+            prefs.updateVersion = u.optString("version", ""); prefs.updateUrl = u.optString("url", "")
+        }
+        res.optJSONArray("operators")?.let { arr ->
+            val s = (0 until arr.length()).joinToString(";") { i ->
+                val o = arr.getJSONObject(i)
+                val px = o.optJSONArray("prefixes")
+                o.optString("name") + ":" + (0 until (px?.length() ?: 0)).joinToString(",") { px!!.getString(it) }
+            }
+            if (s.isNotBlank()) prefs.operators = s
+        }
+        res.optJSONObject("user")?.let {
+            prefs.userName = it.optString("name"); prefs.userRole = it.optString("role")
+        }
+
+        // ↓ Xirmooyinka portal-ka
+        res.optJSONObject("bundleMap")?.let { m ->
+            val map = m.keys().asSequence().associate { it.toLong() to m.getLong(it) }
+            if (map.isNotEmpty()) db.remapBundles(map)
+        }
+        res.optJSONArray("bundles")?.let { arr ->
+            val list = (0 until arr.length()).map { i ->
+                val b = arr.getJSONObject(i)
+                Xirmo(b.getLong("id"), b.getString("name"), b.getDouble("price"),
+                    b.optString("ussd"), b.optString("replies"), b.optBoolean("active", true), b.optString("operator"),
+                    b.optDouble("cost", 0.0))
+            }
+            db.replaceBundles(list)
+        }
+
+        // ↓ Macaamiisha (number lacag → number data)
+        res.optJSONArray("customers")?.let { arr ->
+            db.replaceCustomers((0 until arr.length()).map { i ->
+                val c = arr.getJSONObject(i)
+                Customer(SmsParser.normalizePhone(prefs, c.optString("payPhone")),
+                    SmsParser.normalizePhone(prefs, c.optString("dataPhone")), c.optString("name"))
+            })
+        }
+
+        // ↓ Amarrada dealer-ka (portal)
+        val acks = mutableListOf<String>()
+        var changed = false
+        res.optJSONArray("commands")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val c = arr.getJSONObject(i)
+                val id = c.getString("id")
+                val localId = if (c.isNull("localId")) null else c.getLong("localId")
+                val bundleId = if (c.isNull("bundleId")) null else c.getLong("bundleId")
+                val phone = SmsParser.normalizePhone(prefs, c.optString("phone"))
+                when (c.optString("action")) {
+                    "send" -> {
+                        val b = bundleId?.let { db.bundle(it) }
+                        if (b != null && phone.isNotBlank()) {
+                            if (localId == null) {
+                                db.insertTxn("P$id", phone, b.price, b.id, Status.QUEUED, "Portal: gacanta", "")
+                                changed = true
+                            } else {
+                                val t = db.txn(localId)
+                                if (t != null && (t.status == Status.WAITING || t.status == Status.REJECTED)) {
+                                    if (t.attempts > 0 || t.note.contains("Fashil")) db.bumpAttempts(localId)
+                                    db.update(localId, Status.sendStatus(prefs), "Portal: dib ayaa loo diray (retry)", b.id, phone)
+                                    changed = true
+                                }
+                            }
+                        }
+                    }
+                    "bonus" -> {  // N xirmo kadib → xirmo bilaash ah (portal-ka ayaa go'aamiya)
+                        val b = bundleId?.let { db.bundle(it) }
+                        if (b != null && phone.isNotBlank()) {
+                            db.insertTxn("B$id", phone, 0.0, b.id, Status.sendStatus(prefs), "🎁 Bonus — macmiil daacad ah", "")
+                            changed = true
+                        }
+                    }
+                    "done" -> {   // fariinta shirkadda ayaa xaqiijisay inay baxday → dib ha loo dirin
+                        val t = localId?.let { db.txn(it) }
+                        if (t != null && t.status == Status.WAITING) {
+                            db.update(t.id, Status.DONE, "Portal: gacan ahaan waa la xaqiijiyay (waa la diray)")
+                            changed = true
+                        }
+                    }
+                    "refund" -> {  // lacagta macmiilka u celi (USSD)
+                        val t = localId?.let { db.txn(it) }
+                        if (t != null && (t.status == Status.WAITING || t.status == Status.REJECTED)) {
+                            db.update(t.id, Status.REFUND_QUEUED, "Portal: lacag celin ayaa la amray")
+                            changed = true
+                        }
+                    }
+                    "reject" -> {
+                        val t = localId?.let { db.txn(it) }
+                        if (t != null && t.status == Status.WAITING) {
+                            db.update(t.id, Status.REJECTED, "Portal ayaa celiyay")
+                            changed = true
+                        }
+                    }
+                }
+                acks.add(id)
+            }
+        }
+        if (acks.isNotEmpty()) {
+            prefs.pendingAcks = acks.joinToString(",")
+            main.post { syncSoon(app) } // xaqiiji (ack) si degdeg ah
+        }
+        if (changed) QueueManager.kick(app)
+
+        prefs.lastSyncOk = System.currentTimeMillis()
+        prefs.lastSyncError = ""
+    }
+}
