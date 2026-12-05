@@ -49,8 +49,20 @@ object Incoming {
         val cands = (db.txns(Status.WAITING, 50) + db.txns(Status.SENDING, 20))
             .filter { it.updated >= since && it.phone.length >= 7 && digits.contains(it.phone.takeLast(9)) }
         cands.forEach { recent[it.phone.takeLast(9)] = System.currentTimeMillis() }
-        val t = cands.filter { it.status == Status.WAITING && it.note.contains("Tallaabooyinka USSD") }
-            .maxByOrNull { it.updated } ?: return if (cands.isNotEmpty()) "Xaqiijin SMS: ${cands.first().phone} (wali waa la dirayaa)" else null
+        var t = cands.filter { it.status == Status.WAITING && it.note.contains("Tallaabooyinka USSD") }.maxByOrNull { it.updated }
+        if (t == null && cands.isEmpty()) {
+            // SMS-ku number ma laha (tusaale magaca macmiilka oo keliya) → lacagta ku beeg, 10 daqiiqo gudahood, hal dalab oo keliya
+            val amt = SmsParser.parse(Prefs(ctx), body).first?.amount
+                ?: Regex("(?i)(?:\\$|usd)\\s?([0-9]+(?:[.,][0-9]+)?)").find(body)?.groupValues?.get(1)?.replace(",", ".")?.toDoubleOrNull()
+            if (amt != null && amt > 0) {
+                val near = db.txns(Status.WAITING, 50).filter {
+                    it.updated >= System.currentTimeMillis() - 10 * 60_000L && it.note.contains("Tallaabooyinka USSD") &&
+                        (kotlin.math.abs(it.amount - amt) < 0.001 || it.bundleId?.let { b -> db.bundle(b)?.price }?.let { p -> kotlin.math.abs(p - amt) < 0.001 } == true)
+                }
+                if (near.size == 1) t = near[0]
+            }
+        }
+        if (t == null) return if (cands.isNotEmpty()) "Xaqiijin SMS: ${cands.first().phone} (wali waa la dirayaa)" else null
         db.update(t.id, Status.DONE, "✅ Shirkadda ayaa SMS ku xaqiijisay:\n$body\n\n— hore —\n${t.note}")
         Audit.log(Prefs(ctx), "xaqiijin:sms", "${t.phone} $${fmt(t.amount)}")
         SyncManager.syncSoon(ctx)

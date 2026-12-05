@@ -175,6 +175,10 @@ object QueueManager {
             if (!success && job.kind == "send") {
                 val ph = Db.get(app).txn(job.txnId)?.phone.orEmpty()
                 if (ph.isNotBlank() && Incoming.confirmedRecently(ph)) success = true // SMS-ka shirkadda ayaa xaqiijiyay
+                // Jawaab dhab ah (popup-kii ugu dambeeyay) oo aan khalad ahayn → waa la diray
+                else if (Prefs(app).lenientSuccess && job.log.contains("▸") && message.isNotBlank() &&
+                    UssdErrors.explain(message) == null && !message.contains("Waqtigii") && !message.contains("Lama garaacin")
+                    && !message.contains("USSD qarsoon wuu fashilmay")) success = true
             }
             val why = if (success) null else UssdErrors.explain(message)
             if (why?.kind == "pin") { Prefs(app).pinBlocked = true; Notif.waiting(app, why.text) }

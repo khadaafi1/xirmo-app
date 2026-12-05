@@ -89,6 +89,11 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("ussdStep", 1500)
         set(v) = sp.edit().putInt("ussdStep", v).apply()
 
+    /** Jawaab kama dambays ah oo aan khalad la yaqaan ahayn → "Waa la diray" (ha galin Waiting) */
+    var lenientSuccess: Boolean
+        get() = sp.getBoolean("lenient", true)
+        set(v) = sp.edit().putBoolean("lenient", v).apply()
+
     var timeoutSec: Int
         get() = sp.getInt("timeout", 90)
         set(v) = sp.edit().putInt("timeout", v).apply()
