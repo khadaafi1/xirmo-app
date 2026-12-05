@@ -115,6 +115,18 @@ class SettingsActivity : AppCompatActivity() {
         val success = page.input("Erayada guusha (jawaabta ugu dambeysa, kala saar comma)", p.successWords)
         val sim = page.input("SIM-ka xirmada lagu diro: -1 = default, 0 = SIM 1, 1 = SIM 2", p.simIndex.toString(), NUM_SIGNED)
         val timeout = page.input("Waqtiga ugu badan ee hal dirid (ilbiriqsi)", p.timeoutSec.toString(), NUM_SIGNED)
+        page.text("Habka USSD", 15f, bold = true)
+        val modes = listOf("auto" to "Auto (talo): qarsoon marka koodhku hal tallaabo yahay, haddii kale popup",
+            "silent" to "Qarsoon oo keliya (popup ma jiro, Accessibility looma baahna)",
+            "popup" to "Popup oo keliya (Accessibility — menu tallaabo-tallaabo)")
+        val modeGroup = android.widget.RadioGroup(this)
+        modes.forEachIndexed { i, (key, label) ->
+            modeGroup.addView(android.widget.RadioButton(this).apply {
+                id = 200 + i; text = label; isChecked = p.ussdMode == key
+            })
+        }
+        page.addView(modeGroup)
+        page.text("Qarsoon: geli xirmada koodh dhammaystiran oo jawaabo (replies) la'aan ah, tusaale *123*2*1*{phone}*{pin}#. Android 8+.", 12f, color = C.MUTED)
         val auto = page.check("Automatic: xirmada si toos ah u dir marka lacagtu ku beegan tahay", p.autoEnabled)
 
         page.button("Kaydi", R.drawable.ic_check) {
@@ -129,6 +141,7 @@ class SettingsActivity : AppCompatActivity() {
             p.simIndex = sim.text.toString().toIntOrNull() ?: -1
             p.timeoutSec = (timeout.text.toString().toIntOrNull() ?: 90).coerceIn(20, 300)
             p.autoEnabled = auto.isChecked
+            modes.getOrNull(modeGroup.checkedRadioButtonId - 200)?.let { p.ussdMode = it.first }
             roles.getOrNull(roleGroup.checkedRadioButtonId - 100)?.let { p.deviceRole = it.first }
             SyncManager.syncSoon(this)
             pin.setText("")

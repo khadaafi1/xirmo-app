@@ -66,6 +66,11 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("sim", -1)
         set(v) = sp.edit().putInt("sim", v).apply()
 
+    /** Habka USSD: auto = qarsoon marka koodhku hal tallaabo yahay, haddii kale popup; silent; popup */
+    var ussdMode: String
+        get() = sp.getString("ussd_mode", "auto") ?: "auto"
+        set(v) = sp.edit().putString("ussd_mode", v).apply()
+
     var timeoutSec: Int
         get() = sp.getInt("timeout", 90)
         set(v) = sp.edit().putInt("timeout", v).apply()

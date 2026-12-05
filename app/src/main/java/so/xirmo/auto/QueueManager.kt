@@ -5,10 +5,12 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 
 /**
@@ -25,7 +27,8 @@ object QueueManager {
         val successWords: List<String>,
         private val pin: String,
         val kind: String = "send",
-        val operator: String = ""
+        val operator: String = "",
+        var silent: Boolean = false
     ) {
         /** Tallaabo kasta oo USSD ah (popup + jawaab) — PIN-ka waa la qariyaa. */
         val log = StringBuilder()
@@ -54,7 +57,6 @@ object QueueManager {
 
     private fun kickInternal(ctx: Context) {
         if (current != null) return
-        if (!serviceAlive) return // Accessibility ma shidna — safku wuu sugayaa
         val prefs = Prefs(ctx)
         if (!License.active(prefs)) return // kirada/internet → app-ku wuu xiran yahay
         if (prefs.deviceRole == "receive") return
@@ -92,8 +94,10 @@ object QueueManager {
         val code = fill(b.ussd.trim())
         val replies = ArrayDeque(b.replies.split("|").map { it.trim() }.filter { it.isNotEmpty() }.map(::fill))
 
+        val silent = useSilent(prefs, replies)
+        if (!silent && !serviceAlive) return // Popup ayuu u baahan yahay, Accessibility-na ma shidna — sug
         db.update(t.id, Status.SENDING, "")
-        current = Job(t.id, replies, prefs.successList(), pin, "send", b.operator)
+        current = Job(t.id, replies, prefs.successList(), pin, "send", b.operator, silent)
         current?.log?.append("☎ ")?.append(current!!.mask(code))?.append('\n')
         start(ctx, prefs, code, b.operator)
     }
@@ -115,8 +119,10 @@ object QueueManager {
         fun fill(s: String) = s.replace("{phone}", payer).replace("{amount}", fmt(t.amount)).replace("{pin}", pin)
         val code = fill(check.ussd.trim())
         val replies = ArrayDeque(check.replies.split("|").map { it.trim() }.filter { it.isNotEmpty() }.map(::fill))
+        val silent = useSilent(prefs, replies)
+        if (!silent && !serviceAlive) return
         db.update(t.id, Status.REFUNDING, "")
-        current = Job(t.id, replies, prefs.successList(), pin, "refund", check.operator)
+        current = Job(t.id, replies, prefs.successList(), pin, "refund", check.operator, silent)
         current?.log?.append("↩ ")?.append(current!!.mask(code))?.append('\n')
         start(ctx, prefs, code, check.operator)
     }
@@ -126,14 +132,24 @@ object QueueManager {
         val pin = prefs.pin
         val fill = { s: String -> s.replace("{pin}", pin) }
         val replies = ArrayDeque(check.replies.split("|").map { it.trim() }.filter { it.isNotEmpty() }.map(fill))
+        val silent = useSilent(prefs, replies)
+        if (!silent && !serviceAlive) return
         Balance.markChecked(prefs, check.operator)
-        current = Job(-1, replies, emptyList(), pin, "balance", check.operator)
+        current = Job(-1, replies, emptyList(), pin, "balance", check.operator, silent)
         start(ctx, prefs, fill(check.ussd.trim()), check.operator)
     }
 
+    /**
+     * USSD qarsoon (sendUssdRequest, Android 8+): popup ma soo baxo, Accessibility looma baahna.
+     * Kaliya koodh hal tallaabo ah (menu-gii oo dhan koodhka ku jira, tusaale *123*2*1*{phone}*{pin}#).
+     */
+    private fun useSilent(prefs: Prefs, replies: ArrayDeque<String>): Boolean =
+        Build.VERSION.SDK_INT >= 26 && prefs.ussdMode != "popup" && replies.isEmpty()
+
     private fun start(ctx: Context, prefs: Prefs, code: String, operator: String) {
         try {
-            dial(ctx, code, operator, prefs.simIndex)
+            if (current?.silent == true) sendSilent(ctx, prefs, code, operator)
+            else dial(ctx, code, operator, prefs.simIndex)
         } catch (e: Exception) {
             finish(ctx, false, "Lama garaacin: ${e.message}")
             return
@@ -184,6 +200,44 @@ object QueueManager {
             // Popup-ka ha xirmo ka hor USSD-ga xiga
             main.postDelayed({ kickInternal(app) }, 4000)
         }
+    }
+
+    @SuppressLint("MissingPermission", "NewApi")
+    private fun sendSilent(ctx: Context, prefs: Prefs, code: String, operator: String) {
+        var tm = ctx.getSystemService(TelephonyManager::class.java)
+        val sim = if (operator.isNotBlank()) SimHelper.simFor(ctx, operator) ?: throw IllegalStateException(
+            "SIM-ka $operator lama helin taleefankan. SIM-yada jira: " +
+                SimHelper.sims(ctx).joinToString { "SIM ${it.slot + 1}: ${it.carrier.ifBlank { it.display }}" }.ifBlank { "—" })
+        else if (prefs.simIndex >= 0) SimHelper.sims(ctx).firstOrNull { it.slot == prefs.simIndex } else null
+        if (sim != null) tm = tm.createForSubscriptionId(sim.subId)
+        val job = current ?: return
+        job.log.append("🔇 USSD qarsoon · ").append(if (sim != null) "SIM ${sim.slot + 1} (${sim.carrier.ifBlank { sim.display }})" else "SIM: default").append('\n')
+
+        tm.sendUssdRequest(code, object : TelephonyManager.UssdResponseCallback() {
+            override fun onReceiveUssdResponse(t: TelephonyManager, request: String, response: CharSequence) {
+                if (current !== job) return
+                val msg = response.toString().trim()
+                job.step(msg, null)
+                val ok = job.successWords.any { msg.lowercase().contains(it) }
+                finish(ctx, ok, msg)
+            }
+
+            override fun onReceiveUssdResponseFailed(t: TelephonyManager, request: String, failureCode: Int) {
+                if (current !== job) return
+                val why = if (failureCode == TelephonyManager.USSD_ERROR_SERVICE_UNAVAIL) "adeegga USSD lama heli karo" else "shirkaddu jawaab ma soo celin / koodhku menu buu furay"
+                job.log.append("⚠ USSD qarsoon wuu fashilmay ($failureCode: $why)\n")
+                // auto: popup ku celi — xirmo diris kaliya marka aan la hubin inaan wax la dirin (service unavailable)
+                val safe = job.kind == "balance" || failureCode == TelephonyManager.USSD_ERROR_SERVICE_UNAVAIL
+                if (Prefs(ctx).ussdMode == "auto" && serviceAlive && safe) {
+                    job.silent = false
+                    job.log.append("↪ Popup (Accessibility) ayaa lagu celinayaa\n")
+                    try { dial(ctx, code, operator, prefs.simIndex) }
+                    catch (e: Exception) { finish(ctx, false, "Lama garaacin: ${e.message}") }
+                } else {
+                    finish(ctx, false, "USSD qarsoon wuu fashilmay ($why). Haddii xirmadu u baahan tahay menu tallaabo-tallaabo ah, Settings → Habka USSD → Popup dooro.")
+                }
+            }
+        }, main)
     }
 
     @SuppressLint("MissingPermission")
