@@ -304,7 +304,9 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
         info.row().apply {
             icon(R.drawable.ic_hourglass, C.WARNING, 36)
             text("${list.size} lacag ayaa sugaya go'aankaaga  •  $${fmt(total)}", 14f, bold = true)
+                .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         }
+        info.button("Nadiifi waiting list-ka", R.drawable.ic_check, outlined = true) { clearWaitingDialog(list) }
     } else {
         col.text("${list.size} dhaqdhaqaaq", 13f, color = C.MUTED).setPadding(dp(4), dp(10), 0, dp(6))
     }
@@ -384,6 +386,8 @@ private fun MainActivity.moreActions(t: Txn, payer: String) {
             confirm("Calaamadee waa la diray?", "Dalabkan dib looma diri doono. Kaliya samee haddii aad hubto in xirmadu gaartay macmiilka.") {
                 db.update(t.id, Status.DONE, "Dealer: gacan ahaan waa la xaqiijiyay (waa la diray)")
                 Audit.log(prefs, "xaqiiji", "$payer $${fmt(t.amount)} — waa la diray")
+                val reply = lastUssdReply(t.note)
+                if (reply.length >= 6 && UssdErrors.explain(reply) == null) learnSuccessDialog(reply)
             }
         },
         (if (canRefund) "↩  Celi + lacagta u celi $payer ($${fmt(t.amount)})"
@@ -646,4 +650,55 @@ fun MainActivity.simSwitcher(col: LinearLayout) {
     c.addView(cg)
     c.text(if (prefs.simIndex < 0) "Auto: xirmada Somtel → SIM-ka Somtel, Hormuud → SIM-ka Hormuud."
         else "Dhammaan xirmooyinka waxaa lagu diraa ${simLabel(this, prefs.simIndex)}.", 12f, color = C.MUTED)
+}
+
+
+/** Waiting-ka nadiifi: dhammaan, ama kuwa $0 ah, ama kuwa ka da' weyn 24 saac. */
+fun MainActivity.clearWaitingDialog(list: List<Txn>) {
+    val db = Db.get(this)
+    val prefs = Prefs(this)
+    val zero = list.count { it.amount <= 0 }
+    val f = FormSheet(this, "Nadiifi waiting list-ka", "${list.size} lacag • $${fmt(list.sumOf { it.amount })}", R.drawable.ic_hourglass, C.WARNING)
+    f.info("Kuwa la nadiifiyo waxay u guurayaan Taariikhda (\"La celiyay\"). Xirmo looma diro, lacagna si toos ah looma celiyo. Portal-ka sidoo kale waa la cusbooneysiinayaa.", C.INFO)
+    val opts = mutableListOf("Dhammaan (${list.size})")
+    if (zero > 0) opts.add("Kuwa \$0 ah oo keliya ($zero)")
+    val pick = f.chips(opts, 0)
+    f.actions("Nadiifi", R.drawable.ic_check, onPrimary = {
+        val onlyZero = opts.getOrNull(pick())?.startsWith("Kuwa") == true
+        val n = db.clearWaiting(onlyZero, "Dealer: waiting list-ka waa la nadiifiyay")
+        Audit.log(prefs, "waiting:nadiifi", "$n" + if (onlyZero) " ($0)" else "")
+        SyncManager.syncSoon(this); refresh()
+        android.widget.Toast.makeText(this, "✓ $n waa la nadiifiyay", android.widget.Toast.LENGTH_SHORT).show()
+        true
+    })
+    f.show()
+}
+
+/** Jawaabta ugu dambeysa ee USSD-ga (sadarka ▸ ee ugu dambeeya ee note-ka). */
+fun lastUssdReply(note: String): String {
+    val steps = note.lines().filter { it.trimStart().startsWith("▸") }
+    val last = steps.lastOrNull()?.trimStart()?.removePrefix("▸")?.trim()
+    return (last ?: note.substringAfter("Jawaabta:", "").substringBefore("—").trim()).replace(" / ", " ").take(160)
+}
+
+
+/** Jawaabta shirkadda (guul) baro → mar dambe si toos ah "Waa la diray ✅" ayay noqonaysaa. */
+fun MainActivity.learnSuccessDialog(reply: String) {
+    val prefs = Prefs(this)
+    val words = reply.replace(Regex("[0-9+*#.,:;()\\[\\]\"'!?-]"), " ").split(Regex("\\s+")).filter { it.length > 1 }
+    val guess = words.take(4).joinToString(" ").lowercase()
+    val f = FormSheet(this, "Baro jawaabtan?", "Mar dambe si toos ah ayaa loo garanayaa in xirmadu baxday", R.drawable.ic_check, C.SUCCESS)
+    f.info("💬 $reply", C.MUTED)
+    val phrase = f.field("Erayada guusha (qayb ka mid ah jawaabta)", guess, android.text.InputType.TYPE_CLASS_TEXT, "", R.drawable.ic_sms,
+        helper = "Ka dhig erayo jawaabta guusha mar walba ku jira, aanse ku jirin jawaabaha khaladka.")
+    f.actions("Baro", R.drawable.ic_check, onPrimary = {
+        val p = phrase.text.toString().trim()
+        if (p.length < 4) { f.error("Ugu yaraan 4 xaraf"); false }
+        else {
+            prefs.learnSuccess(p)
+            android.widget.Toast.makeText(this, "✓ La bartay: \"$p\"", android.widget.Toast.LENGTH_LONG).show()
+            true
+        }
+    }, secondary = "Maya" to {})
+    f.show()
 }

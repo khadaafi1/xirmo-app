@@ -104,6 +104,12 @@ class SettingsActivity : AppCompatActivity() {
             "Short code-ka operator-ka (cidda SMS-ka soo dirta)", p.senders,
             hint = "tusaale: 192, EVCPlus, eDahab, Zaad (kala saar comma)"
         )
+        page.button("Ku dar magacyada caadiga ah (EVC, eDahab, Zaad, Sahal, MyCash…)", R.drawable.ic_add, outlined = true) {
+            val cur = senders.text.toString().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            val add = Prefs.SUGGEST_SENDERS.split(",").map { it.trim() }.filter { s -> cur.none { it.equals(s, true) } }
+            senders.setText((cur + add).joinToString(", "))
+            Toast.makeText(this, "Ku dar ${add.size} • riix Kaydi. Ka saar kuwa aanad isticmaalin.", Toast.LENGTH_LONG).show()
+        }
         page.text("⚠️ Kaliya SMS ka yimid magacan ayaa la aaminayaa. Tani waxay ka hortagtaa SMS been ah.", 12f)
         val must = page.input("SMS-ku waa inuu leeyahay (regex)", p.mustContain)
         val amount = page.input("Lacagta (regex, group 1)", p.amountRegex)

@@ -26,7 +26,13 @@ class Prefs(ctx: Context) {
         const val OLD_AMOUNT = "\\$\\s?([0-9]+(?:[.,][0-9]+)?)"
         const val DEF_PHONE = "(?<![0-9])(\\+?252[0-9]{9}|0?[0-9]{9})(?![0-9])"
         const val DEF_TXID = "(?i)(?:tix|tixraac|ref|txn|trans(?:action)? ?id|id)\\s*[:#]?\\s*([A-Za-z0-9]{4,})"
-        const val DEF_SUCCESS = "guul,waad ku guuleysatay,waxaad u dirtay,la diray,successful,success"
+        const val OLD_SUCCESS = "guul,waad ku guuleysatay,waxaad u dirtay,la diray,successful,success"
+        // Erayada guusha ee shirkadaha Soomaaliya (Hormuud, Somtel, Telesom, Golis, Amtel, SomLink…) — dealer-ku wuu ku dari karaa
+        const val DEF_SUCCESS = "guul,guuleystay,guulaysatay,guuleysatay,waxaad u dirtay,waad u dirtay,la diray,waad u shubtay,waxaad ku shubtay," +
+            "lagu shubay,la shubay,waad iibsatay,waxaad iibsatay,la iibsaday,waa la hawlgeliyay,la hawlgeliyay,activated,ansixiyay," +
+            "successful,successfully,success,completed,confirmed,has been sent,you have sent,you have bought,purchased"
+        /** Magacyada (sender) caadiga ah ee SMS-ka lacagta Soomaaliya */
+        const val SUGGEST_SENDERS = "192,EVCPlus,EVC Plus,eDahab,Zaad,ZAAD,Sahal,SAHAL,MyCash,MYCASH,Premier Wallet,Jeeb"
     }
 
     var pin: String
@@ -60,7 +66,7 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putString("txid", v).apply()
 
     var successWords: String
-        get() = sp.getString("success", DEF_SUCCESS) ?: DEF_SUCCESS
+        get() = (sp.getString("success", DEF_SUCCESS) ?: DEF_SUCCESS).let { if (it == OLD_SUCCESS) DEF_SUCCESS else it }
         set(v) = sp.edit().putString("success", v).apply()
 
     /** Number-ka macmiilka: imisa lambar oo dambe ayaa la qaadanayaa (9 = 61xxxxxxx). 0 = sidiisa. */
@@ -259,5 +265,12 @@ class Prefs(ctx: Context) {
     }
 
     fun senderList() = senders.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    /** Jawaab cusub oo guul ah baro (dealer-ka ayaa xaqiijiyay) */
+    fun learnSuccess(phrase: String) {
+        val p = phrase.trim().lowercase().replace(",", " ")
+        if (p.length < 4) return
+        if (successList().none { it == p }) successWords = successWords.trimEnd(',', ' ') + "," + p
+    }
+
     fun successList() = successWords.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
 }

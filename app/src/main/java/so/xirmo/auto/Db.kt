@@ -330,6 +330,13 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
         writableDatabase.update("txns", v, "id=?", arrayOf(id.toString()))
     }
 
+    /** Waiting-ka nadiifi: dhammaan (ama kuwa $0 ah) → REJECTED. Wuxuu soo celiyaa tirada. */
+    fun clearWaiting(onlyZero: Boolean, note: String): Int {
+        val v = ContentValues().apply { put("status", Status.REJECTED); put("updated", System.currentTimeMillis()); put("note", note) }
+        return if (onlyZero) writableDatabase.update("txns", v, "status=? AND amount<=0", arrayOf(Status.WAITING))
+        else writableDatabase.update("txns", v, "status=?", arrayOf(Status.WAITING))
+    }
+
     fun count(status: String): Int =
         readableDatabase.rawQuery("SELECT COUNT(*) FROM txns WHERE status=?", arrayOf(status))
             .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
@@ -389,8 +396,8 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
     /** Lacagta iyo tirada xirmooyinka la diray inta u dhaxaysa [from, to). */
     fun doneBetween(from: Long, to: Long): Pair<Double, Int> =
         readableDatabase.rawQuery(
-            "SELECT COALESCE(SUM(amount),0), COUNT(*) FROM txns WHERE status=? AND updated>=? AND updated<?",
-            arrayOf(Status.DONE, from.toString(), to.toString())
+            "SELECT COALESCE(SUM(amount),0), COUNT(*) FROM txns WHERE status IN (?,?) AND updated>=? AND updated<?",
+            arrayOf(Status.DONE, Status.FORWARD, from.toString(), to.toString())
         ).use { c -> if (c.moveToFirst()) c.getDouble(0) to c.getInt(1) else 0.0 to 0 }
 
     /** Xirmooyinka ugu badan ee la diray: (magac, tiro, lacag) */
