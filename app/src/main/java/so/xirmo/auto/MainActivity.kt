@@ -56,6 +56,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()                 // splash screen (Android 12+ API)
+        Crash.install(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()                    // edge-to-edge: app-ku wuxuu buuxiyaa shaashadda oo dhan
         C.init(this)

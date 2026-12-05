@@ -96,6 +96,21 @@ class Prefs(ctx: Context) {
         get() = sp.getString("lang", "so") ?: "so"
         set(v) = sp.edit().putString("lang", v).apply()
 
+    /** Khaladaadka (crash) sugaya in portal-ka loo diro (JSON array) */
+    var pendingErrors: String
+        get() = sp.getString("pendErrs", "[]") ?: "[]"
+        set(v) = sp.edit().putString("pendErrs", v).apply()
+    /** commit() — crash-ka kadib app-ku wuu dhimanayaa, sidaas isla markiiba ku qor */
+    fun pendingErrorsSync(v: String) { sp.edit().putString("pendErrs", v).commit() }
+
+    /** Habka kirada (superadmin): lacagaha kirada ee sugaya portal-ka, iyo natiijooyinkii (log) */
+    var pendingRent: String
+        get() = sp.getString("pendRent", "[]") ?: "[]"
+        set(v) = sp.edit().putString("pendRent", v).apply()
+    var rentLog: String
+        get() = sp.getString("rentLog", "[]") ?: "[]"
+        set(v) = sp.edit().putString("rentLog", v).apply()
+
     var showProgress: Boolean
         get() = sp.getBoolean("showProg", true)
         set(v) = sp.edit().putBoolean("showProg", v).apply()

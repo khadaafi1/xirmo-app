@@ -46,6 +46,7 @@ class UssdService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
+        Crash.install(this)
         QueueManager.serviceAlive = true
         QueueManager.kick(this)
         SyncManager.start(this) // service-ku wuu nool yahay xitaa marka app-ka la xiro

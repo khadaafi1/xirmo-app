@@ -8,6 +8,7 @@ import android.provider.Telephony
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        Crash.install(ctx)
         val msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         // Dual SIM: SIM-kee ayuu SMS-ku ku yimid?
         val subId = intent.getIntExtra("subscription", intent.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", -1))
@@ -69,11 +70,25 @@ object Incoming {
         return "Xaqiijin: ${t.phone} → Waa la diray ✅"
     }
 
+    /** Habka kirada: taleefanka superadmin-ka — lacagta dukaamada (EVC…) → portal-ka ayaa kirada kordhinaya. */
+    private fun rentSms(ctx: Context, prefs: Prefs, address: String, body: String): String {
+        if (!SmsParser.senderTrusted(prefs, address)) return "La iska dhaafay: '$address' ma aha operator la aamini karo"
+        if (!SmsParser.isPaymentSms(prefs, body)) return "La iska dhaafay: SMS-ku ma aha lacag la helay"
+        val (p, err) = SmsParser.parse(prefs, body)
+        if (p == null) return "Kiro: SMS lama fahmin — $err"
+        val arr = try { org.json.JSONArray(prefs.pendingRent) } catch (e: Exception) { org.json.JSONArray() }
+        arr.put(org.json.JSONObject().put("payer", p.phone).put("amount", p.amount).put("txid", p.txid).put("sms", body.take(300)))
+        prefs.pendingRent = arr.toString()
+        SyncManager.syncNow(ctx)
+        return "Kiro: $${fmt(p.amount)} ka timid ${p.phone} → portal-ka ayaa loo diray"
+    }
+
     data class Decision(val bundle: Xirmo?, val dataPhone: String, val status: String, val note: String)
 
     /** Waxaa loo isticmaalaa SMS dhab ah iyo tijaabada Settings-ka. Wuxuu soo celiyaa sharaxaad. */
     fun handle(ctx: Context, address: String, body: String, simName: String = ""): String {
         val prefs = Prefs(ctx)
+        if (prefs.userRole == "superadmin") return rentSms(ctx, prefs, address, body)
         // SMS-ka shirkadda ee xaqiijinaya in xirmadu/lacagtu baxday → dalabka Waiting-ka ku jira "Waa la diray ✅"
         confirmSent(ctx, address, body)?.let { return it }
         if (prefs.deviceRole == "send") return "La iska dhaafay: taleefankan wuxuu diraa xirmada oo keliya"

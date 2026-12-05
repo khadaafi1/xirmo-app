@@ -48,6 +48,7 @@ fun statusStyle(s: String): Triple<Int, Int, String> = when (s) {
 fun MainActivity.buildDashboard(col: LinearLayout) {
     val db = Db.get(this)
     val prefs = Prefs(this)
+    if (prefs.userRole == "superadmin") { buildRentMode(col); return }
     val today = dayStart(0)
     val (todaySum, todayCount) = db.doneBetween(today, Long.MAX_VALUE)
     val (ySum, _) = db.doneBetween(dayStart(-1), today)
@@ -701,4 +702,39 @@ fun MainActivity.learnSuccessDialog(reply: String) {
         }
     }, secondary = "Maya" to {})
     f.show()
+}
+
+
+/** Habka kirada (superadmin): SMS-ka lacagta dukaamada → portal-ka → kirada ayaa la kordhinayaa. */
+fun MainActivity.buildRentMode(col: LinearLayout) {
+    val prefs = Prefs(this)
+    val hero = col.heroCard()
+    hero.row().apply { icon(R.drawable.ic_money, C.WHITE, 38); text("Habka kirada (Superadmin)", 15f, bold = true, color = C.WHITE) }
+    hero.text("Marka dukaan lacagta kirada (EVC, eDahab…) u soo diro number-kan, kirada dukaanka si toos ah ayaa loo kordhinayaa, rasiidna Telegram ayaa loo dirayaa.",
+        13f, color = alpha(C.WHITE, 225)).setPadding(0, dp(8), 0, 0)
+    val pend = try { org.json.JSONArray(prefs.pendingRent).length() } catch (e: Exception) { 0 }
+    if (pend > 0) col.card(bg = alpha(C.WARNING, 24)).text("⏳ $pend lacag ayaa sugaya in portal-ka loo diro (internet)", 13f, bold = true)
+    val st = col.card()
+    st.text("Shuruudaha", 15f, bold = true)
+    st.text("• Number-ka dukaanka (Shirkado → Telefoonka) waa inuu la mid yahay number-ka lacagta laga soo diro.\n" +
+        "• Bilaha = lacagta ÷ (kirada sanadka ÷ 12). Tusaale $120/sanad → $10 = 1 bil, $30 = 3 bilood.\n" +
+        "• Settings → Short code-ka operator-ka: geli magacyada SMS-ka lacagta (EVCPlus, eDahab…).", 13f, color = C.MUTED)
+    col.sectionTitle("Lacagaha kirada ee ugu dambeeyay")
+    val log = try { org.json.JSONArray(prefs.rentLog) } catch (e: Exception) { org.json.JSONArray() }
+    if (log.length() == 0) col.emptyState(R.drawable.ic_money, "Weli lacag kiro ah ma iman", "Marka dukaan lacag soo diro, halkan ayay ka muuqan doontaa.")
+    val c = col.card()
+    for (i in log.length() - 1 downTo 0) {
+        val r = log.getJSONObject(i)
+        val ok = r.optBoolean("ok")
+        c.row().apply {
+            setPadding(0, dp(6), 0, dp(6))
+            icon(if (ok) R.drawable.ic_check else R.drawable.ic_warning, if (ok) C.SUCCESS else C.WARNING, 36)
+            val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+            t.text(r.optString("tenant").ifBlank { r.optString("txid") }, 14f, bold = true)
+            t.text(if (ok) (if (r.optBoolean("dup")) "Horey ayaa loo diiwaangeliyay" else "+${r.optInt("months")} bilood")
+                else r.optString("message"), 12f, color = if (ok) C.MUTED else C.WARNING)
+            text(DateFormat.format("dd/MM HH:mm", r.optLong("time")).toString(), 12f, color = C.MUTED)
+        }
+    }
 }

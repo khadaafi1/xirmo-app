@@ -52,6 +52,7 @@ object SyncManager {
                 doSync(app)
             } catch (e: Exception) {
                 prefs.lastSyncError = e.message ?: "Internet ama portal lama gaari karo"
+                if (e !is java.io.IOException && e !is org.json.JSONException) Crash.log(app, "sync", e)
             } finally {
                 running = false
             }
@@ -63,6 +64,8 @@ object SyncManager {
         val db = Db.get(app)
 
         val txns = db.txnsUpdatedSince(prefs.lastPushAt)
+        val sentErrs = prefs.pendingErrors
+        val sentRent = prefs.pendingRent
         val sentOps = prefs.pendingCustomerOps
         val sentBOps = prefs.pendingBundleOps
         val req = JSONObject()
@@ -98,6 +101,8 @@ object SyncManager {
                 for (i in 0 until ops.length()) put(ops.getJSONObject(i))
             })
         try { JSONArray(sentBOps) } catch (e: Exception) { null }?.takeIf { it.length() > 0 }?.let { req.put("bundleOps", it) }
+        try { JSONArray(sentErrs) } catch (e: Exception) { null }?.takeIf { it.length() > 0 }?.let { req.put("errors", it) }
+        try { JSONArray(sentRent) } catch (e: Exception) { null }?.takeIf { it.length() > 0 }?.let { req.put("rentPayments", it) }
         if (!prefs.bundlesUploaded) {
             req.put("bundles", JSONArray().apply {
                 db.bundles().forEach {
@@ -133,6 +138,25 @@ object SyncManager {
         prefs.bundlesUploaded = true
         prefs.pendingAcks = ""
         prefs.pendingCustomers = ""
+        // Khaladaadka iyo lacagaha kirada ee la diray ka saar (kuwa cusub ha sugaan)
+        fun dropSent(now: String, sent: String): String {
+            val n = try { JSONArray(sent).length() } catch (e: Exception) { 0 }
+            val a = try { JSONArray(now) } catch (e: Exception) { JSONArray() }
+            return JSONArray().apply { for (i in n until a.length()) put(a.get(i)) }.toString()
+        }
+        prefs.pendingErrors = dropSent(prefs.pendingErrors, sentErrs)
+        prefs.pendingRent = dropSent(prefs.pendingRent, sentRent)
+        res.optJSONArray("rentResults")?.let { rr ->
+            val log = try { JSONArray(prefs.rentLog) } catch (e: Exception) { JSONArray() }
+            for (i in 0 until rr.length()) {
+                val r = rr.getJSONObject(i)
+                log.put(r.put("time", System.currentTimeMillis()))
+                Notif.waiting(app, if (r.optBoolean("ok")) "✅ Kiro: ${r.optString("tenant")} → ${r.optInt("months")} bilood"
+                    else "⚠️ Kiro: ${r.optString("message")}")
+            }
+            val keep = JSONArray(); for (i in maxOf(0, log.length() - 50) until log.length()) keep.put(log.get(i))
+            prefs.rentLog = keep.toString()
+        }
         // Isbeddelada macaamiisha ee la diray ka saar; kuwa cusub (inta sync-gu socday) ha sugaan
         val opsNow = try { JSONArray(prefs.pendingCustomerOps) } catch (e: Exception) { JSONArray() }
         val remaining = JSONArray().apply { for (i in sentCount until opsNow.length()) put(opsNow.get(i)) }
