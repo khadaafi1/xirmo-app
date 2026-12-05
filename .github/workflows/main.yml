@@ -64,7 +64,7 @@ jobs:
           U=$(ls app/build/outputs/apk/release/*.apk | head -1)
           [ -n "$U" ] || { echo "::error::APK lama helin: $(ls -R app/build/outputs | head -20 | tr '\n' ' ')"; exit 1; }
           $BT/zipalign -p -f 4 "$U" aligned.apk 2>err.txt || { echo "::error::zipalign: $(tail -3 err.txt | tr '\n' ' ')"; exit 1; }
-          A=$(printf '%s' "$KEY_ALIAS" | tr -d ' \r\n'); [ -n "$A" ] || A=xirmo
+          A=$(cl "$KEY_ALIAS"); [ -n "$A" ] || A=xirmo
           $BT/apksigner sign --ks release.jks --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias "$A" --key-pass env:KEY_PASSWORD --out XirmoAuto.apk aligned.apk 2>err.txt \
             || { echo "::error::apksigner (jks $(stat -c%s release.jks) bytes, pw len ${#KEYSTORE_PASSWORD}/${#KEY_PASSWORD}): $(tail -4 err.txt | tr '\n' ' ')"; exit 1; }
