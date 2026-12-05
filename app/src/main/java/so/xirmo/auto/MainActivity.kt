@@ -66,14 +66,17 @@ class MainActivity : AppCompatActivity() {
         toolbar = findViewById(R.id.toolbar)
 
         // Status bar-ka → toolbar-ka ayaa hoos u dhaca (edge-to-edge)
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { _, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             toolbar.setPadding(0, b.top, 0, 0)
+            v.setPadding(0, 0, 0, b.bottom)   // bar-ka hoose ee sabaynaya → ka sarreeya navigation bar-ka
             insets
         }
+        // Bar-ka hoose (pill) ha qaadan padding-ka system-ka (wuu dheeraan lahaa)
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.nav)) { n, _ -> n.setPadding(0, 0, 0, 0); WindowInsetsCompat.CONSUMED }
 
         // Pull-to-refresh + bog scroll ah oo joogto ah
-        scroll = NestedScrollView(this).apply { clipToPadding = false; setPadding(0, 0, 0, dp(88)) }
+        scroll = NestedScrollView(this).apply { clipToPadding = false; setPadding(0, 0, 0, dp(80)) }
         swipe = SwipeRefreshLayout(this).apply {
             setColorSchemeColors(C.PRIMARY)
             setProgressBackgroundColorSchemeColor(C.CARD)

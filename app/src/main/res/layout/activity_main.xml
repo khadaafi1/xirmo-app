@@ -22,8 +22,16 @@
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/nav"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        app:labelVisibilityMode="labeled"
-        android:background="@color/surface"
-        app:elevation="0dp"
+        app:labelVisibilityMode="selected"
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="10dp"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/nav_bg"
+        app:backgroundTint="@null"
+        app:elevation="6dp"
+        app:itemIconTint="@color/nav_item"
+        app:itemTextColor="@color/nav_label"
+        app:itemActiveIndicatorStyle="@style/Xirmo.NavIndicator"
         app:menu="@menu/bottom_nav" />
 </LinearLayout>

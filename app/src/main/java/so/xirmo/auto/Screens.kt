@@ -86,7 +86,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         icon(R.drawable.ic_money, C.WHITE, 38)
         text("Iibka maanta", 15f, bold = true, color = alpha(C.WHITE, 235))
     }
-    hero.text("$" + fmt(todaySum), 44f, bold = true, color = C.WHITE).apply { setPadding(0, dp(10), 0, dp(2)); letterSpacing = -0.03f }
+    hero.text("$" + fmt(todaySum), 44f, bold = true, color = if (C.dark) C.WHITE else 0xFFFFD596.toInt()).apply { setPadding(0, dp(10), 0, dp(2)); letterSpacing = -0.03f }
     val trend = when {
         ySum == 0.0 -> ""
         todaySum >= ySum -> "  ▲ ${fmt((todaySum - ySum))}"
@@ -529,9 +529,9 @@ fun MainActivity.bundleTile(row: LinearLayout, b: Xirmo, first: Boolean, onClick
     // calaamadda sare (bunni madow, qoraal cad)
     col.addView(android.widget.TextView(this).apply {
         text = (b.operator.ifBlank { "XIRMO" }).uppercase()
-        textSize = 10f; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = 0.06f
+        textSize = 10f; setTextColor(if (C.dark) C.BG else C.ACCENT); setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = 0.06f
         setPadding(dp(10), dp(4), dp(10), dp(4))
-        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(8f); setColor(C.PRIMARY) }
+        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(20f); setColor(if (C.dark) C.ACCENT else C.PRIMARY) }
     }, LinearLayout.LayoutParams(WRAP, WRAP))
     col.text(b.name, 20f, bold = true).apply {
         gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(18)); maxLines = 2
