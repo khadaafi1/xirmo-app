@@ -46,7 +46,8 @@ class Prefs(ctx: Context) {
 
     /** Short code-ka/magaca operator-ka ee SMS-ka lacagta soo dira (tusaale 192). Kala saar comma. */
     var senders: String
-        get() = sp.getString("senders", "") ?: ""
+        // Default: magacyada caadiga ah ee SMS-ka lacagta Soomaaliya (EVC, eDahab, Zaad, Sahal, MyCash…)
+        get() = (sp.getString("senders", "") ?: "").ifBlank { SUGGEST_SENDERS }
         set(v) = sp.edit().putString("senders", v).apply()
 
     var mustContain: String

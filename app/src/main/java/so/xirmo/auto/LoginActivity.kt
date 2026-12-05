@@ -118,6 +118,7 @@ class LoginActivity : AppCompatActivity() {
                         prefs.lastSyncError = ""
                         prefs.loginAt = System.currentTimeMillis()
                         License.save(prefs, res.optJSONObject("license"), res.optLong("serverTime"), true)
+                        SettingsBackup.restore(prefs, res.optJSONObject("settings"))   // dib-u-rakibid: settings-kii hore
                         null
                     } else res.optString("message", "Login-ku wuu fashilmay")
                 } catch (e: Exception) {

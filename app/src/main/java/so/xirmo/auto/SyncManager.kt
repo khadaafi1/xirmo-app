@@ -83,6 +83,7 @@ object SyncManager {
             })
             .put("acks", JSONArray(prefs.pendingAcks.split(",").filter { it.isNotBlank() }))
             .put("status", JSONObject()
+                .put("settings", SettingsBackup.export(prefs))
                 .put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
                 .put("a11y", QueueManager.serviceAlive)
                 .put("queued", db.count(Status.QUEUED) + db.count(Status.SENDING))
