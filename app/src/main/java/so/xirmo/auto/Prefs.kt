@@ -261,6 +261,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("ghVer", "") ?: ""
         set(v) = sp.edit().putString("ghVer", v).apply()
 
+    /** Link-ga APK-ga ee portal-ka (Google Drive) — github.com haddii aan la gaari karin */
+    var ghUrl: String
+        get() = sp.getString("ghUrl", "") ?: ""
+        set(v) = sp.edit().putString("ghUrl", v).apply()
+
     var lastUpdateCheck: Long
         get() = sp.getLong("updChk", 0L)
         set(v) = sp.edit().putLong("updChk", v).apply()
