@@ -78,6 +78,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("ussd_mode", "auto") ?: "auto"
         set(v) = sp.edit().putString("ussd_mode", v).apply()
 
+    /** Inta la sugayo ka hor jawaab kasta (PIN, number…) — ha degdegin. */
+    var ussdStepMs: Int
+        get() = sp.getInt("ussdStep", 1500)
+        set(v) = sp.edit().putInt("ussdStep", v).apply()
+
     var timeoutSec: Int
         get() = sp.getInt("timeout", 90)
         set(v) = sp.edit().putInt("timeout", v).apply()

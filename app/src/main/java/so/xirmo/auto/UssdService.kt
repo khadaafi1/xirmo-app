@@ -79,19 +79,35 @@ class UssdService : AccessibilityService() {
                 QueueManager.finish(this, false, "USSD-gu wuxuu weydiiyay su'aal aan la filayn:\n$message")
                 return
             }
-            val args = Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, reply)
-            }
-            edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-            main.postDelayed({ clickButton(positive = true) }, 500)
+            // Ha degdegin: sug inta popup-ku diyaar noqonayo, geli, hubi in si sax ah loo qoray, kadib riix Send
+            val wait = Prefs(this).ussdStepMs.toLong()
+            main.postDelayed({
+                if (QueueManager.current !== job) return@postDelayed
+                val ed = freshEdit() ?: edit
+                ed.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                setText(ed, reply)
+                main.postDelayed({
+                    if (QueueManager.current !== job) return@postDelayed
+                    val now = freshEdit()
+                    if (now != null && now.text?.toString()?.trim() != reply) {
+                        setText(now, reply) // mar kale (keyboard-ka ayaa tirtiray)
+                        main.postDelayed({ if (QueueManager.current === job) clickButton(positive = true) }, 700)
+                    } else clickButton(positive = true)
+                }, 700)
+            }, wait)
         } else if (buttons.isNotEmpty()) {
-            // Natiijada ugu dambeysa
+            // Natiijada ugu dambeysa — in yar sug si qoraalka oo dhan loo akhriyo
             lastHandled = message
-            val low = message.lowercase()
-            val ok = job.successWords.any { low.contains(it) }
-            job.step(message, null)
-            clickButton(positive = true)
-            QueueManager.finish(this, ok, message)
+            main.postDelayed({
+                if (QueueManager.current !== job) return@postDelayed
+                val full = rootInActiveWindow?.let { r -> flatten(r).filter { !it.isEditable && it !in buttonsOf(flatten(r)) }
+                    .mapNotNull { it.text?.toString()?.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n") }
+                    ?.takeIf { it.length >= message.length } ?: message
+                val ok = job.successWords.any { full.lowercase().contains(it) }
+                job.step(full, null)
+                clickButton(positive = true)
+                QueueManager.finish(this, ok, full)
+            }, 600)
         }
     }
 
@@ -105,6 +121,15 @@ class UssdService : AccessibilityService() {
             for (i in 0 until x.childCount) x.getChild(i)?.let { stack.add(it) }
         }
         return out
+    }
+
+    private fun freshEdit(): AccessibilityNodeInfo? =
+        rootInActiveWindow?.let { r -> flatten(r).firstOrNull { it.isEditable || it.className?.toString() == "android.widget.EditText" } }
+
+    private fun setText(n: AccessibilityNodeInfo, s: String) {
+        n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, s)
+        })
     }
 
     private fun buttonsOf(nodes: List<AccessibilityNodeInfo>) = nodes.filter {

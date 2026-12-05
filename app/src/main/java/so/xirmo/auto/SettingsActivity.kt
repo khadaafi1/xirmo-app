@@ -124,6 +124,8 @@ class SettingsActivity : AppCompatActivity() {
         }
         page.addView(simGroup)
         val timeout = page.input("Waqtiga ugu badan ee hal dirid (ilbiriqsi)", p.timeoutSec.toString(), NUM_SIGNED)
+        val step = page.input("Sug ka hor jawaab kasta / PIN (ilbiriqsi)", fmt(p.ussdStepMs / 1000.0), NUM_DECIMAL, "1.5")
+        page.text("Haddii PIN-ka ama number-ka si degdeg ah loo geliyo oo shirkaddu diiddo, kordhi (tusaale 2 ama 3).", 12f, color = C.MUTED)
         page.text("Habka USSD", 15f, bold = true)
         val modes = listOf("auto" to "Auto (talo): qarsoon marka koodhku hal tallaabo yahay, haddii kale popup",
             "silent" to "Qarsoon oo keliya (popup ma jiro, Accessibility looma baahna)",
@@ -149,6 +151,7 @@ class SettingsActivity : AppCompatActivity() {
             p.successWords = success.text.toString()
             p.simIndex = if (simGroup.checkedRadioButtonId >= 301) simGroup.checkedRadioButtonId - 301 else -1
             p.timeoutSec = (timeout.text.toString().toIntOrNull() ?: 90).coerceIn(20, 300)
+            p.ussdStepMs = ((step.text.toString().replace(",", ".").toDoubleOrNull() ?: 1.5) * 1000).toInt().coerceIn(300, 10000)
             p.autoEnabled = auto.isChecked
             modes.getOrNull(modeGroup.checkedRadioButtonId - 200)?.let { p.ussdMode = it.first }
             roles.getOrNull(roleGroup.checkedRadioButtonId - 100)?.let { p.deviceRole = it.first }
