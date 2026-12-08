@@ -95,6 +95,25 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     }
     hero.text("$todayCount xirmo la diray  •  Faa'iido: $${fmt(db.profitBetween(today, Long.MAX_VALUE))}  •  Shalay: $${fmt(ySum)}$trend",
         13f, color = alpha(C.WHITE, 220))
+    // Hadafka maanta (goal) — riix si aad u dejiso
+    run {
+        val goal = prefs.dailyGoal.toDouble()
+        val gl = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(14), 0, 0); isClickable = true; setOnClickListener { setGoalDialog() } }
+        hero.addView(gl)
+        if (goal > 0) {
+            val pct = (todaySum / goal).coerceIn(0.0, 1.0)
+            val bar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(6f); setColor(alpha(C.WHITE, 50)) }
+            }
+            gl.addView(bar, LinearLayout.LayoutParams(MATCH, dp(8)))
+            bar.addView(View(this).apply { background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(6f); setColor(C.WHITE) } },
+                LinearLayout.LayoutParams(0, MATCH, pct.toFloat().coerceAtLeast(0.02f)))
+            bar.addView(View(this), LinearLayout.LayoutParams(0, MATCH, (1 - pct).toFloat().coerceAtLeast(0.0001f)))
+            gl.text(if (pct >= 1.0) "🎯 Hadafka maanta waa la gaaray! ($${fmt(goal)})" else "🎯 Hadafka: $${fmt(todaySum)} / $${fmt(goal)}  (${(pct * 100).toInt()}%)",
+                12.5f, bold = true, color = C.WHITE).setPadding(0, dp(6), 0, 0)
+        } else gl.text("🎯 Deji hadafka iibka maalintii ›", 12.5f, bold = true, color = alpha(C.WHITE, 220))
+    }
 
     // --- Badhammo degdeg ah ---
     col.quickActions(listOf(
@@ -122,6 +141,35 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             Metric(R.drawable.ic_trending, "7 maalmood", "$" + fmt(wSum0), "$wCount0 xirmo", 0xFF0D9488.toInt()),
             Metric(R.drawable.ic_calendar, "Bishan", "$" + fmt(mSum0), "$mCount0 xirmo", 0xFF64748B.toInt())
         ))
+    }
+
+    // --- Iibka shirkad kasta (maanta) ---
+    val byOp = db.doneByOperator(today)
+    if (byOp.isNotEmpty()) {
+        col.sectionTitle("Iibka shirkad kasta")
+        val oc = col.card()
+        val mx = byOp.maxOf { it.third }.coerceAtLeast(0.01)
+        byOp.forEachIndexed { i, (op, n, sum) ->
+            if (i > 0) oc.divider()
+            val r = oc.row().apply { setPadding(0, dp(6), 0, dp(6)) }
+            r.opBadge(op, 38)
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            r.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+            val l1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            t.addView(l1)
+            l1.text(op, 14f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            l1.text("$" + "%.2f".format(sum), 14f, bold = true)
+            val bar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(5f); setColor(alpha(C.MUTED, 35)) }
+            }
+            t.addView(bar, LinearLayout.LayoutParams(MATCH, dp(7)).apply { topMargin = dp(5); bottomMargin = dp(3) })
+            val k = (sum / mx).toFloat().coerceIn(0.03f, 1f)
+            bar.addView(View(this).apply { background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(5f); setColor(OpLogo.color(prefs, op)) } },
+                LinearLayout.LayoutParams(0, MATCH, k))
+            if (k < 1f) bar.addView(View(this), LinearLayout.LayoutParams(0, MATCH, 1f - k))
+            t.text("$n xirmo", 11.5f, color = C.MUTED)
+        }
     }
 
     // --- Xisaabta: lacagta (EVC/MyCash) ↔ data (SIM) ---
@@ -522,9 +570,30 @@ fun MainActivity.buildBundles(col: LinearLayout) {
         col.emptyState(R.drawable.ic_tag, "Weli xirmo ma jirto",
             "Riix \"Ku dar xirmo\": magaca, shirkadda, lacagta iyo USSD-ga lagu diro.")
     }
+    // Shaandhee shirkad (chips) — logo + tirada
+    val ops = bundles.map { it.operator }.distinct()
+    val sel = prefs.bundleFilter.takeIf { it in ops } ?: ""
+    if (ops.size > 1) {
+        val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val cg = ChipGroup(this).apply { isSingleLine = true; isSingleSelection = true }
+        hs.addView(cg); col.addView(hs)
+        (listOf("") + ops).forEach { op ->
+            cg.addView(Chip(this).apply {
+                text = (if (op.isBlank()) "Dhammaan" else op) + " (" + bundles.count { op.isBlank() || it.operator == op } + ")"
+                isCheckable = true; isChecked = op == sel
+                if (op.isNotBlank()) {
+                    OpLogo.bitmap(this@buildBundles, prefs, op)?.let { chipIcon = android.graphics.drawable.BitmapDrawable(resources, it); isChipIconVisible = true }
+                        ?: run { chipIcon = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(OpLogo.color(prefs, op)); setSize(dp(14), dp(14)) }; isChipIconVisible = true }
+                }
+                setOnClickListener { prefs.bundleFilter = op; refresh() }
+            })
+        }
+    }
     // Kaararka xirmooyinka: laba-laba (grid), shirkad kasta qayb gaar ah
-    bundles.groupBy { it.operator }.forEach { (op, list) ->
-        col.sectionTitle(op.ifBlank { "Shirkad la'aan" } + "  ·  ${list.size}")
+    bundles.filter { sel.isBlank() || it.operator == sel }.groupBy { it.operator }.forEach { (op, list) ->
+        val hdr = col.row().apply { setPadding(dp(2), dp(14), 0, dp(10)) }
+        hdr.opBadge(op.ifBlank { "Xirmo" }, 28)
+        hdr.text(op.ifBlank { "Shirkad la'aan" } + "  ·  ${list.size}", 16f, bold = true)
         list.chunked(2).forEach { pair ->
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -548,37 +617,41 @@ fun MainActivity.buildBundles(col: LinearLayout) {
     )
 }
 
-/** Kaar xirmo (grid): calaamad shirkad sare, magaca dhexda, qiimaha hoose. */
+/** Kaar xirmo (grid): logo-ga shirkadda, magaca, qiimaha — midabka shirkadda (asal khafiif ah). */
 fun MainActivity.bundleTile(row: LinearLayout, b: Xirmo, first: Boolean, onClick: (() -> Unit)? = null) {
-    val card = com.google.android.material.card.MaterialCardView(this).apply {
-        radius = dp(22f); cardElevation = 0f; strokeWidth = 0
-        setCardBackgroundColor(if (b.active) C.ROSE else alpha(C.MUTED, 30))
+    val prefs = Prefs(this)
+    val oc = OpLogo.color(prefs, b.operator)
+    val col = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(18f)
+            setColor(if (b.active) alpha(oc, if (C.dark) 40 else 18) else alpha(C.MUTED, 30))
+            setStroke(dp(1), alpha(if (b.active) oc else C.MUTED, if (C.dark) 80 else 50))
+        }
         isClickable = true; isFocusable = true
         setOnClickListener { if (onClick != null) onClick() else editBundle(b) }
-        layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (first) marginEnd = dp(6) else marginStart = dp(6) }
+        layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (first) marginEnd = dp(5) else marginStart = dp(5) }
     }
-    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14)) }
-    card.addView(col)
-    row.addView(card)
-    // calaamadda sare (bunni madow, qoraal cad)
-    col.addView(android.widget.TextView(this).apply {
-        text = (b.operator.ifBlank { "XIRMO" }).uppercase()
-        textSize = 10f; setTextColor(if (C.dark) C.BG else 0xFFBFDBFE.toInt()); setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = 0.06f
-        setPadding(dp(10), dp(4), dp(10), dp(4))
-        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(20f); setColor(if (C.dark) C.ACCENT else C.PRIMARY) }
-    }, LinearLayout.LayoutParams(WRAP, WRAP))
-    col.text(b.name, 20f, bold = true).apply {
-        gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(18)); maxLines = 2
-        ellipsize = android.text.TextUtils.TruncateAt.END; letterSpacing = -0.01f
+    row.addView(col)
+    val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    col.addView(top)
+    top.opBadge(b.operator.ifBlank { "Xirmo" }, 30)
+    top.text(b.operator.ifBlank { "Xirmo" }, 12f, bold = true, color = C.MUTED).apply { maxLines = 1 }
+        .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+    top.addView(View(this).apply {
+        background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(if (b.active) C.SUCCESS else C.MUTED) }
+    }, LinearLayout.LayoutParams(dp(9), dp(9)))
+    col.text(b.name, 18f, bold = true).apply {
+        setPadding(0, dp(12), 0, dp(2)); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; letterSpacing = -0.01f
     }
-    val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-    col.addView(bottom, LinearLayout.LayoutParams(MATCH, WRAP))
-    bottom.text("$ " + fmt(b.price), 18f, bold = true, color = C.PRIMARY).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-    bottom.pill(if (b.active) "Shidan" else "Dansan", if (b.active) C.SUCCESS else C.MUTED)
-    if (b.cost > 0) col.text("Faa'iido +$" + fmt(b.price - b.cost), 11f, bold = true, color = C.SUCCESS)
+    col.text("$" + "%.2f".format(b.price), 21f, bold = true, color = if (b.active) oc else C.MUTED)
+    col.text(when {
+        !b.active -> "Dansan"
+        b.cost > 0 -> "Faa'iido +$" + fmt(b.price - b.cost)
+        else -> "Riix si aad u dirto"
+    }, 11.5f, bold = true, color = if (b.active && b.cost > 0) C.SUCCESS else C.MUTED)
 }
 
-/** USSD sax ah? (* … #) */
 fun validUssd(s: String) = Regex("^[*#].*#$").matches(s.replace(" ", ""))
 
 fun MainActivity.editBundle(b: Xirmo?) {
@@ -796,4 +869,22 @@ fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Lo
         .put("bundleId", bundleId ?: "").put("payPhones", org.json.JSONArray(payers)))
     prefs.pendingCustomerOps = arr.toString()
     Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dataPhone (Waiting)")
+}
+
+
+/** Hadafka iibka maalintii (USD). */
+fun MainActivity.setGoalDialog() {
+    val prefs = Prefs(this)
+    val inp = android.widget.EditText(this).apply {
+        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        hint = "Tusaale 10"; if (prefs.dailyGoal > 0) setText(fmt(prefs.dailyGoal.toDouble()))
+        setPadding(dp(20), dp(14), dp(20), dp(14))
+    }
+    MaterialAlertDialogBuilder(this)
+        .setTitle(L("🎯 Hadafka iibka maalintii"))
+        .setMessage(L("Imisa dollar ayaad rabtaa inaad iibiso maalin kasta? Dashboard-ka ayaa kuu tusaya horumarka."))
+        .setView(inp)
+        .setPositiveButton(L("Kaydi")) { _, _ -> prefs.dailyGoal = inp.text.toString().toFloatOrNull()?.coerceAtLeast(0f) ?: 0f; refresh() }
+        .setNeutralButton(L("Ka saar")) { _, _ -> prefs.dailyGoal = 0f; refresh() }
+        .setNegativeButton(L("Jooji"), null).show()
 }

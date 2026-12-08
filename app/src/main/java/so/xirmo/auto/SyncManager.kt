@@ -189,6 +189,7 @@ object SyncManager {
                 o.optString("name") + ":" + (0 until (px?.length() ?: 0)).joinToString(",") { px!!.getString(it) }
             }
             if (s.isNotBlank()) prefs.operators = s
+            OpLogo.update(app, prefs, arr)
         }
         res.optJSONObject("user")?.let {
             prefs.userName = it.optString("name"); prefs.userRole = it.optString("role")

@@ -232,6 +232,21 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putString("pendBundleOps", v).apply()
 
     /** Khaladaadka portal-ku ku celiyay xirmooyinka app-ka (tusaale USSD khaldan). */
+    var opLogos: String
+        get() = sp.getString("opLogos", "{}") ?: "{}"
+        set(v) = sp.edit().putString("opLogos", v).apply()
+    var opColors: String
+        get() = sp.getString("opColors", "{}") ?: "{}"
+        set(v) = sp.edit().putString("opColors", v).apply()
+    /** Hadafka iibka maalintii (USD) — 0 = lama dejin */
+    var dailyGoal: Float
+        get() = sp.getFloat("dailyGoal", 0f)
+        set(v) = sp.edit().putFloat("dailyGoal", v).apply()
+    /** Xirmooyinka: shirkadda la shaandheeyay ("" = dhammaan) */
+    var bundleFilter: String
+        get() = sp.getString("bundleFilter", "") ?: ""
+        set(v) = sp.edit().putString("bundleFilter", v).apply()
+
     var bundleErrors: String
         get() = sp.getString("bundleErrs", "") ?: ""
         set(v) = sp.edit().putString("bundleErrs", v).apply()

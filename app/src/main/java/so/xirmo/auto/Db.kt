@@ -428,6 +428,18 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
         ).use { c -> if (c.moveToFirst()) c.getDouble(0) to c.getInt(1) else 0.0 to 0 }
 
     /** Xirmooyinka ugu badan ee la diray: (magac, tiro, lacag) */
+    /** Iibka shirkad kasta: (shirkad, tiro, lacag) — DONE laga bilaabo [from] */
+    fun doneByOperator(from: Long): List<Triple<String, Int, Double>> =
+        readableDatabase.rawQuery(
+            """SELECT COALESCE(NULLIF(b.operator,''),'Kale'), COUNT(*), SUM(t.amount) FROM txns t LEFT JOIN bundles b ON b.id=t.bundle_id
+               WHERE t.status IN (?,?) AND t.updated>=? GROUP BY 1 ORDER BY 3 DESC""",
+            arrayOf(Status.DONE, Status.FORWARD, from.toString())
+        ).use { c ->
+            val out = ArrayList<Triple<String, Int, Double>>()
+            while (c.moveToNext()) out.add(Triple(c.getString(0), c.getInt(1), c.getDouble(2)))
+            out
+        }
+
     fun topBundles(from: Long, limit: Int = 4): List<Triple<String, Int, Double>> =
         readableDatabase.rawQuery(
             """SELECT b.name, COUNT(*), SUM(t.amount) FROM txns t JOIN bundles b ON b.id=t.bundle_id
