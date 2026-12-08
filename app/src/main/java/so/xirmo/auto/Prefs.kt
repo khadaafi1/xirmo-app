@@ -254,6 +254,11 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putString("pendBundleOps", v).apply()
 
     /** Khaladaadka portal-ku ku celiyay xirmooyinka app-ka (tusaale USSD khaldan). */
+    /** Taleefannada shirkadda (sync) — dashboard-ka "Taleefannada" */
+    var devicesJson: String
+        get() = sp.getString("devicesJson", "[]") ?: "[]"
+        set(v) = sp.edit().putString("devicesJson", v).apply()
+
     var opLogos: String
         get() = sp.getString("opLogos", "{}") ?: "{}"
         set(v) = sp.edit().putString("opLogos", v).apply()

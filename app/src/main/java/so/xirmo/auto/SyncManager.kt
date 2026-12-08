@@ -90,6 +90,7 @@ object SyncManager {
                 .put("waiting", db.count(Status.WAITING))
                 .put("version", Config.APP_VERSION)
                 .put("role", prefs.deviceRole)
+                .put("battery", batteryLevel(app)).put("charging", batteryCharging(app))
                 .put("balances", Balance.json(prefs))
                 .put("sims", JSONArray(SimHelper.sims(app).map { "SIM ${it.slot + 1}: ${it.carrier}" })))
             .put("audit", Audit.pending(prefs))
@@ -191,6 +192,7 @@ object SyncManager {
             if (s.isNotBlank()) prefs.operators = s
             OpLogo.update(app, prefs, arr)
         }
+        res.optJSONArray("devices")?.let { prefs.devicesJson = it.toString() }
         res.optJSONObject("user")?.let {
             prefs.userName = it.optString("name"); prefs.userRole = it.optString("role")
         }
@@ -290,3 +292,15 @@ object SyncManager {
         prefs.lastSyncError = ""
     }
 }
+
+
+/** Battery-ga taleefanka (%) — portal-ka iyo dashboard-ka. */
+fun batteryLevel(ctx: Context): Int = try {
+    (ctx.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+} catch (e: Exception) { -1 }
+
+fun batteryCharging(ctx: Context): Boolean = try {
+    val i = ctx.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+    val st = i?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+    st == android.os.BatteryManager.BATTERY_STATUS_CHARGING || st == android.os.BatteryManager.BATTERY_STATUS_FULL
+} catch (e: Exception) { false }

@@ -1,5 +1,6 @@
 package so.xirmo.auto
 
+import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.view.Gravity
@@ -56,10 +57,9 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     // --- Salaan (greeting) ---
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val greet = when (hour) { in 4..11 -> "Subax wanaagsan"; in 12..16 -> "Galab wanaagsan"; else -> "Habeen wanaagsan" }
-    col.text("$greet, ${prefs.userName.ifBlank { "dealer" }.substringBefore(' ')} 👋", 24f, bold = true).setPadding(dp(4), dp(4), 0, 0)
-    col.text(DateFormat.format("EEEE, d MMMM", System.currentTimeMillis()).toString() +
-        (if (prefs.licenseName.isNotBlank()) "  •  ${prefs.licenseName}" else ""), 13f, color = C.MUTED)
-        .setPadding(dp(4), 0, 0, dp(14))
+    val greetLine = "$greet, ${prefs.userName.ifBlank { "dealer" }.substringBefore(' ')}!"
+    val dateLine = DateFormat.format("EEEE, d MMMM", System.currentTimeMillis()).toString() +
+        (if (prefs.licenseName.isNotBlank()) "  •  ${prefs.licenseName}" else "")
 
     // --- SIM-ka xirmada (beddel halkan) ---
     if (prefs.deviceRole != "receive") simSwitcher(col)
@@ -84,10 +84,18 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     // --- Iibka maanta ---
     val hero = col.heroCard()
     hero.row().apply {
-        icon(R.drawable.ic_money, C.WHITE, 38)
-        text("Iibka maanta", 15f, bold = true, color = alpha(C.WHITE, 235))
+        val g = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        addView(g, LinearLayout.LayoutParams(0, WRAP, 1f))
+        g.text(greetLine, 20f, bold = true, color = C.WHITE)
+        g.text(dateLine, 12.5f, color = alpha(C.WHITE, 200))
+        icon(R.drawable.ic_trending, C.WHITE, 44)
     }
-    hero.text("$" + fmt(todaySum), 44f, bold = true, color = C.WHITE).apply { setPadding(0, dp(10), 0, dp(2)); letterSpacing = -0.03f }
+    hero.addView(View(this).apply { setBackgroundColor(alpha(C.WHITE, 40)) }, LinearLayout.LayoutParams(MATCH, dp(1)).apply { topMargin = dp(14); bottomMargin = dp(12) })
+    hero.row().apply {
+        icon(R.drawable.ic_money, C.WHITE, 30)
+        text("Iibka maanta", 14f, bold = true, color = alpha(C.WHITE, 235))
+    }
+    hero.text("$" + "%.2f".format(todaySum), 40f, bold = true, color = C.WHITE).apply { setPadding(0, dp(6), 0, dp(2)); letterSpacing = -0.03f }
     val trend = when {
         ySum == 0.0 -> ""
         todaySum >= ySum -> "  ▲ ${fmt((todaySum - ySum))}"
@@ -132,14 +140,14 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         val (mSum0, mCount0) = db.doneBetween(monthStart(), Long.MAX_VALUE)
         col.sectionTitle("Maanta")
         col.metricGrid(listOf(
-            Metric(R.drawable.ic_money, "Lacag la helay", "$inCount0", "$" + fmt(inSum0), C.INFO) { selectTab(R.id.nav_history) },
-            Metric(R.drawable.ic_check, "Xirmo la diray", "$todayCount", "$" + fmt(todaySum), C.SUCCESS) { selectTab(R.id.nav_history) },
-            Metric(R.drawable.ic_hourglass, "Waiting", "${db.count(Status.WAITING)}", "sugaya go'aan", C.WARNING) { selectTab(R.id.nav_waiting) },
-            Metric(R.drawable.ic_queue, "Safka", "${db.count(Status.QUEUED) + db.count(Status.SENDING)}", "la dirayo", C.PRIMARY),
-            Metric(R.drawable.ic_warning, "La celiyay", "$rej", "lacag celin: $refd", C.DANGER) { selectTab(R.id.nav_history) },
-            Metric(R.drawable.ic_people, "Macaamiil", "${db.customerGroups().size}", "diiwaan gashan", C.PURPLE) { selectTab(R.id.nav_customers) },
-            Metric(R.drawable.ic_trending, "7 maalmood", "$" + fmt(wSum0), "$wCount0 xirmo", 0xFF0D9488.toInt()),
-            Metric(R.drawable.ic_calendar, "Bishan", "$" + fmt(mSum0), "$mCount0 xirmo", 0xFF64748B.toInt())
+            Metric(R.drawable.ic_money, "Lacag la helay", "$inCount0", "$" + "%.2f".format(inSum0) + " maanta", 0xFF2563EB.toInt()) { selectTab(R.id.nav_history) },
+            Metric(R.drawable.ic_check, "Xirmo la diray", "$todayCount", "$" + "%.2f".format(todaySum) + " maanta", 0xFF10B981.toInt()) { selectTab(R.id.nav_history) },
+            Metric(R.drawable.ic_hourglass, "Waiting", "${db.count(Status.WAITING)}", "sugaya go'aan", 0xFFF59E0B.toInt()) { selectTab(R.id.nav_waiting) },
+            Metric(R.drawable.ic_queue, "Safka", "${db.count(Status.QUEUED) + db.count(Status.SENDING)}", "la dirayo hadda", 0xFF6366F1.toInt()),
+            Metric(R.drawable.ic_warning, "La celiyay", "$rej", "lacag celin: $refd", 0xFFF43F5E.toInt()) { selectTab(R.id.nav_history) },
+            Metric(R.drawable.ic_people, "Macaamiil", "${db.customerGroups().size}", "diiwaan gashan", 0xFFA855F7.toInt()) { selectTab(R.id.nav_customers) },
+            Metric(R.drawable.ic_trending, "7 maalmood", "$" + "%.2f".format(wSum0), "$wCount0 xirmo", 0xFF14B8A6.toInt()),
+            Metric(R.drawable.ic_calendar, "Bishan", "$" + "%.2f".format(mSum0), "$mCount0 xirmo", 0xFF1E3A8A.toInt())
         ))
     }
 
@@ -237,22 +245,48 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         u.button("Cusboonaysii hadda", R.drawable.ic_send) { Updater.start(this) }
     }
 
-    // --- Haraaga ---
+    // --- Haraaga (SIM kasta) ---
     val bal = Balance.list(prefs)
     if (bal.isNotEmpty() && prefs.deviceRole != "receive") {
-        val bc = col.card()
-        bc.text("Haraaga", 15f, bold = true)
-        bal.forEach { (op, v, low) ->
-            bc.row().apply {
-                setPadding(0, dp(6), 0, dp(6))
-                icon(if (low) R.drawable.ic_warning else R.drawable.ic_money, if (low) C.DANGER else C.SUCCESS, 34)
-                text(op, 14f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-                text(if (low) "$v • yar" else v, 15f, bold = true, color = if (low) C.DANGER else C.SUCCESS)
-            }
+        val hh = col.row().apply { setPadding(dp(2), dp(16), 0, dp(8)) }
+        hh.text("HARAAGA", 12.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f }.layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        hh.text("Hubi hadda ›", 12.5f, bold = true, color = C.PRIMARY).setOnClickListener {
+            Balance.forceAll(this); android.widget.Toast.makeText(this, L("Haraaga waa la hubinayaa…"), android.widget.Toast.LENGTH_SHORT).show()
         }
-        bc.button("Hubi haraaga hadda", R.drawable.ic_history, outlined = true) {
-            Balance.forceAll(this)
-            android.widget.Toast.makeText(this, L("Haraaga waa la hubinayaa…"), android.widget.Toast.LENGTH_SHORT).show()
+        bal.forEach { (op, v, low) -> accentCard(col, if (low) C.DANGER else OpLogo.color(prefs, op)) { c ->
+            c.opBadge(op, 40)
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            c.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+            t.text(v, 18f, bold = true, color = if (low) C.DANGER else C.TEXT)
+            t.text(op + if (low) "  •  ⚠ yar — ku shub" else "", 12.5f, color = if (low) C.DANGER else C.MUTED)
+        } }
+    }
+
+    // --- Taleefannada (shirkadda) ---
+    run {
+        val arr = try { org.json.JSONArray(prefs.devicesJson) } catch (e: Exception) { org.json.JSONArray() }
+        if (arr.length() > 0) {
+            val hh = col.row().apply { setPadding(dp(2), dp(16), 0, dp(8)) }
+            hh.text("TALEEFANNADA  (${arr.length()})", 12.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f }
+            for (i in 0 until arr.length()) {
+                val d = arr.getJSONObject(i)
+                val ago = System.currentTimeMillis() - d.optLong("lastSeen")
+                val on = ago < 120_000 || d.optBoolean("me")
+                accentCard(col, if (on) C.SUCCESS else C.MUTED) { c ->
+                    val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    c.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+                    t.text(d.optString("model").ifBlank { d.optString("device").take(8) } + if (d.optBoolean("me")) "  (kan)" else "", 15f, bold = true)
+                    t.text(d.optString("username") + "  •  " + when (d.optString("role")) { "receive" -> "Qaata lacagta"; "send" -> "Dira xirmada"; else -> "Qaata + dira" }, 12f, color = C.MUTED)
+                    val b = d.optInt("battery", -1)
+                    val r2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0) }
+                    t.addView(r2)
+                    if (b >= 0) r2.text((if (d.optBoolean("charging")) "⚡ " else "🔋 ") + "$b%", 16f, bold = true,
+                        color = if (b <= 15 && !d.optBoolean("charging")) C.DANGER else C.TEXT).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+                    else r2.text("🔋 —", 14f, color = C.MUTED).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+                    r2.text("🕒 " + agoText(ago), 12f, color = C.MUTED)
+                    c.pill(if (on) "ONLINE" else "OFFLINE", if (on) C.SUCCESS else C.MUTED)
+                }
+            }
         }
     }
 
@@ -887,4 +921,25 @@ fun MainActivity.setGoalDialog() {
         .setPositiveButton(L("Kaydi")) { _, _ -> prefs.dailyGoal = inp.text.toString().toFloatOrNull()?.coerceAtLeast(0f) ?: 0f; refresh() }
         .setNeutralButton(L("Ka saar")) { _, _ -> prefs.dailyGoal = 0f; refresh() }
         .setNegativeButton(L("Jooji"), null).show()
+}
+
+
+/** Kaar cad oo xariiq midab leh dhinaca bidix (haraaga, taleefannada). */
+fun MainActivity.accentCard(col: LinearLayout, accent: Int, body: (LinearLayout) -> Unit) {
+    val outer = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(C.CARD) }
+        elevation = dp(1f); clipToOutline = true
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) }
+    }
+    col.addView(outer)
+    outer.addView(View(this).apply { setBackgroundColor(accent) }, LinearLayout.LayoutParams(dp(5), MATCH))
+    val inner = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12)) }
+    outer.addView(inner, LinearLayout.LayoutParams(0, WRAP, 1f))
+    body(inner)
+}
+
+fun agoText(ms: Long): String {
+    val s = ms / 1000
+    return when { s < 60 -> "hadda"; s < 3600 -> "${s / 60} daq kahor"; s < 86400 -> "${s / 3600} saac kahor"; else -> "${s / 86400} maalmood kahor" }
 }

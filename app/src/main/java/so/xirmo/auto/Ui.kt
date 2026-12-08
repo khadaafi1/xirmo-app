@@ -375,8 +375,13 @@ fun LinearLayout.quickActions(items: List<Triple<Int, String, () -> Unit>>) {
 }
 
 
-/** Kaar tirakoob (Xirmo style): asal khafiif ah oo midabka leh, icon-ka gees bidix ku jira, lambar weyn. */
+/** Kaar tirakoob (Xirmo style): gradient midab leh, icon-ka sanduuq hufan oo geeska sare, lambar weyn oo cad. */
 data class Metric(val icon: Int, val label: String, val value: String, val sub: String, val color: Int, val onClick: (() -> Unit)? = null)
+
+private fun darker(c: Int, f: Float): Int {
+    val hsv = FloatArray(3); android.graphics.Color.colorToHSV(c, hsv); hsv[2] = (hsv[2] * f).coerceIn(0f, 1f)
+    return android.graphics.Color.HSVToColor(hsv)
+}
 
 fun LinearLayout.metricGrid(items: List<Metric>) {
     val ctx = context
@@ -387,30 +392,27 @@ fun LinearLayout.metricGrid(items: List<Metric>) {
         }
         addView(r)
         pair.forEachIndexed { i, m ->
-            val t = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(ctx.dp(14), ctx.dp(14), ctx.dp(14), ctx.dp(14))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = ctx.dp(18).toFloat()
-                    setColor(alpha(m.color, if (C.dark) 40 else 22))
-                    setStroke(ctx.dp(1), alpha(m.color, if (C.dark) 70 else 45))
-                }
+            val frame = android.widget.FrameLayout(ctx).apply {
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(darker(m.color, 1.05f), darker(m.color, 0.62f))).apply { cornerRadius = ctx.dp(20).toFloat() }
+                elevation = ctx.dp(3).toFloat(); clipToOutline = true
                 m.onClick?.let { cb -> isClickable = true; isFocusable = true; setOnClickListener { cb() } }
             }
-            r.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i == 1) marginStart = ctx.dp(10) })
+            r.addView(frame, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i == 1) marginStart = ctx.dp(10) })
+            // goobo khafiif ah (qurxin) geeska hoose
+            frame.addView(View(ctx).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x14FFFFFF) } },
+                android.widget.FrameLayout.LayoutParams(ctx.dp(110), ctx.dp(110), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, -ctx.dp(40), -ctx.dp(46)) })
+            val t = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(15), ctx.dp(14), ctx.dp(15), ctx.dp(15)) }
+            frame.addView(t, android.widget.FrameLayout.LayoutParams(MATCH, WRAP))
             val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             t.addView(top)
-            val chip = android.widget.ImageView(ctx).apply {
-                setImageResource(m.icon); setColorFilter(C.WHITE)
-                setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
-                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = ctx.dp(11).toFloat(); setColor(m.color) }
-            }
-            top.addView(chip, LinearLayout.LayoutParams(ctx.dp(36), ctx.dp(36)))
-            top.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-            if (m.onClick != null) top.text("›", 22f, bold = true, color = m.color)
-            t.text(m.value, 23f, bold = true).apply { setPadding(0, ctx.dp(10), 0, 0); letterSpacing = -0.02f; maxLines = 1 }
-            t.text(m.label, 13f, bold = true, color = C.TEXT).maxLines = 1
-            if (m.sub.isNotBlank()) t.text(m.sub, 11.5f, color = m.color).maxLines = 1
+            top.text(m.value, 25f, bold = true, color = C.WHITE).apply { maxLines = 1; letterSpacing = -0.02f }
+                .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            top.addView(ImageView(ctx).apply {
+                setImageResource(m.icon); setColorFilter(C.WHITE); val p = ctx.dp(7); setPadding(p, p, p, p)
+                background = GradientDrawable().apply { cornerRadius = ctx.dp(12).toFloat(); setColor(0x2EFFFFFF); setStroke(ctx.dp(1), 0x33FFFFFF) }
+            }, LinearLayout.LayoutParams(ctx.dp(34), ctx.dp(34)))
+            t.text(m.label, 14f, bold = true, color = C.WHITE).apply { maxLines = 1; setPadding(0, ctx.dp(8), 0, 0) }
+            if (m.sub.isNotBlank()) t.text(m.sub + if (m.onClick != null) "  ›" else "", 11.5f, color = 0xD9FFFFFF.toInt()).maxLines = 1
         }
         if (pair.size == 1) r.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = ctx.dp(10) })
     }
