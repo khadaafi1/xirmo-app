@@ -51,8 +51,19 @@ object C {
     /** Ka wac Activity kasta onCreate (ka hor inta aan shaashadda la dhisin). */
     fun init(ctx: Context) {
         I18n.init(ctx)
-        dark = (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val th = try { Prefs(ctx).theme } catch (e: Exception) { "system" }
+        val mode = when (th) {
+            "dark" -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+            "light" -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
+            else -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        }
+        if (androidx.appcompat.app.AppCompatDelegate.getDefaultNightMode() != mode) androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(mode)
+        dark = when (th) {
+            "dark" -> true
+            "light" -> false
+            else -> (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
         if (dark) {
             PRIMARY = 0xFF93C5FD.toInt(); PRIMARY2 = 0xFF3B82F6.toInt(); SUCCESS = 0xFF34D399.toInt(); WARNING = 0xFFFBBF24.toInt()
             DANGER = 0xFFF87171.toInt(); INFO = 0xFF38BDF8.toInt(); PURPLE = 0xFFC084FC.toInt()
@@ -360,7 +371,7 @@ fun LinearLayout.quickActions(items: List<Triple<Int, String, () -> Unit>>) {
             radius = context.dp(22f); cardElevation = 0f; strokeWidth = 0
             setCardBackgroundColor(C.CARD)
             isClickable = true; isFocusable = true
-            setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); action() }
+            pressAnim(0.94f); setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); action() }
             layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = context.dp(4); marginEnd = context.dp(4) }
         }
         val col = LinearLayout(context).apply {
@@ -383,8 +394,55 @@ private fun darker(c: Int, f: Float): Int {
     return android.graphics.Color.HSVToColor(hsv)
 }
 
+/** Last value shown per metric — numbers count up/down smoothly when they change. */
+private val lastShown = HashMap<String, Double>()
+
+fun TextView.countUp(value: String, key: String) {
+    text = value
+    val m = Regex("^([^0-9-]*)(-?[0-9][0-9,]*(?:\\.[0-9]+)?)(.*)$").find(value) ?: return
+    val (pre, num, suf) = m.destructured
+    val target = num.replace(",", "").toDoubleOrNull() ?: return
+    val from = lastShown[key] ?: 0.0
+    lastShown[key] = target
+    if (from == target) return
+    val dec = if (num.contains('.')) num.substringAfter('.').length else 0
+    val comma = num.contains(',')
+    android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 750
+        interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+        addUpdateListener { a ->
+            val v = from + (target - from) * (a.animatedValue as Float)
+            text = pre + String.format(java.util.Locale.US, if (comma) "%,.${dec}f" else "%.${dec}f", v) + suf
+        }
+        addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) { text = value }
+        })
+        start()
+    }
+}
+
+/** Small "press" feedback: the view shrinks a little while touched. */
+@android.annotation.SuppressLint("ClickableViewAccessibility")
+fun View.pressAnim(scale: Float = 0.96f) {
+    setOnTouchListener { v, e ->
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> v.animate().scaleX(scale).scaleY(scale).setDuration(90).start()
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+        }
+        false
+    }
+}
+
+private fun ripple(ctx: Context, radiusDp: Int): android.graphics.drawable.RippleDrawable =
+    android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null,
+        GradientDrawable().apply { cornerRadius = ctx.dp(radiusDp).toFloat(); setColor(0xFFFFFFFF.toInt()) })
+
+private var gridAnimated = false
+
 fun LinearLayout.metricGrid(items: List<Metric>) {
     val ctx = context
+    val firstTime = !gridAnimated; gridAnimated = true
+    var idx = 0
     items.chunked(2).forEach { pair ->
         val r = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -395,7 +453,13 @@ fun LinearLayout.metricGrid(items: List<Metric>) {
             val frame = android.widget.FrameLayout(ctx).apply {
                 background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(darker(m.color, 1.05f), darker(m.color, 0.62f))).apply { cornerRadius = ctx.dp(20).toFloat() }
                 elevation = ctx.dp(3).toFloat(); clipToOutline = true
-                m.onClick?.let { cb -> isClickable = true; isFocusable = true; setOnClickListener { cb() } }
+                m.onClick?.let { cb ->
+                    isClickable = true; isFocusable = true; foreground = ripple(ctx, 20); pressAnim()
+                    setOnClickListener { v -> v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); cb() }
+                }
+                if (firstTime) { alpha = 0f; translationY = ctx.dp(14).toFloat()
+                    animate().alpha(1f).translationY(0f).setStartDelay(40L * idx).setDuration(320).setInterpolator(android.view.animation.DecelerateInterpolator()).start() }
+                idx++
             }
             r.addView(frame, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i == 1) marginStart = ctx.dp(10) })
             // goobo khafiif ah (qurxin) geeska hoose
@@ -405,7 +469,7 @@ fun LinearLayout.metricGrid(items: List<Metric>) {
             frame.addView(t, android.widget.FrameLayout.LayoutParams(MATCH, WRAP))
             val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             t.addView(top)
-            top.text(m.value, 25f, bold = true, color = C.WHITE).apply { maxLines = 1; letterSpacing = -0.02f }
+            top.text(m.value, 25f, bold = true, color = C.WHITE).apply { maxLines = 1; letterSpacing = -0.02f; countUp(m.value, m.label) }
                 .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
             top.addView(ImageView(ctx).apply {
                 setImageResource(m.icon); setColorFilter(C.WHITE); val p = ctx.dp(7); setPadding(p, p, p, p)

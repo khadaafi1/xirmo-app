@@ -154,11 +154,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var createdLang = ""
+    private var createdTheme = ""
 
     override fun onResume() {
         super.onResume()
         if (createdLang.isNotEmpty() && createdLang != Prefs(this).lang) { C.init(this); recreate(); return }
         createdLang = Prefs(this).lang
+        if (createdTheme.isNotEmpty() && createdTheme != Prefs(this).theme) { createdTheme = Prefs(this).theme; C.init(this); recreate(); return }
+        createdTheme = Prefs(this).theme
         handler.post(ticker)
         QueueManager.kick(this)
         askPinIfMissing()

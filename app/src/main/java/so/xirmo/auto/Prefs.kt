@@ -115,6 +115,11 @@ class Prefs(ctx: Context) {
     /** Jawaab kama dambays ah oo aan khalad la yaqaan ahayn → "Waa la diray" (ha galin Waiting) */
     /** Kaarka "processing" (Jooji) inta USSD socdo */
     /** Luqadda: "so" (Soomaali) ama "en" (English) */
+    /** Muuqaalka: "system", "light" ama "dark" */
+    var theme: String
+        get() = sp.getString("theme", "system") ?: "system"
+        set(v) = sp.edit().putString("theme", v).apply()
+
     var lang: String
         get() = "en"
         set(v) = sp.edit().putString("lang", v).apply()

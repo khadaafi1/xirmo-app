@@ -51,6 +51,19 @@ class SettingsActivity : AppCompatActivity() {
                 .show()
         }
 
+        // --- Appearance ---
+        val themes = arrayOf("system", "light", "dark")
+        val themeNames = arrayOf("Same as phone", "Light", "Dark")
+        page.button("Theme: " + themeNames[themes.indexOf(p.theme).coerceAtLeast(0)], R.drawable.ic_settings, outlined = true) {
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("Theme")
+                .setSingleChoiceItems(themeNames, themes.indexOf(p.theme).coerceAtLeast(0)) { d, which ->
+                    d.dismiss()
+                    if (themes[which] != p.theme) { p.theme = themes[which]; C.init(this); recreate() }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
         page.button("Check update — nooca: ${Config.APP_VERSION}", R.drawable.ic_download, outlined = true) { Updater.check(this) }
         page.button("Ogolaanshaha (USSD access, SMS, battery…)", R.drawable.ic_check, outlined = true) {
             startActivity(android.content.Intent(this, PermissionsActivity::class.java))
