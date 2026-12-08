@@ -114,14 +114,14 @@ object Incoming {
         if (p == null) {
             val id = db.insertTxn(
                 "H" + SmsParser.sha1(body).take(16), "", 0.0, null,
-                Status.WAITING, "SMS-ka si buuxda looma fahmin: $err", body
+                Status.WAITING, "SMS not fully understood: $err", body
             )
             if (id != -1L) Notif.waiting(ctx, "SMS lama fahmin — gacanta ku hubi")
             return "Waiting list: $err"
         }
 
         val d = decide(ctx, prefs, db, p.phone, p.amount)
-        val note = listOf(if (simName.isNotBlank()) "Lacagta: $simName" else "", d.note)
+        val note = listOf(if (simName.isNotBlank()) "Received on $simName" else "", d.note)
             .filter { it.isNotBlank() }.joinToString(" • ")
         val id = db.insertTxn(p.txid, d.dataPhone, p.amount, d.bundle?.id, d.status, note, body, payer = p.phone)
         if (id == -1L) return "La iska dhaafay: transaction ${p.txid} horey ayaa loo diiwaangeliyay"
@@ -159,46 +159,46 @@ object Incoming {
         val pref = cust?.bundleId?.let { db.bundle(it) }?.takeIf { it.active && kotlin.math.abs(it.price - amount) < 0.001 }
         val cands = if (pref != null) listOf(pref) else db.bundlesByPrice(amount, dataOp)
         val b = pref ?: cands.firstOrNull()
-        val custNote = cust?.let { "Lacag: $payer → data: $dataPhone (${it.name.ifBlank { "macmiil kaydsan" }})" +
-            (if (pref != null) " • xirmadiisa: ${pref.name}" else "") } ?: ""
+        val custNote = cust?.let { "Paid from $payer → data: $dataPhone (${it.name.ifBlank { "saved customer" }})" +
+            (if (pref != null) " • their bundle: ${pref.name}" else "") } ?: ""
         fun join(vararg s: String) = s.filter { it.isNotBlank() }.joinToString(" • ")
 
-        if (!licensed) return Decision(b, dataPhone, Status.WAITING, join("App-ku wuu xiran yahay (kiro ama internet) — lama dirin", custNote))
+        if (!licensed) return Decision(b, dataPhone, Status.WAITING, join("App is locked (rental or internet) — not sent", custNote))
         // Macmiilka: diiwaan gashan + firfircoon oo keliya ayaa automatic loo diraa
         if (cust == null && prefs.onlyRegistered)
-            return Decision(b, dataPhone, Status.WAITING, "👤 Macmiil aan diiwaan gashnayn ($payer) — u dir gacan ahaan ama diiwaan geli (Macaamiil)")
+            return Decision(b, dataPhone, Status.WAITING, "👤 Customer not registered ($payer) — send manually or add them in Customers")
         if (cust != null && cust.status == "blocked")
-            return Decision(b, dataPhone, Status.WAITING, join("⛔ Macmiilkan waa la xannibay — automatic looma diro", custNote))
+            return Decision(b, dataPhone, Status.WAITING, join("⛔ This customer is blocked — not sent automatically", custNote))
         if (cust != null && cust.status == "inactive")
-            return Decision(b, dataPhone, Status.WAITING, join("⏸ Macmiilkan waa dansan yahay — automatic looma diro", custNote))
+            return Decision(b, dataPhone, Status.WAITING, join("⏸ This customer is inactive — not sent automatically", custNote))
         if (pref == null && cands.size > 1)
-            return Decision(b, dataPhone, Status.WAITING, join("${cands.size} xirmo ayaa leh lacagtan ($${fmt(amount)}): " +
-                cands.joinToString(", ") { it.name } + " — dooro, ama macmiilka u qor xirmadiisa (Macaamiil)", custNote))
+            return Decision(b, dataPhone, Status.WAITING, join("${cands.size} bundles have this price ($${fmt(amount)}): " +
+                cands.joinToString(", ") { it.name } + " — choose one, or set the customer's bundle (Customers)", custNote))
         // Ka hortagga khiyaanada: liis madow + xadka maalinta
         if (prefs.isBlacklisted(payer) || prefs.isBlacklisted(dataPhone))
-            return Decision(b, dataPhone, Status.WAITING, join("⛔ Number-kan wuxuu ku jiraa liiska madow — dealer-ka ha go'aamiyo", custNote))
+            return Decision(b, dataPhone, Status.WAITING, join("⛔ This number is blacklisted — dealer must decide", custNote))
         val today = java.util.Calendar.getInstance().apply {
             set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0)
         }.timeInMillis
         if (prefs.dailyMaxCount > 0 && db.countFrom(dataPhone, today) >= prefs.dailyMaxCount)
-            return Decision(b, dataPhone, Status.WAITING, join("⚠️ Number-kan maanta ${prefs.dailyMaxCount} jeer ayuu horey u iibsaday (xadka) — hubi", custNote))
+            return Decision(b, dataPhone, Status.WAITING, join("⚠️ This number already bought ${prefs.dailyMaxCount} times today (limit) — check", custNote))
         if (prefs.dailyMaxAmount > 0 && db.sumFrom(dataPhone, today) + amount > prefs.dailyMaxAmount)
-            return Decision(b, dataPhone, Status.WAITING, join("⚠️ Lacagta maanta ee number-kan waxay dhaaftay $${fmt(prefs.dailyMaxAmount)} (xadka) — hubi", custNote))
+            return Decision(b, dataPhone, Status.WAITING, join("⚠️ Today's total for this number is over $${fmt(prefs.dailyMaxAmount)} (limit) — check", custNote))
         if (b == null) return Decision(null, dataPhone, Status.WAITING,
-            join("Lacagtan ($${fmt(amount)}) xirmo uma diiwaan gashna" + (dataOp?.let { " ($it)" } ?: ""), custNote))
+            join("No bundle costs $${fmt(amount)}" + (dataOp?.let { " ($it)" } ?: ""), custNote))
         if (b.operator.isNotBlank() && dataOp != null && !Operators.same(b.operator, dataOp)) {
             return Decision(b, dataPhone, Status.WAITING, join(
-                "Number-ka $dataPhone waa $dataOp, xirmaduna waa ${b.operator}. Number-ka ${b.operator} ee macmiilka lama yaqaan — " +
-                    "ku dar Macaamiil, ama macmiilku ha ka soo diro number-kiisa ${b.operator} SMS: REG $payer", custNote))
+                "Number $dataPhone is $dataOp but the bundle is ${b.operator}. The customer's ${b.operator} number is unknown — " +
+                    "add it in Customers, or the customer can SMS from their ${b.operator} number: REG $payer", custNote))
         }
         if (b.operator.isNotBlank() && prefs.deviceRole != "receive" && prefs.simIndex < 0 && SimHelper.simFor(ctx, b.operator) == null) {
-            return Decision(b, dataPhone, Status.WAITING, join("SIM-ka ${b.operator} lama helin taleefankan", custNote))
+            return Decision(b, dataPhone, Status.WAITING, join("No ${b.operator} SIM in this phone", custNote))
         }
         if (b.operator.isNotBlank() && prefs.deviceRole != "receive" && Balance.isLow(prefs, b.operator))
-            return Decision(b, dataPhone, Status.WAITING, join("Haraaga ${b.operator} waa yar yahay (${Balance.valueText(prefs, b.operator)}) — ku shub", custNote))
-        if (!auto) return Decision(b, dataPhone, Status.WAITING, join("Automatic-ku waa dansan yahay", custNote))
+            return Decision(b, dataPhone, Status.WAITING, join("${b.operator} balance is low (${Balance.valueText(prefs, b.operator)}) — top up", custNote))
+        if (!auto) return Decision(b, dataPhone, Status.WAITING, join("Automatic is OFF", custNote))
         val st = Status.sendStatus(prefs)
-        return Decision(b, dataPhone, st, join(if (st == Status.FORWARD) "Waxaa loo gudbinayaa taleefanka xirmada dira" else "", custNote))
+        return Decision(b, dataPhone, st, join(if (st == Status.FORWARD) "Forwarded to the sending phone" else "", custNote))
     }
 
     /**
@@ -206,6 +206,27 @@ object Incoming {
      * Amni: waxaa la aqbalaa oo keliya haddii lacag ka timid number-kaas ay sugayso (24 saacadood),
      * mana beddelo macmiil horey loo kaydiyay — sidaas qof kale ma xadi karo lacagta macmiil kale.
      */
+    /**
+     * Lacag Waiting ku jirta sababtoo ah "macmiil aan diiwaan gashnayn" — marka macmiilka la diiwaangeliyo
+     * (portal-ka ama app-ka), dib u qiimee: haddii hadda la diri karo → safka. Kuwa 6-dii saacadood ee u dambeeyay oo keliya.
+     */
+    fun recheckUnregistered(ctx: Context): Int {
+        val prefs = Prefs(ctx)
+        val db = Db.get(ctx)
+        val since = System.currentTimeMillis() - 6 * 3600_000L
+        var moved = 0
+        for (t in db.txns(Status.WAITING, 200)) {
+            if (t.created < since || !t.note.contains("👤")) continue
+            val payer = t.payer.ifBlank { t.phone }
+            if (payer.isBlank() || db.customerFor(payer) == null) continue
+            val d = decide(ctx, prefs, db, payer, t.amount)
+            db.update(t.id, d.status, "Customer registered — rechecked. ${d.note}", d.bundle?.id, d.dataPhone)
+            if (d.status != Status.WAITING) moved++
+        }
+        if (moved > 0) { QueueManager.kick(ctx); SyncManager.syncSoon(ctx) }
+        return moved
+    }
+
     private fun register(ctx: Context, sender: String, payerRaw: String): String {
         val prefs = Prefs(ctx)
         val db = Db.get(ctx)
@@ -221,7 +242,7 @@ object Incoming {
         var queued = 0
         for (t in waiting) {
             val d = decide(ctx, prefs, db, payer, t.amount)
-            db.update(t.id, d.status, "Macmiilku wuu is diiwaangeliyay (REG $data). ${d.note}", d.bundle?.id, d.dataPhone)
+            db.update(t.id, d.status, "Customer registered (REG $data). ${d.note}", d.bundle?.id, d.dataPhone)
             if (d.status != Status.WAITING) queued++
         }
         QueueManager.kick(ctx)

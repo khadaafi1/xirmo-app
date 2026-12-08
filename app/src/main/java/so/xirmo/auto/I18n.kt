@@ -1087,6 +1087,8 @@ object I18n {
             "Lacag celin ma dejisna" to "refund is not set up",
             "fariinta shirkadda ayaa xaqiijisay" to "confirmed by the operator's message",
             "Way isku dheelli tiran yihiin" to "Balanced",
+            "aan diiwaan gashnayn" to "not registered",
+            "Lacagta: SIM" to "Received on SIM",
             "lama dirin weli" to "not sent yet",
             "Lacagta waa 0 — regex-ka lacagta hubi" to "Amount is 0 — check the amount regex",
             "Fahan oo keliya" to "Read only",

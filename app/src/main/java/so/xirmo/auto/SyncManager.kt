@@ -221,6 +221,7 @@ object SyncManager {
                     SmsParser.normalizePhone(prefs, c.optString("dataPhone")), c.optString("name"),
                     bid, c.optString("id"), c.optString("status").ifBlank { "active" })
             })
+            try { Incoming.recheckUnregistered(app) } catch (e: Exception) { }
         }
 
         // ↓ Amarrada dealer-ka (portal)

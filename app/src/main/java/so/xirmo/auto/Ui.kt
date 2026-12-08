@@ -350,10 +350,12 @@ const val MULTILINE = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULT
 /** Kaar gradient ah (hero) — indigo → violet. */
 fun LinearLayout.heroCard(): LinearLayout {
     val inner = card(bg = android.graphics.Color.TRANSPARENT)
-    inner.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(C.PRIMARY, C.PRIMARY2)).apply {
-        cornerRadius = context.dp(28f)
+    // Midab go'an (light + dark) si qoraalka cad had iyo jeer u muuqdo
+    inner.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+        if (C.dark) intArrayOf(0xFF1E3A8A.toInt(), 0xFF1D4ED8.toInt()) else intArrayOf(0xFF1E3A8A.toInt(), 0xFF2563EB.toInt())).apply {
+        cornerRadius = context.dp(24f)
     }
-    inner.setPadding(context.dp(22), context.dp(20), context.dp(22), context.dp(22))
+    inner.setPadding(context.dp(18), context.dp(16), context.dp(18), context.dp(18))
     return inner
 }
 

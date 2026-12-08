@@ -86,23 +86,26 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     hero.row().apply {
         val g = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         addView(g, LinearLayout.LayoutParams(0, WRAP, 1f))
-        g.text(greetLine, 20f, bold = true, color = C.WHITE)
-        g.text(dateLine, 12.5f, color = alpha(C.WHITE, 200))
-        icon(R.drawable.ic_trending, C.WHITE, 44)
+        g.text(greetLine, 16f, bold = true, color = C.WHITE).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        g.text(dateLine, 12f, color = alpha(C.WHITE, 200)).maxLines = 1
+        icon(R.drawable.ic_trending, C.WHITE, 38)
     }
-    hero.addView(View(this).apply { setBackgroundColor(alpha(C.WHITE, 40)) }, LinearLayout.LayoutParams(MATCH, dp(1)).apply { topMargin = dp(14); bottomMargin = dp(12) })
-    hero.row().apply {
-        icon(R.drawable.ic_money, C.WHITE, 30)
-        text("Iibka maanta", 14f, bold = true, color = alpha(C.WHITE, 235))
+    hero.addView(View(this).apply { setBackgroundColor(alpha(C.WHITE, 40)) }, LinearLayout.LayoutParams(MATCH, dp(1)).apply { topMargin = dp(12); bottomMargin = dp(10) })
+    hero.text("Today's sales", 13f, bold = true, color = alpha(C.WHITE, 225))
+    val amtRow = hero.row()
+    amtRow.text("$" + "%.2f".format(todaySum), 32f, bold = true, color = C.WHITE).apply { letterSpacing = -0.02f; countUp("$" + "%.2f".format(todaySum), "hero:today") }
+        .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+    if (ySum > 0.0) {
+        val up = todaySum >= ySum
+        amtRow.addView(android.widget.TextView(this).apply {
+            text = (if (up) "▲ $" else "▼ $") + fmt(kotlin.math.abs(todaySum - ySum)) + " vs yesterday"
+            textSize = 11.5f; setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(C.WHITE)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            background = GradientDrawable().apply { cornerRadius = dp(10f); setColor(if (up) 0x4010B981 else 0x40EF4444) }
+        })
     }
-    hero.text("$" + "%.2f".format(todaySum), 40f, bold = true, color = C.WHITE).apply { setPadding(0, dp(6), 0, dp(2)); letterSpacing = -0.03f }
-    val trend = when {
-        ySum == 0.0 -> ""
-        todaySum >= ySum -> "  ▲ ${fmt((todaySum - ySum))}"
-        else -> "  ▼ ${fmt((ySum - todaySum))}"
-    }
-    hero.text("$todayCount xirmo la diray  •  Faa'iido: $${fmt(db.profitBetween(today, Long.MAX_VALUE))}  •  Shalay: $${fmt(ySum)}$trend",
-        13f, color = alpha(C.WHITE, 220))
+    hero.text("$todayCount bundle${if (todayCount == 1) "" else "s"} sent  •  Profit $${fmt(db.profitBetween(today, Long.MAX_VALUE))}  •  Yesterday $${fmt(ySum)}",
+        12.5f, color = alpha(C.WHITE, 215)).apply { maxLines = 2; setPadding(0, dp(2), 0, 0) }
     // Hadafka maanta (goal) — riix si aad u dejiso
     run {
         val goal = prefs.dailyGoal.toDouble()
