@@ -104,6 +104,26 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         Triple(R.drawable.ic_people, "Macmiil") { editCustomer(null) }
     ))
 
+    // --- Tirakoobka maanta (kaararka midabada leh) ---
+    run {
+        val (inSum0, inCount0) = db.receivedBetween(today, Long.MAX_VALUE)
+        val rej = db.txns(Status.REJECTED, 500).count { it.created >= today }
+        val refd = db.txns(Status.REFUNDED, 500).count { it.created >= today }
+        val (wSum0, wCount0) = db.doneBetween(dayStart(-6), Long.MAX_VALUE)
+        val (mSum0, mCount0) = db.doneBetween(monthStart(), Long.MAX_VALUE)
+        col.sectionTitle("Maanta")
+        col.metricGrid(listOf(
+            Metric(R.drawable.ic_money, "Lacag la helay", "$inCount0", "$" + fmt(inSum0), C.INFO) { selectTab(R.id.nav_history) },
+            Metric(R.drawable.ic_check, "Xirmo la diray", "$todayCount", "$" + fmt(todaySum), C.SUCCESS) { selectTab(R.id.nav_history) },
+            Metric(R.drawable.ic_hourglass, "Waiting", "${db.count(Status.WAITING)}", "sugaya go'aan", C.WARNING) { selectTab(R.id.nav_waiting) },
+            Metric(R.drawable.ic_queue, "Safka", "${db.count(Status.QUEUED) + db.count(Status.SENDING)}", "la dirayo", C.PRIMARY),
+            Metric(R.drawable.ic_warning, "La celiyay", "$rej", "lacag celin: $refd", C.DANGER) { selectTab(R.id.nav_history) },
+            Metric(R.drawable.ic_people, "Macaamiil", "${db.customerGroups().size}", "diiwaan gashan", C.PURPLE) { selectTab(R.id.nav_customers) },
+            Metric(R.drawable.ic_trending, "7 maalmood", "$" + fmt(wSum0), "$wCount0 xirmo", 0xFF0D9488.toInt()),
+            Metric(R.drawable.ic_calendar, "Bishan", "$" + fmt(mSum0), "$mCount0 xirmo", 0xFF64748B.toInt())
+        ))
+    }
+
     // --- Xisaabta: lacagta (EVC/MyCash) ↔ data (SIM) ---
     run {
         val (inSum, inCount) = db.receivedBetween(today, Long.MAX_VALUE)
@@ -217,20 +237,6 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             12f, color = C.MUTED
         )
     }
-
-    // --- Tirakoob ---
-    val waiting = db.count(Status.WAITING)
-    val queued = db.count(Status.QUEUED) + db.count(Status.SENDING)
-    col.statRow(
-        Stat(R.drawable.ic_hourglass, "Waiting list", "$waiting", C.WARNING) { selectTab(R.id.nav_waiting) },
-        Stat(R.drawable.ic_queue, "Safka (la dirayo)", "$queued", C.INFO)
-    )
-    val (wSum, wCount) = db.doneBetween(dayStart(-6), Long.MAX_VALUE)
-    val (mSum, mCount) = db.doneBetween(monthStart(), Long.MAX_VALUE)
-    col.statRow(
-        Stat(R.drawable.ic_trending, "7 maalmood • $wCount xirmo", "$" + fmt(wSum), C.SUCCESS),
-        Stat(R.drawable.ic_calendar, "Bishan • $mCount xirmo", "$" + fmt(mSum), C.PURPLE)
-    )
 
     // --- Jaantuska ---
     col.sectionTitle("Iibka 7-dii maalmood")
