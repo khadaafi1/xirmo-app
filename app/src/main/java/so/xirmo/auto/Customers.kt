@@ -43,7 +43,8 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
             addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
             t.text(g.name.ifBlank { "Macmiil" }, 16f, bold = true)
             t.text("📶 Data: ${g.dataPhone}" + (Operators.of(Prefs(context), g.dataPhone)?.let { " ($it)" } ?: ""), 13f)
-            t.text("💵 Lacag: ${g.payPhones.joinToString(", ")}", 12f, color = C.MUTED)
+            val pays = g.payPhones.filter { it != g.dataPhone }
+            if (pays.isNotEmpty()) t.text("💵 Lacag: ${pays.joinToString(", ")}", 12f, color = C.MUTED)
             val b = g.bundleId?.let { names[it] }
             if (b != null) t.pill("${b.name} · $${fmt(b.price)}", C.INFO)
             else t.text("Xirmo: lacagta ayaa go'aamisa", 12f, color = C.MUTED)
