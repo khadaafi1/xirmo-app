@@ -81,8 +81,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?) {
         InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, "61xxxxxxx, 90xxxxxxx", R.drawable.ic_money,
         helper = "EVC, eDahab, MyCash… kala saar comma. Number-ka data-da si toos ah ayaa loogu darayaa.")
     f.section("Xirmada uu rabo")
-    val opts = listOf("Lacagta ayaa go'aamisa") + bundles.map { b -> "${b.name} · $${fmt(b.price)}" + (if (b.operator.isNotBlank()) " · ${b.operator}" else "") }
-    val pick = f.chips(opts, (bundles.indexOfFirst { it.id == g?.bundleId } + 1).coerceAtLeast(0))
+    val pick = f.bundlePicker(bundles, (bundles.indexOfFirst { it.id == g?.bundleId } + 1).coerceAtLeast(0), allowAuto = true)
     f.info("Haddii lacagtu la mid tahay qiimaha xirmadiisa → isla xirmadaas. Haddii kale → xirmada lacagtaas ku beegan.", C.INFO)
     f.section("Xaaladda macmiilka")
     val stKeys = listOf("active", "inactive", "blocked")

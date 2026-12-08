@@ -132,6 +132,151 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
         return { cg.findViewById<Chip>(cg.checkedChipId)?.tag as? Int ?: -1 }
     }
 
+    // ---------- Bundle picker: card leh icon, kooxo (Data / Voice / Unlimited), raadin iyo shaandheyn ----------
+    private fun bKind(b: Xirmo): Int {
+        val n = b.name.lowercase()
+        return when {
+            Regex("unlimit|bulaal|isbuuc|bille").containsMatchIn(n) -> 2
+            Regex("voice|daqiiq|\\bmin\\b|minutes|\\bcod\\b|call").containsMatchIn(n) -> 1
+            Regex("\\d\\s*(gb|mb)\\b|data|internet").containsMatchIn(n) -> 0
+            else -> 3
+        }
+    }
+    private val kindName = listOf("Data", "Voice", "Unlimited", "Other")
+    private val kindIcon = listOf(R.drawable.ic_globe, R.drawable.ic_phone_call, R.drawable.ic_infinity, R.drawable.ic_package)
+    private val kindColor = listOf(0xFF2563EB.toInt(), 0xFF7C3AED.toInt(), 0xFF059669.toInt(), 0xFF64748B.toInt())
+    private fun bMeta(b: Xirmo): String {
+        val n = b.name
+        val size = Regex("\\d+(?:\\.\\d+)?\\s*(?:GB|MB)\\b", RegexOption.IGNORE_CASE).find(n)?.value?.replace(" ", "")?.uppercase() ?: ""
+        var dur = Regex("\\d+\\s*(?:days?|dayss|saac\\w*|hours?|maalmood|maalin|bilood|weeks?)", RegexOption.IGNORE_CASE).find(n)?.value ?: ""
+        if (dur.isEmpty() && Regex("isbuuc", RegexOption.IGNORE_CASE).containsMatchIn(n)) dur = "7 days"
+        if (dur.isEmpty() && Regex("bille", RegexOption.IGNORE_CASE).containsMatchIn(n)) dur = "30 days"
+        dur = dur.replace(Regex("dayss", RegexOption.IGNORE_CASE), "days").replace(Regex("saac\\w*", RegexOption.IGNORE_CASE), "hours")
+            .replace(Regex("maalmood|maalin", RegexOption.IGNORE_CASE), "days").replace(Regex("bilood", RegexOption.IGNORE_CASE), "months")
+        return listOf(size, dur, b.operator).filter { it.isNotBlank() }.joinToString(" • ")
+    }
+
+    /**
+     * Doorashada xirmada (bedelka chips-ka dheer). Natiijo: sida chips() — allowAuto=true → 0 = "lacagta ayaa go'aamisa", i+1 = bundles[i];
+     * allowAuto=false → i = bundles[i], -1 = lama dooran.
+     */
+    fun bundlePicker(bundles: List<Xirmo>, selected: Int, allowAuto: Boolean): () -> Int {
+        val sorted = bundles.withIndex().sortedWith(compareBy({ it.value.price }, { it.value.name.lowercase() }))
+        var cur = selected                      // index in the chips() sense
+        val off = if (allowAuto) 1 else 0
+        var open = false; var q = ""; var kind = -1; var op = ""
+        val ctx = act
+
+        fun roundBg(color: Int, stroke: Int, r: Float = 16f, w: Int = 1) = GradientDrawable().apply {
+            cornerRadius = ctx.dp(r); setColor(color); setStroke(ctx.dp(w), stroke)
+        }
+        val wrap = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; background = roundBg(C.CARD, C.BORDER) }
+        body.addView(wrap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(6) })
+        val sum = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ctx.dp(12), ctx.dp(10), ctx.dp(10), ctx.dp(10)); isClickable = true }
+        wrap.addView(sum)
+        val panel = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(10), ctx.dp(8), ctx.dp(10), ctx.dp(12)); visibility = View.GONE
+            setBackgroundColor(C.BG) }
+        wrap.addView(panel)
+        val search = EditText(ctx).apply {
+            hint = L("Search bundles… (1GB, voice, 0.25)"); textSize = 14f; setSingleLine(); setTextColor(C.TEXT); setHintTextColor(C.MUTED)
+            background = roundBg(C.CARD, C.BORDER, 12f); setPadding(ctx.dp(12), ctx.dp(10), ctx.dp(12), ctx.dp(10))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(ContextCompat.getDrawable(ctx, R.drawable.ic_search)?.mutate()?.apply { setTint(C.MUTED); setBounds(0, 0, ctx.dp(18), ctx.dp(18)) }, null, null, null)
+            compoundDrawablePadding = ctx.dp(8)
+        }
+        panel.addView(search)
+        val chipRow = ChipGroup(ctx).apply { chipSpacingHorizontal = ctx.dp(6); chipSpacingVertical = ctx.dp(2); setPadding(0, ctx.dp(6), 0, ctx.dp(2)) }
+        panel.addView(chipRow)
+        val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        panel.addView(list)
+
+        fun card(parent: LinearLayout, b: Xirmo?, on: Boolean, compact: Boolean, click: (() -> Unit)?) {
+            val k = if (b == null) -1 else bKind(b)
+            val color = if (b == null) 0xFFD97706.toInt() else kindColor[k]
+            val r = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                if (!compact) {
+                    setPadding(ctx.dp(10), ctx.dp(10), ctx.dp(12), ctx.dp(10))
+                    background = roundBg(if (on) alpha(C.PRIMARY2, if (C.dark) 55 else 22) else C.CARD, if (on) C.PRIMARY2 else C.BORDER, 14f, if (on) 2 else 1)
+                }
+                if (click != null) { isClickable = true; pressAnim(0.98f); setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); click() } }
+            }
+            val lp = if (compact) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ctx.dp(8) }
+            parent.addView(r, lp)
+            r.icon(if (b == null) R.drawable.ic_wand else kindIcon[k], color, 40)
+            val t = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            r.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            t.text(if (b == null) "Decided by amount" else b.name, 14.5f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+            t.text(if (b == null) "The bundle whose price equals the payment is sent" else bMeta(b).ifBlank { kindName[k] }, 12f, color = C.MUTED).apply { maxLines = 2 }
+            if (b != null) r.addView(TextView(ctx).apply {
+                text = "$" + String.format(java.util.Locale.US, "%.2f", b.price); textSize = 14f; setTypeface(typeface, Typeface.BOLD)
+                setTextColor(if (C.dark) 0xFF93C5FD.toInt() else C.PRIMARY)
+                setPadding(ctx.dp(9), ctx.dp(4), ctx.dp(9), ctx.dp(4))
+                background = GradientDrawable().apply { cornerRadius = ctx.dp(9f); setColor(alpha(C.PRIMARY2, if (C.dark) 50 else 24)) }
+            })
+        }
+        lateinit var renderSum: () -> Unit
+        lateinit var renderList: () -> Unit
+        fun toggle(v: Boolean) {
+            open = v; panel.visibility = if (v) View.VISIBLE else View.GONE
+            wrap.background = roundBg(C.CARD, if (v) C.PRIMARY2 else C.BORDER, 16f, if (v) 2 else 1)
+            renderSum(); if (v) renderList()
+        }
+        renderSum = {
+            sum.removeAllViews()
+            val b = sorted.firstOrNull { it.index == cur - off }?.value
+            if (b == null && !(allowAuto && cur == 0)) {
+                sum.icon(R.drawable.ic_package, C.MUTED, 40)
+                val t = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+                sum.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                t.text("Choose a bundle", 14.5f, bold = true); t.text("${bundles.size} bundles", 12f, color = C.MUTED)
+            } else card(sum, b, false, true, null)
+            sum.addView(android.widget.ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_chevron_down); imageTintList = ColorStateList.valueOf(C.MUTED); rotation = if (open) 180f else 0f
+            }, LinearLayout.LayoutParams(ctx.dp(22), ctx.dp(22)).apply { marginStart = ctx.dp(8) })
+        }
+        renderList = {
+            val ql = q.trim().lowercase()
+            val base = sorted.filter { (op.isBlank() || it.value.operator == op) &&
+                (ql.isEmpty() || "${it.value.name} ${it.value.price} ${it.value.operator}".lowercase().contains(ql)) }
+            val kinds = (0..3).filter { k -> base.any { bKind(it.value) == k } }
+            val ops = bundles.map { it.operator }.filter { it.isNotBlank() }.distinct()
+            chipRow.removeAllViews()
+            val bg = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(C.PRIMARY, C.CARD))
+            val fg = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(if (C.dark) C.BG else C.WHITE, C.TEXT))
+            fun chip(label: String, checked: Boolean, ic: Int?, onTap: () -> Unit) = chipRow.addView(Chip(ctx).apply {
+                text = label; isCheckable = true; isChecked = checked; isCheckedIconVisible = false
+                chipBackgroundColor = bg; setTextColor(fg); chipStrokeWidth = ctx.dp(1f); chipStrokeColor = ColorStateList.valueOf(C.BORDER)
+                textSize = 12.5f; setTypeface(typeface, Typeface.BOLD); chipMinHeight = ctx.dp(34f)
+                if (ic != null) { chipIcon = ContextCompat.getDrawable(ctx, ic); chipIconTint = fg; chipIconSize = ctx.dp(16f); isChipIconVisible = true }
+                setOnClickListener { onTap() }
+            })
+            chip("All ${base.size}", kind == -1, null) { kind = -1; renderList() }
+            kinds.forEach { k -> chip("${kindName[k]} ${base.count { bKind(it.value) == k }}", kind == k, kindIcon[k]) { kind = if (kind == k) -1 else k; renderList() } }
+            if (ops.size > 1) ops.forEach { o -> chip(o, op == o, null) { op = if (op == o) "" else o; renderList() } }
+            list.removeAllViews()
+            val pick: (Int) -> Unit = { i -> cur = i; toggle(false) }
+            if (allowAuto && ql.isEmpty() && kind == -1) card(list, null, cur == 0, false) { pick(0) }
+            val items = base.filter { kind == -1 || bKind(it.value) == kind }
+            if (items.isEmpty()) list.text("No bundle matches \"$q\"", 13f, color = C.MUTED).setPadding(ctx.dp(6), ctx.dp(14), 0, ctx.dp(14))
+            val grouped = kind == -1 && ql.isEmpty() && kinds.size > 1
+            (if (grouped) kinds else listOf(-1)).forEach { k ->
+                val part = if (k == -1) items else items.filter { bKind(it.value) == k }
+                if (grouped) list.text("${kindName[k].uppercase()}  ${part.size}", 11.5f, bold = true, color = kindColor[k]).apply { letterSpacing = 0.06f; setPadding(ctx.dp(4), ctx.dp(8), 0, ctx.dp(6)) }
+                part.forEach { iv -> card(list, iv.value, cur == iv.index + off, false) { pick(iv.index + off) } }
+            }
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(e: android.text.Editable?) { q = e?.toString() ?: ""; renderList() }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        sum.setOnClickListener { toggle(!open) }
+        renderSum()
+        if (cur < 0) toggle(true)
+        return { cur }
+    }
+
     fun error(s: String?) {
         if (err.parent == null) body.addView(err, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = act.dp(12) })

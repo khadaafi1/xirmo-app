@@ -476,8 +476,7 @@ fun MainActivity.decide(t: Txn) {
     if (t.sms.isNotBlank()) f.info("💬 " + t.sms, C.MUTED)
     val phone = f.field("Number-ka data-da lagu shubo", t.phone, PHONE, "", R.drawable.ic_people)
     f.section("Dooro xirmada")
-    val pick = f.chips(bundles.map { b -> "${b.name} · $${fmt(b.price)}" + (if (b.operator.isNotBlank()) " · ${b.operator}" else "") },
-        bundles.indexOfFirst { it.id == t.bundleId })
+    val pick = f.bundlePicker(bundles, bundles.indexOfFirst { it.id == t.bundleId }, allowAuto = false)
     val known = db.customerFor(SmsParser.normalizePhone(prefs, payer)) != null
     val reg = if (!known) f.body.check("👤 Diiwaan geli macmiilkan (number-kan + xirmadan) — mar dambe automatic", true) else null
     f.actions(if (retry) "Dir mar kale" else "Dir xirmada", R.drawable.ic_send, onPrimary = {
@@ -562,8 +561,7 @@ fun MainActivity.manualSend(pre: Xirmo? = null) {
     val f = FormSheet(this, "Dir xirmo", "Gacan ahaan ugu dir macmiil", R.drawable.ic_send)
     val phone = f.field("Number-ka macmiilka", "", PHONE, "61xxxxxxx", R.drawable.ic_people)
     f.section("Dooro xirmada")
-    val pick = f.chips(bundles.map { b -> "${b.name} · $${fmt(b.price)}" + (if (b.operator.isNotBlank()) " · ${b.operator}" else "") },
-        bundles.indexOfFirst { it.id == pre?.id })
+    val pick = f.bundlePicker(bundles, bundles.indexOfFirst { it.id == pre?.id }, allowAuto = false)
     f.actions("Dir hadda", R.drawable.ic_send, onPrimary = {
         val num = SmsParser.normalizePhone(prefs, phone.text.toString())
         val b = bundles.getOrNull(pick())
