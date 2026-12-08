@@ -25,7 +25,7 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     val head = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(22), insetTop + dp(22), dp(22), dp(22))
-        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(C.PRIMARY, C.PRIMARY2)).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF1E3A8A.toInt(), if (C.dark) 0xFF1D4ED8.toInt() else 0xFF2563EB.toInt())).apply {
             cornerRadii = floatArrayOf(0f, 0f, dp(28f), dp(28f), dp(28f), dp(28f), 0f, 0f)
         }
     }
@@ -34,7 +34,7 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     val initials = name.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
     head.addView(TextView(this).apply {
         text = initials; textSize = 22f; gravity = Gravity.CENTER
-        setTextColor(C.PRIMARY); setTypeface(typeface, Typeface.BOLD)
+        setTextColor(0xFF1E3A8A.toInt()); setTypeface(typeface, Typeface.BOLD)
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.WHITE) }
     }, LinearLayout.LayoutParams(dp(60), dp(60)))
     head.text(name, 19f, bold = true, color = C.WHITE).setPadding(0, dp(14), 0, 0)

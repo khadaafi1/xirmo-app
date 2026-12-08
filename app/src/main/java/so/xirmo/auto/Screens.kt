@@ -477,9 +477,14 @@ fun MainActivity.decide(t: Txn) {
     if (t.note.isNotBlank()) f.info(t.note.substringBefore("— Tallaabooyinka").trim(), C.WARNING, bold = true)
     if (retry) f.info("⚠️ Hore ayaa loo isku dayay${if (t.attempts > 0) " (${t.attempts + 1} jeer)" else ""}. Marka hore macmiilka ama fariinta shirkadda ka hubi in xirmadu aysan bixin.", C.DANGER, bold = true)
     if (t.sms.isNotBlank()) f.info("💬 " + t.sms, C.MUTED)
-    val phone = f.field("Number-ka data-da lagu shubo", t.phone, PHONE, "", R.drawable.ic_people)
+    // Haddii lacag-bixiyaha hadda la diiwaangeliyay → number-ka datadiisa iyo xirmadiisa ayaa hore loo doortaa
+    val cust = db.customerFor(SmsParser.normalizePhone(prefs, payer))
+    if (cust != null) f.info("✅ Registered customer: ${cust.name.ifBlank { cust.dataPhone }} → ${cust.dataPhone}" +
+        (cust.bundleId?.let { id -> bundles.firstOrNull { it.id == id }?.let { " • ${it.name}" } } ?: ""), C.SUCCESS, bold = true)
+    val phone = f.field("Number-ka data-da lagu shubo", cust?.dataPhone ?: t.phone, PHONE, "", R.drawable.ic_people)
     f.section("Dooro xirmada")
-    val pick = f.bundlePicker(bundles, bundles.indexOfFirst { it.id == t.bundleId }, allowAuto = false)
+    val preId = t.bundleId ?: cust?.bundleId?.takeIf { id -> bundles.any { it.id == id && kotlin.math.abs(it.price - t.amount) < 0.001 } }
+    val pick = f.bundlePicker(bundles, bundles.indexOfFirst { it.id == preId }, allowAuto = false)
     val known = db.customerFor(SmsParser.normalizePhone(prefs, payer)) != null
     val reg = if (!known) f.body.check("👤 Diiwaan geli macmiilkan (number-kan + xirmadan) — mar dambe automatic", true) else null
     f.actions(if (retry) "Dir mar kale" else "Dir xirmada", R.drawable.ic_send, onPrimary = {
