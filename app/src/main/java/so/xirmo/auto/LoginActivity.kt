@@ -83,6 +83,10 @@ class LoginActivity : AppCompatActivity() {
                 .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         }
         wrap.text("Taleefan ID: ${prefs.deviceId.take(8)}", 11f, color = C.MUTED).gravity = Gravity.CENTER
+        wrap.text("Developed by ${Config.DEVELOPER}", 11.5f, bold = true, color = C.PRIMARY).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
+            setOnClickListener { try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Config.DEVELOPER_URL))) } catch (e: Exception) {} }
+        }
 
         // Promotion-ka superadmin-ka (tusaale "Ku biir kirada sanadlaha") — dadka cusub
         val promoBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, 0) }

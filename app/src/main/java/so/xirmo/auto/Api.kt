@@ -11,7 +11,19 @@ import java.net.URL
  * Ha ka wicin main thread.
  */
 object Api {
+    /**
+     * Server-ka cusub (PHP/MySQL, xirmodata.online). Haddii aan la gaari karin (weli lama rakibin / DNS / HTTP khalad /
+     * jawaab aan JSON ahayn) → portal-kii hore (Apps Script) ayaa la isticmaalayaa si aysan wax u istaagin.
+     */
     fun post(url: String, body: JSONObject): JSONObject {
+        if (url != Config.PORTAL_URL) return postOnce(url, body)
+        return try { postOnce(url, body) }
+        catch (e: IOException) {
+            try { postOnce(Config.LEGACY_URL, body) } catch (e2: IOException) { throw e }
+        }
+    }
+
+    private fun postOnce(url: String, body: JSONObject): JSONObject {
         if (!url.startsWith("https://")) throw IOException("Link-ga portal-ka waa inuu ku bilaabmaa https://")
         var conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"

@@ -115,9 +115,13 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
                 "• Lacagta (EVC, eDahab, MyCash…) SMS ahaan ayay timaadaa → xirmada si toos ah ayaa loo diraa.\n" +
                     "• Lacag aan xirmo u diiwaan gashnayn → Waiting list.\n" +
                     "• USSD: {phone} {pin} {amount} {amount*}\n\n" +
-                    (if (prefs.contact.isNotBlank()) "La xiriir: ${prefs.contact}" else "La xiriir maamulaha (superadmin).")
+                    (if (prefs.contact.isNotBlank()) "La xiriir: ${prefs.contact}" else "La xiriir maamulaha (superadmin).") +
+                    "\n\nDeveloped by ${Config.DEVELOPER}\n${Config.DEVELOPER_URL}"
             )
-            .setPositiveButton("OK", null).show()
+            .setPositiveButton("OK", null)
+            .setNeutralButton(Config.DEVELOPER) { _, _ ->
+                try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Config.DEVELOPER_URL))) } catch (e: Exception) {}
+            }.show()
     }
 
     col.addView(android.view.View(this).apply { setBackgroundColor(C.BORDER) },
@@ -135,4 +139,8 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
             .setNegativeButton("Maya", null).show()
     }
     col.text("Xirmo Auto • ${Config.APP_VERSION}", 11f, color = C.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, 0) }
+    col.text("Developed by ${Config.DEVELOPER}", 11f, bold = true, color = C.PRIMARY).apply {
+        gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(12))
+        setOnClickListener { try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Config.DEVELOPER_URL))) } catch (e: Exception) {} }
+    }
 }
