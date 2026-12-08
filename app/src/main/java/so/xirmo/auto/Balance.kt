@@ -71,6 +71,27 @@ object Balance {
         if (nowLow && !wasLow) Notif.waiting(ctx, "Haraaga $op waa yar yahay: ${valueText(p, op)}. Automatic-ka $op wuu joogsaday — ku shub.")
     }
 
+    /** USSD-gu wuxuu yiri "haraag kuma filna" → shirkaddaas automatic-keeda jooji; 15 daqiiqo kadib dib u hubi. */
+    fun markEmpty(ctx: Context, op: String, message: String) {
+        if (op.isBlank()) return
+        val p = Prefs(ctx)
+        val was = isLow(p, op)
+        edit(p, op) { it.put("low", true).put("empty", true).put("msg", message.take(200)).put("time", System.currentTimeMillis())
+            .put("checked", System.currentTimeMillis() - EVERY_MS + 15 * 60_000L) }
+        if (!was) Notif.waiting(ctx, "⛔ Haraaga $op wuu dhammaaday — automatic-ka $op wuu joogsaday. Ku shub, kadib riix \"Waan ku shubay\".")
+    }
+
+    /** Dealer-ka: "Waan ku shubay" → sii wad (haraaga dib ayaa loo hubinayaa haddii hubin la dejiyay). */
+    fun resume(ctx: Context, op: String) {
+        val p = Prefs(ctx)
+        edit(p, op) { it.put("low", false).put("empty", false).put("checked", 0L) }
+        QueueManager.kick(ctx)
+    }
+
+    /** Shirkadaha haraagoodu yar yahay / dhammaaday (dashboard banner). */
+    fun lowOps(p: Prefs): List<String> = state(p).let { st -> st.keys().asSequence().filter { st.optJSONObject(it)?.optBoolean("low", false) == true }
+        .map { k -> checks(p).firstOrNull { it.operator.lowercase() == k }?.operator ?: k.replaceFirstChar { c -> c.uppercase() } }.toList() }
+
     fun isLow(p: Prefs, op: String) = state(p).optJSONObject(op.lowercase())?.optBoolean("low", false) ?: false
 
     fun valueText(p: Prefs, op: String): String {

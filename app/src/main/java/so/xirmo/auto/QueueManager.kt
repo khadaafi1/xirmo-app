@@ -87,6 +87,8 @@ object QueueManager {
         if (pin.isBlank()) return toWaiting("PIN-ka lama gelin (Settings)")
         if (t.phone.isBlank()) return toWaiting("Number-ka macmiilka ma jiro")
         if (!hasCall(ctx)) return toWaiting("Ogolaanshaha CALL_PHONE lama siin")
+        if (b.operator.isNotBlank() && b.operator.lowercase() in prefs.pausedOps)
+            return toWaiting("Automatic-ka ${b.operator} waa la damiyay (Dashboard → Automatic) — gacanta u dir ama shid")
         if (b.operator.isNotBlank() && Balance.isLow(prefs, b.operator))
             return toWaiting("Haraaga ${b.operator} waa yar yahay (${Balance.valueText(prefs, b.operator)}) — ku shub, kadib dib u dir")
 
@@ -202,6 +204,7 @@ object QueueManager {
             val why = if (success) null else UssdErrors.explain(message)
             UssdService.instance?.hideProgress(success, if (success) null else (why?.text ?: "Lama hubin — Waiting list"))
             if (why?.kind == "pin") { Prefs(app).pinBlocked = true; Notif.waiting(app, why.text) }
+            if (why?.kind == "balance" && job.kind == "send") Balance.markEmpty(app, job.operator, job.mask(message))
             if (job.kind == "balance") {
                 Balance.record(app, job.operator, job.mask(message))
                 SyncManager.syncSoon(app)

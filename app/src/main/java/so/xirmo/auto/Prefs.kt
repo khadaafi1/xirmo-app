@@ -254,6 +254,11 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putString("pendBundleOps", v).apply()
 
     /** Khaladaadka portal-ku ku celiyay xirmooyinka app-ka (tusaale USSD khaldan). */
+    /** Shirkadaha automatic-koodu dansan yahay (tusaale "somtel") — dealer-ka ayaa damiya */
+    var pausedOps: Set<String>
+        get() = (sp.getString("pausedOps", "") ?: "").split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        set(v) = sp.edit().putString("pausedOps", v.joinToString(",")).apply()
+
     /** Taleefannada shirkadda (sync) — dashboard-ka "Taleefannada" */
     var devicesJson: String
         get() = sp.getString("devicesJson", "[]") ?: "[]"

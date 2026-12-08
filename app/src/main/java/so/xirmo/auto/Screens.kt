@@ -123,6 +123,9 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         } else gl.text("🎯 Deji hadafka iibka maalintii ›", 12.5f, bold = true, color = alpha(C.WHITE, 220))
     }
 
+    // --- Automatic: ON / OFF (guud + shirkad kasta) + haraag dhammaaday ---
+    if (prefs.deviceRole != "receive") autoControl(col)
+
     // --- Badhammo degdeg ah ---
     col.quickActions(listOf(
         Triple(R.drawable.ic_send, "Dir xirmo") { manualSend() },
@@ -308,7 +311,6 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         }
         problems.forEach { (label, action) -> st.button(label, outlined = true) { action() } }
     }
-    st.check("Automatic dirista", prefs.autoEnabled).setOnCheckedChangeListener { _, c -> prefs.autoEnabled = c }
     st.row().apply {
         setPadding(0, dp(8), 0, 0)
         val ok = prefs.lastSyncError.isBlank() && prefs.lastSyncOk > 0
@@ -942,4 +944,72 @@ fun MainActivity.accentCard(col: LinearLayout, accent: Int, body: (LinearLayout)
 fun agoText(ms: Long): String {
     val s = ms / 1000
     return when { s < 60 -> "hadda"; s < 3600 -> "${s / 60} daq kahor"; s < 86400 -> "${s / 3600} saac kahor"; else -> "${s / 86400} maalmood kahor" }
+}
+
+
+/** Kaarka "Automatic": shid/dami guud ahaan, shirkad kasta (Hormuud/Somtel…), iyo digniinta haraag dhammaaday. */
+fun MainActivity.autoControl(col: LinearLayout) {
+    val prefs = Prefs(this)
+    val on = prefs.autoEnabled
+    val low = Balance.lowOps(prefs)
+    // Haraag dhammaaday → banner cas + "Waan ku shubay"
+    low.forEach { op ->
+        accentCard(col, C.DANGER) { c ->
+            c.opBadge(op, 38)
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            c.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+            t.text("⛔ Haraaga $op wuu dhammaaday", 14.5f, bold = true, color = C.DANGER)
+            t.text("Automatic-ka $op wuu joogsaday — lacagaha cusub waxay galayaan Waiting. Ku shub, kadib sii wad.", 12f, color = C.MUTED)
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+            t.addView(r)
+            r.addView(com.google.android.material.button.MaterialButton(this).apply {
+                text = L("✅ Waan ku shubay — sii wad"); isAllCaps = false; textSize = 12.5f
+                setOnClickListener { Balance.resume(this@autoControl, op); android.widget.Toast.makeText(this@autoControl, L("Automatic-ka $op wuu bilaabmay"), android.widget.Toast.LENGTH_SHORT).show(); refresh() }
+            })
+        }
+    }
+    // Shid / dami
+    val card = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14))
+        background = GradientDrawable().apply { cornerRadius = dp(18f); setColor(if (on) alpha(C.SUCCESS, if (C.dark) 40 else 22) else alpha(C.DANGER, if (C.dark) 40 else 20))
+            setStroke(dp(1), alpha(if (on) C.SUCCESS else C.DANGER, 90)) }
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) }
+    }
+    col.addView(card)
+    val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    card.addView(top)
+    top.icon(if (on) R.drawable.ic_check else R.drawable.ic_warning, if (on) C.SUCCESS else C.DANGER, 40)
+    val tt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    top.addView(tt, LinearLayout.LayoutParams(0, WRAP, 1f))
+    tt.text(if (on) "Automatic: SHIDAN" else "Automatic: DANSAN", 16f, bold = true, color = if (on) C.SUCCESS else C.DANGER)
+    tt.text(if (on) "Lacag kasta → xirmo si toos ah ayaa loo diraa" else "Xirmo lama dirayo — lacagaha waxay galayaan Waiting", 12f, color = C.MUTED)
+    top.addView(com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+        isChecked = on
+        setOnCheckedChangeListener { _, c ->
+            prefs.autoEnabled = c; Audit.log(prefs, "automatic", if (c) "shid" else "dami")
+            if (c) QueueManager.kick(this@autoControl)
+            android.widget.Toast.makeText(this@autoControl, L(if (c) "✅ Automatic waa la shiday" else "⏸ Automatic waa la damiyay"), android.widget.Toast.LENGTH_SHORT).show()
+            refresh()
+        }
+    })
+    // Shirkad kasta (haddii ay jiraan xirmooyin shirkado kala duwan)
+    val ops = Db.get(this).bundles(true).map { it.operator }.filter { it.isNotBlank() }.distinct()
+    if (on && ops.size > 1) {
+        card.text("Shirkad kasta:", 12f, bold = true, color = C.MUTED).setPadding(0, dp(10), 0, dp(2))
+        val cg = ChipGroup(this)
+        card.addView(cg)
+        val paused = prefs.pausedOps
+        ops.forEach { op ->
+            cg.addView(Chip(this).apply {
+                val off = op.lowercase() in paused
+                text = (if (off) "⏸ " else "✅ ") + op; isCheckable = true; isChecked = !off
+                setOnClickListener {
+                    prefs.pausedOps = if (off) paused - op.lowercase() else paused + op.lowercase()
+                    Audit.log(prefs, "automatic", op + if (off) " shid" else " dami")
+                    if (off) QueueManager.kick(this@autoControl)
+                    refresh()
+                }
+            })
+        }
+    }
 }
