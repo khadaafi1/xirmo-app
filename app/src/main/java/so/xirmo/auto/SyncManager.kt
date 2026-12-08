@@ -216,7 +216,7 @@ object SyncManager {
                 val bid = c.optString("bundleId").toLongOrNull()
                 Customer(SmsParser.normalizePhone(prefs, c.optString("payPhone")),
                     SmsParser.normalizePhone(prefs, c.optString("dataPhone")), c.optString("name"),
-                    bid, c.optString("id"))
+                    bid, c.optString("id"), c.optString("status").ifBlank { "active" })
             })
         }
 

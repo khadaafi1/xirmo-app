@@ -154,6 +154,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         page.addView(modeGroup)
         page.text("Qarsoon: geli xirmada koodh dhammaystiran oo jawaabo (replies) la'aan ah, tusaale *123*2*1*{phone}*{pin}#. Android 8+.", 12f, color = C.MUTED)
+        val onlyReg = page.check("Kaliya macaamiisha diiwaan gashan ayaa automatic loo diraa (kuwa kale → Waiting)", p.onlyRegistered)
         val prog = page.check("Kaarka \"processing\" + badhanka Jooji inta USSD socdo", p.showProgress)
         val lenient = page.check("Jawaab aan khalad ahayn = Waa la diray ✅ (ha galin Waiting)", p.lenientSuccess)
         page.text("Haddii shirkaddu ku jawaabto wax aan ahayn PIN khaldan / haraag yar / number khaldan / invalid MMI, waxaa loo qaadanayaa guul. Dansan = kaliya erayada guusha.", 12f, color = C.MUTED)
@@ -174,6 +175,7 @@ class SettingsActivity : AppCompatActivity() {
             p.autoEnabled = auto.isChecked
             p.lenientSuccess = lenient.isChecked
             p.showProgress = prog.isChecked
+            p.onlyRegistered = onlyReg.isChecked
             modes.getOrNull(modeGroup.checkedRadioButtonId - 200)?.let { p.ussdMode = it.first }
             roles.getOrNull(roleGroup.checkedRadioButtonId - 100)?.let { p.deviceRole = it.first }
             SyncManager.syncSoon(this)

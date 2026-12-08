@@ -112,6 +112,16 @@ class Prefs(ctx: Context) {
         get() = sp.getString("rentLog", "[]") ?: "[]"
         set(v) = sp.edit().putString("rentLog", v).apply()
 
+    /** Kaliya macaamiisha diiwaan gashan (oo firfircoon) ayaa automatic loo diraa; kuwa kale → Waiting */
+    var onlyRegistered: Boolean
+        get() = sp.getBoolean("onlyReg", true)
+        set(v) = sp.edit().putBoolean("onlyReg", v).apply()
+
+    /** Haraaga wallet-ka (EVC/MyCash…) ee SMS-ka lacagta ugu dambeeyay: JSON {sender: {v, t}} */
+    var wallets: String
+        get() = sp.getString("wallets", "{}") ?: "{}"
+        set(v) = sp.edit().putString("wallets", v).apply()
+
     var showProgress: Boolean
         get() = sp.getBoolean("showProg", true)
         set(v) = sp.edit().putBoolean("showProg", v).apply()

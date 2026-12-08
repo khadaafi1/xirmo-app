@@ -70,6 +70,16 @@ object Incoming {
         return "Xaqiijin: ${t.phone} → Waa la diray ✅"
     }
 
+    /** "Haraagaagu waa USD1.78" / "Your balance is $5" → haraaga wallet-ka (xisaabta dashboard-ka). */
+    private fun recordWallet(prefs: Prefs, address: String, body: String) {
+        val m = Regex("(?i)(haraag\\w*|balance|hadhaag\\w*)[^0-9$]{0,25}(?:usd|\\$)?\\s?([0-9]+(?:[.,][0-9]+)?)").find(body) ?: return
+        val v = m.groupValues[2].replace(",", ".").toDoubleOrNull() ?: return
+        if (!SmsParser.senderTrusted(prefs, address)) return
+        val o = try { org.json.JSONObject(prefs.wallets) } catch (e: Exception) { org.json.JSONObject() }
+        o.put(address.trim().ifBlank { "Wallet" }, org.json.JSONObject().put("v", v).put("t", System.currentTimeMillis()))
+        prefs.wallets = o.toString()
+    }
+
     /** Habka kirada: taleefanka superadmin-ka — lacagta dukaamada (EVC…) → portal-ka ayaa kirada kordhinaya. */
     private fun rentSms(ctx: Context, prefs: Prefs, address: String, body: String): String {
         if (!SmsParser.senderTrusted(prefs, address)) return "La iska dhaafay: '$address' ma aha operator la aamini karo"
@@ -89,6 +99,7 @@ object Incoming {
     fun handle(ctx: Context, address: String, body: String, simName: String = ""): String {
         val prefs = Prefs(ctx)
         if (prefs.userRole == "superadmin") return rentSms(ctx, prefs, address, body)
+        recordWallet(prefs, address, body)
         // SMS-ka shirkadda ee xaqiijinaya in xirmadu/lacagtu baxday → dalabka Waiting-ka ku jira "Waa la diray ✅"
         confirmSent(ctx, address, body)?.let { return it }
         if (prefs.deviceRole == "send") return "La iska dhaafay: taleefankan wuxuu diraa xirmada oo keliya"
@@ -146,12 +157,23 @@ object Incoming {
         val dataOp = Operators.of(prefs, dataPhone)
         // Xirmada macmiilka (haddii lacagtu la mid tahay qiimaheeda) → iyada; haddii kale lacagta ayaa go'aamisa
         val pref = cust?.bundleId?.let { db.bundle(it) }?.takeIf { it.active && kotlin.math.abs(it.price - amount) < 0.001 }
-        val b = pref ?: db.findBundle(amount, dataOp)
+        val cands = if (pref != null) listOf(pref) else db.bundlesByPrice(amount, dataOp)
+        val b = pref ?: cands.firstOrNull()
         val custNote = cust?.let { "Lacag: $payer → data: $dataPhone (${it.name.ifBlank { "macmiil kaydsan" }})" +
             (if (pref != null) " • xirmadiisa: ${pref.name}" else "") } ?: ""
         fun join(vararg s: String) = s.filter { it.isNotBlank() }.joinToString(" • ")
 
         if (!licensed) return Decision(b, dataPhone, Status.WAITING, join("App-ku wuu xiran yahay (kiro ama internet) — lama dirin", custNote))
+        // Macmiilka: diiwaan gashan + firfircoon oo keliya ayaa automatic loo diraa
+        if (cust == null && prefs.onlyRegistered)
+            return Decision(b, dataPhone, Status.WAITING, "👤 Macmiil aan diiwaan gashnayn ($payer) — u dir gacan ahaan ama diiwaan geli (Macaamiil)")
+        if (cust != null && cust.status == "blocked")
+            return Decision(b, dataPhone, Status.WAITING, join("⛔ Macmiilkan waa la xannibay — automatic looma diro", custNote))
+        if (cust != null && cust.status == "inactive")
+            return Decision(b, dataPhone, Status.WAITING, join("⏸ Macmiilkan waa dansan yahay — automatic looma diro", custNote))
+        if (pref == null && cands.size > 1)
+            return Decision(b, dataPhone, Status.WAITING, join("${cands.size} xirmo ayaa leh lacagtan ($${fmt(amount)}): " +
+                cands.joinToString(", ") { it.name } + " — dooro, ama macmiilka u qor xirmadiisa (Macaamiil)", custNote))
         // Ka hortagga khiyaanada: liis madow + xadka maalinta
         if (prefs.isBlacklisted(payer) || prefs.isBlacklisted(dataPhone))
             return Decision(b, dataPhone, Status.WAITING, join("⛔ Number-kan wuxuu ku jiraa liiska madow — dealer-ka ha go'aamiyo", custNote))

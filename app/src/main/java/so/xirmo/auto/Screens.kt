@@ -104,6 +104,42 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         Triple(R.drawable.ic_people, "Macmiil") { editCustomer(null) }
     ))
 
+    // --- Xisaabta: lacagta (EVC/MyCash) ↔ data (SIM) ---
+    run {
+        val (inSum, inCount) = db.receivedBetween(today, Long.MAX_VALUE)
+        val cost = db.costBetween(today, Long.MAX_VALUE)
+        val waitSum = db.txns(Status.WAITING, 500).filter { it.created >= today }.sumOf { it.amount }
+        val diff = inSum - todaySum - waitSum
+        val x = col.card()
+        x.row().apply {
+            icon(R.drawable.ic_trending, C.PRIMARY, 38)
+            text("Xisaabta maanta: lacag ↔ data", 15f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            pill(if (kotlin.math.abs(diff) < 0.01) "✓ Way isku dheelli tiran yihiin" else "⚠ Faraq $" + fmt(diff),
+                if (kotlin.math.abs(diff) < 0.01) C.SUCCESS else C.WARNING)
+        }
+        fun line(a: String, b: String, c: Int = C.TEXT) = x.row().apply {
+            setPadding(0, dp(6), 0, 0)
+            text(a, 13f, color = C.MUTED).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            text(b, 14f, bold = true, color = c)
+        }
+        line("💵 Lacag la helay (EVC/MyCash) • $inCount", "$" + fmt(inSum))
+        line("📶 Data la diray (iib)", "$" + fmt(todaySum), C.PRIMARY)
+        line("🏷 Kharashka data-da (qiimaha iibsiga)", "$" + fmt(cost))
+        line("⏳ Waiting (lama dirin weli)", "$" + fmt(waitSum), C.WARNING)
+        line("📈 Faa'iido", "$" + fmt(todaySum - cost), C.SUCCESS)
+        // Haraaga: wallet-ka (SMS-ka ugu dambeeyay) iyo SIM-ka data-da (hubinta haraaga)
+        val w = try { org.json.JSONObject(prefs.wallets) } catch (e: Exception) { org.json.JSONObject() }
+        val bl = Balance.list(prefs)
+        if (w.length() > 0 || bl.isNotEmpty()) {
+            x.text("Haraaga hadda", 13f, bold = true).setPadding(0, dp(12), 0, 0)
+            w.keys().forEach { k -> val o = w.getJSONObject(k)
+                line("💳 $k (wallet)", "$" + fmt(o.optDouble("v")) + "  •  " + DateFormat.format("HH:mm", o.optLong("t"))) }
+            bl.forEach { (op, v, low) -> line("📶 $op (data/airtime SIM)", v, if (low) C.DANGER else C.TEXT) }
+        }
+        if (kotlin.math.abs(diff) >= 0.01) x.text("Faraqa = lacag la helay − data la diray − waiting. Hubi Taariikhda (la celiyay / safka).", 11.5f, color = C.MUTED)
+            .setPadding(0, dp(8), 0, 0)
+    }
+
     // --- Xirmooyinka (grid) — riix si aad gacanta ugu dirto ---
     val shop = db.bundles(true)
     if (shop.isNotEmpty()) {
@@ -352,6 +388,8 @@ fun MainActivity.decide(t: Txn) {
     f.section("Dooro xirmada")
     val pick = f.chips(bundles.map { b -> "${b.name} · $${fmt(b.price)}" + (if (b.operator.isNotBlank()) " · ${b.operator}" else "") },
         bundles.indexOfFirst { it.id == t.bundleId })
+    val known = db.customerFor(SmsParser.normalizePhone(prefs, payer)) != null
+    val reg = if (!known) f.body.check("👤 Diiwaan geli macmiilkan (number-kan + xirmadan) — mar dambe automatic", true) else null
     f.actions(if (retry) "Dir mar kale" else "Dir xirmada", R.drawable.ic_send, onPrimary = {
         val num = SmsParser.normalizePhone(prefs, phone.text.toString())
         val b = bundles.getOrNull(pick())
@@ -364,6 +402,7 @@ fun MainActivity.decide(t: Txn) {
                     .setMessage("U dir ${b.name} number-ka $num?" + if (retry) "\n\nHubi in markii hore aysan bixin — haddii kale macmiilku laba xirmo ayuu helayaa." else "")
                     .setPositiveButton("Haa, dir") { _, _ ->
                         if (retry) db.bumpAttempts(t.id)
+                        if (reg?.isChecked == true) registerCustomer(SmsParser.normalizePhone(prefs, payer), num, b.id)
                         db.update(t.id, Status.sendStatus(prefs), if (retry) "Dealer: dib ayaa loo diray (retry)" else "Dealer ayaa ansixiyay", b.id, num)
                         Audit.log(prefs, if (retry) "retry" else "dir", "$payer $${fmt(t.amount)} → $num (${b.name})")
                         SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
@@ -572,8 +611,6 @@ fun MainActivity.editBundle(b: Xirmo?) {
             nm.isBlank() -> "Geli magaca xirmada"
             p == null || p <= 0 -> "Geli lacagta (tusaale 1 ama 0.10)"
             !validUssd(u) -> "USSD-gu waa inuu ku bilaabmaa * kuna dhammaadaa # — tusaale *928*{phone}*{amount*}#"
-            active.isChecked && db.bundles(true).any { it.id != b?.id && it.operator == op && kotlin.math.abs(it.price - p!!) < 0.001 } ->
-                "Xirmo kale oo ${op.ifBlank { "shirkad la'aan" }} ah ayaa leh lacagtan — automatic-ku ma kala garan karo"
             else -> null
         }
         if (problem != null) { f.error("⚠️ $problem"); return@actions false }
@@ -737,4 +774,20 @@ fun MainActivity.buildRentMode(col: LinearLayout) {
             text(DateFormat.format("dd/MM HH:mm", r.optLong("time")).toString(), 12f, color = C.MUTED)
         }
     }
+}
+
+
+/** Macmiil cusub (Waiting-ka): number lacag → number data + xirmadiisa. */
+fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Long?) {
+    val prefs = Prefs(this)
+    val db = Db.get(this)
+    if (db.customerFor(payer) != null) return
+    val id = java.util.UUID.randomUUID().toString().take(8)
+    val payers = listOf(payer, dataPhone).filter { it.length >= 7 }.distinct().filter { db.customerFor(it) == null }
+    db.saveCustomerGroup(null, payers.map { Customer(it, dataPhone, "", bundleId, id, "active") })
+    val arr = try { org.json.JSONArray(prefs.pendingCustomerOps) } catch (e: Exception) { org.json.JSONArray() }
+    arr.put(org.json.JSONObject().put("op", "save").put("id", id).put("name", "").put("dataPhone", dataPhone).put("status", "active")
+        .put("bundleId", bundleId ?: "").put("payPhones", org.json.JSONArray(payers)))
+    prefs.pendingCustomerOps = arr.toString()
+    Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dataPhone (Waiting)")
 }

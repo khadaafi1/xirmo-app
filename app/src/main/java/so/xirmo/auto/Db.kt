@@ -67,16 +67,18 @@ object Status {
 /** Hal saf = hal number lacag. Macmiil (custId) wuxuu yeelan karaa numbaro lacag oo badan → hal number data. */
 data class Customer(
     val payPhone: String, val dataPhone: String, val name: String,
-    val bundleId: Long? = null, val custId: String = ""
+    val bundleId: Long? = null, val custId: String = "",
+    /** active | inactive | blocked — kaliya "active" ayaa automatic loo diraa */
+    val status: String = "active"
 ) {
     val key: String get() = custId.ifBlank { "p:$payPhone" }
 }
 
 /** Macmiil oo dhan (numbarada lacagta oo la isku geeyay). */
 data class CustomerGroup(val key: String, val custId: String, val name: String, val dataPhone: String,
-                         val bundleId: Long?, val payPhones: List<String>)
+                         val bundleId: Long?, val payPhones: List<String>, val status: String = "active")
 
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", null, 6) {
+class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", null, 7) {
 
     companion object {
         @Volatile private var inst: Db? = null
@@ -108,7 +110,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
 
     private fun createCustomers(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS customers(pay_phone TEXT PRIMARY KEY, data_phone TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', " +
-            "bundle_id INTEGER, cust_id TEXT NOT NULL DEFAULT '')")
+            "bundle_id INTEGER, cust_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active')")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -125,31 +127,37 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
             if ("bundle_id" !in cols) db.execSQL("ALTER TABLE customers ADD COLUMN bundle_id INTEGER")
             if ("cust_id" !in cols) db.execSQL("ALTER TABLE customers ADD COLUMN cust_id TEXT NOT NULL DEFAULT ''")
         }
+        if (oldVersion < 7) {
+            val cols = db.rawQuery("PRAGMA table_info(customers)", null).use { c ->
+                val out = HashSet<String>(); while (c.moveToNext()) out.add(c.getString(1)); out }
+            if ("status" !in cols) db.execSQL("ALTER TABLE customers ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+        }
     }
 
     // ---------- Macaamiisha: number-ka lacagta → number-ka datada ----------
 
     private fun android.database.Cursor.toCustomer() = Customer(
-        getString(0), getString(1), getString(2), if (isNull(3)) null else getLong(3), getString(4) ?: "")
+        getString(0), getString(1), getString(2), if (isNull(3)) null else getLong(3), getString(4) ?: "",
+        (if (columnCount > 5) getString(5) else null) ?: "active")
 
     fun customerFor(payPhone: String): Customer? =
         readableDatabase.rawQuery(
-            "SELECT pay_phone,data_phone,name,bundle_id,cust_id FROM customers WHERE pay_phone=?", arrayOf(payPhone)
+            "SELECT pay_phone,data_phone,name,bundle_id,cust_id,status FROM customers WHERE pay_phone=?", arrayOf(payPhone)
         ).use { c -> if (c.moveToFirst()) c.toCustomer() else null }
 
     fun customers(): List<Customer> =
-        readableDatabase.rawQuery("SELECT pay_phone,data_phone,name,bundle_id,cust_id FROM customers ORDER BY name, data_phone", null)
+        readableDatabase.rawQuery("SELECT pay_phone,data_phone,name,bundle_id,cust_id,status FROM customers ORDER BY name, data_phone", null)
             .use { c -> val out = ArrayList<Customer>(); while (c.moveToNext()) out.add(c.toCustomer()); out }
 
     fun customerGroups(): List<CustomerGroup> = customers().groupBy { it.key }.map { (k, rows) ->
         val f = rows.first()
-        CustomerGroup(k, f.custId, f.name, f.dataPhone, f.bundleId, rows.map { it.payPhone })
+        CustomerGroup(k, f.custId, f.name, f.dataPhone, f.bundleId, rows.map { it.payPhone }, f.status)
     }.sortedWith(compareBy({ it.name.ifBlank { "~" }.lowercase() }, { it.dataPhone }))
 
     private fun ContentValues.putCustomer(c: Customer) {
         put("pay_phone", c.payPhone); put("data_phone", c.dataPhone); put("name", c.name)
         if (c.bundleId != null) put("bundle_id", c.bundleId) else putNull("bundle_id")
-        put("cust_id", c.custId)
+        put("cust_id", c.custId); put("status", c.status)
     }
 
     /** Macmiil oo dhan beddel (numbaradii hore ee isaga ahaa waa la tirtiraa). */
@@ -208,6 +216,17 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
             arrayOf(phone, since.toString(), Status.REJECTED)).use { c -> if (c.moveToFirst()) c.getDouble(0) else 0.0 }
 
     /** Faa'iidada: lacagta - cost-ka xirmada, inta u dhaxaysa [from, to). */
+    /** Lacagta la helay (SMS, ma aha gacanta "M…") muddadan — xaalad kasta */
+    fun receivedBetween(from: Long, to: Long): Pair<Double, Int> =
+        readableDatabase.rawQuery("SELECT COALESCE(SUM(amount),0), COUNT(*) FROM txns WHERE txid NOT LIKE 'M%' AND amount>0 AND created>=? AND created<?",
+            arrayOf(from.toString(), to.toString())).use { c -> if (c.moveToFirst()) c.getDouble(0) to c.getInt(1) else 0.0 to 0 }
+
+    /** Kharashka xirmooyinka la diray (qiimaha iibsiga) muddadan */
+    fun costBetween(from: Long, to: Long): Double =
+        readableDatabase.rawQuery("""SELECT COALESCE(SUM(COALESCE(b.cost,0)),0) FROM txns t LEFT JOIN bundles b ON b.id=t.bundle_id
+               WHERE t.status=? AND t.updated>=? AND t.updated<?""", arrayOf(Status.DONE, from.toString(), to.toString()))
+            .use { c -> if (c.moveToFirst()) c.getDouble(0) else 0.0 }
+
     fun profitBetween(from: Long, to: Long): Double =
         readableDatabase.rawQuery(
             """SELECT COALESCE(SUM(t.amount - COALESCE(b.cost,0)),0) FROM txns t LEFT JOIN bundles b ON b.id=t.bundle_id
@@ -241,6 +260,14 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
         ).use { c -> if (c.moveToFirst()) c.toXirmo() else null }
 
     fun findBundleByPrice(amount: Double): Xirmo? = findBundle(amount, null)
+
+    /** Dhammaan xirmooyinka firfircoon ee lacagtan (shirkaddan haddii la yaqaan). Shirkad isku qiimo leh way badan karaan. */
+    fun bundlesByPrice(amount: Double, operator: String?): List<Xirmo> {
+        val c = bundles(activeOnly = true).filter { abs(it.price - amount) < 0.001 }
+        if (operator == null) return c
+        val same = c.filter { it.operator.equals(operator, ignoreCase = true) }
+        return same.ifEmpty { c.filter { it.operator.isBlank() } }
+    }
 
     /**
      * Xirmada lacagtan: haddii shirkadda number-ka datada la yaqaan → xirmada shirkaddaas.

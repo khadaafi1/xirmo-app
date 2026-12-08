@@ -47,6 +47,10 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
             val b = g.bundleId?.let { names[it] }
             if (b != null) t.pill("${b.name} · $${fmt(b.price)}", C.INFO)
             else t.text("Xirmo: lacagta ayaa go'aamisa", 12f, color = C.MUTED)
+            when (g.status) {
+                "blocked" -> t.pill("⛔ La xannibay", C.DANGER)
+                "inactive" -> t.pill("⏸ Dansan", C.MUTED)
+            }
         }
     }
 
@@ -80,6 +84,9 @@ fun MainActivity.editCustomer(g: CustomerGroup?) {
     val opts = listOf("Lacagta ayaa go'aamisa") + bundles.map { b -> "${b.name} · $${fmt(b.price)}" + (if (b.operator.isNotBlank()) " · ${b.operator}" else "") }
     val pick = f.chips(opts, (bundles.indexOfFirst { it.id == g?.bundleId } + 1).coerceAtLeast(0))
     f.info("Haddii lacagtu la mid tahay qiimaha xirmadiisa → isla xirmadaas. Haddii kale → xirmada lacagtaas ku beegan.", C.INFO)
+    f.section("Xaaladda macmiilka")
+    val stKeys = listOf("active", "inactive", "blocked")
+    val stPick = f.chips(listOf("✅ Firfircoon", "⏸ Dansan", "⛔ La xannibay"), stKeys.indexOf(g?.status ?: "active").coerceAtLeast(0))
 
     f.actions("Kaydi macmiilka", R.drawable.ic_check, onPrimary = {
         val dp = SmsParser.normalizePhone(prefs, data.text.toString().trim())
@@ -92,8 +99,9 @@ fun MainActivity.editCustomer(g: CustomerGroup?) {
                 val bid = bundles.getOrNull(pick() - 1)?.id
                 val id = g?.custId?.ifBlank { null } ?: UUID.randomUUID().toString().take(8)
                 val nm = name.text.toString().trim()
-                db.saveCustomerGroup(g?.key, payers.map { Customer(it, dp, nm, bid, id) })
-                queueCustomerOp(prefs, JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", dp)
+                val stv = stKeys.getOrElse(stPick()) { "active" }
+                db.saveCustomerGroup(g?.key, payers.map { Customer(it, dp, nm, bid, id, stv) })
+                queueCustomerOp(prefs, JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", dp).put("status", stv)
                     .put("bundleId", bid ?: "").put("payPhones", JSONArray(payers))
                     .apply { if (g != null && g.custId.isBlank()) put("oldPayPhones", JSONArray(g.payPhones)) })
                 Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dp" + (bid?.let { " (xirmo $it)" } ?: ""))
