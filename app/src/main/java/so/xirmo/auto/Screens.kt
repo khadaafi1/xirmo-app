@@ -84,43 +84,37 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     }
 
     // --- Iibka maanta ---
+    // Hero (nashqad C): salaan yar + lacagta maanta + faahfaahin bidix, goobada hadafka midig
     val hero = col.heroCard()
-    hero.text(greetLine, 14.5f, bold = true, color = C.WHITE).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-    hero.text(dateLine, 11.5f, color = alpha(C.WHITE, 190)).maxLines = 1
-    hero.text("TODAY'S SALES", 10.5f, bold = true, color = alpha(C.WHITE, 200)).apply { letterSpacing = 0.08f; setPadding(0, dp(12), 0, 0) }
-    val amtRow = hero.row()
-    amtRow.text("$" + "%.2f".format(todaySum), 26f, bold = true, color = C.WHITE).apply { letterSpacing = -0.02f; countUp("$" + "%.2f".format(todaySum), "hero:today") }
-        .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+    hero.setPadding(dp(14), dp(12), dp(12), dp(12))
+    val hr = hero.row()
+    val left2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    hr.addView(left2, LinearLayout.LayoutParams(0, WRAP, 1f))
+    left2.text("$greetLine 👋".replace("! 👋", " 👋"), 12.5f, color = alpha(C.WHITE, 215)).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+    val amtRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+    left2.addView(amtRow)
+    amtRow.text("$" + "%.2f".format(todaySum), 26f, bold = true, color = C.WHITE).apply { letterSpacing = -0.02f; includeFontPadding = false; countUp("$" + "%.2f".format(todaySum), "hero:today") }
+    amtRow.text("today", 12f, bold = true, color = alpha(C.WHITE, 200)).setPadding(dp(6), 0, 0, dp(3))
+    val info = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, 0) }
+    left2.addView(info)
+    info.text("$todayCount bundle${if (todayCount == 1) "" else "s"}  •  Profit $${fmt(db.profitBetween(today, Long.MAX_VALUE))}", 11.5f, color = alpha(C.WHITE, 215)).maxLines = 1
     if (ySum > 0.0) {
         val up = todaySum >= ySum
-        amtRow.addView(android.widget.TextView(this).apply {
-            text = (if (up) "▲ $" else "▼ $") + fmt(kotlin.math.abs(todaySum - ySum)) + " vs yesterday"
-            textSize = 11.5f; setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(C.WHITE)
-            setPadding(dp(9), dp(4), dp(9), dp(4))
-            background = GradientDrawable().apply { cornerRadius = dp(10f); setColor(if (up) 0x4010B981 else 0x40EF4444) }
-        })
+        info.addView(TextView(this).apply {
+            text = (if (up) "▲ $" else "▼ $") + fmt(kotlin.math.abs(todaySum - ySum)); textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(C.WHITE); maxLines = 1
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            background = GradientDrawable().apply { cornerRadius = dp(8f); setColor(if (up) 0x5510B981 else 0x55EF4444) }
+        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
     }
-    hero.text("$todayCount bundle${if (todayCount == 1) "" else "s"} sent  •  Profit $${fmt(db.profitBetween(today, Long.MAX_VALUE))}  •  Yesterday $${fmt(ySum)}",
-        11.5f, color = alpha(C.WHITE, 210)).apply { maxLines = 2 }
-    // Hadafka maanta (goal) — riix si aad u dejiso
-    run {
-        val goal = prefs.dailyGoal.toDouble()
-        val gl = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0); isClickable = true; setOnClickListener { setGoalDialog() } }
-        hero.addView(gl)
-        if (goal > 0) {
-            val pct = (todaySum / goal).coerceIn(0.0, 1.0)
-            val bar = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(6f); setColor(alpha(C.WHITE, 50)) }
-            }
-            gl.addView(bar, LinearLayout.LayoutParams(MATCH, dp(8)))
-            bar.addView(View(this).apply { background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(6f); setColor(C.WHITE) } },
-                LinearLayout.LayoutParams(0, MATCH, pct.toFloat().coerceAtLeast(0.02f)))
-            bar.addView(View(this), LinearLayout.LayoutParams(0, MATCH, (1 - pct).toFloat().coerceAtLeast(0.0001f)))
-            gl.text(if (pct >= 1.0) "🎯 Hadafka maanta waa la gaaray! ($${fmt(goal)})" else "🎯 Hadafka: $${fmt(todaySum)} / $${fmt(goal)}  (${(pct * 100).toInt()}%)",
-                12.5f, bold = true, color = C.WHITE).setPadding(0, dp(6), 0, 0)
-        } else gl.text("🎯 Deji hadafka iibka maalintii ›", 12.5f, bold = true, color = alpha(C.WHITE, 220))
-    }
+    // Goobada hadafka (riix → deji hadafka)
+    val goal = prefs.dailyGoal.toDouble()
+    hr.addView(GoalRing(this).apply {
+        pct = if (goal > 0) (todaySum / goal).toFloat() else -1f
+        caption = if (goal > 0) "of $${fmt(goal)} goal" else ""
+        isClickable = true; pressAnim(0.94f); setOnClickListener { setGoalDialog() }
+        contentDescription = "Daily goal"
+    }, LinearLayout.LayoutParams(dp(64), dp(64)).apply { marginStart = dp(10) })
 
     // --- Automatic: ON / OFF (guud + shirkad kasta) + haraag dhammaaday ---
     if (prefs.deviceRole != "receive") balanceCards(col)

@@ -483,3 +483,33 @@ fun LinearLayout.metricGrid(items: List<Metric>) {
         if (pair.size == 1) r.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = ctx.dp(10) })
     }
 }
+
+/** Goobada hadafka maalinta (hero): pct 0..1 (ka badan = la gaaray), -1 = hadaf lama dejin → "Set goal". */
+class GoalRing(ctx: Context) : View(ctx) {
+    var pct = -1f
+    var caption = ""
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x40FFFFFF; strokeCap = Paint.Cap.ROUND }
+    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFFFFFFF.toInt(); strokeCap = Paint.Cap.ROUND }
+    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD9FFFFFF.toInt(); textAlign = Paint.Align.CENTER }
+    private val box = RectF()
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat(); val sw = w * 0.11f
+        track.strokeWidth = sw; arc.strokeWidth = sw
+        box.set(sw / 2 + 1, sw / 2 + 1, w - sw / 2 - 1, h - sw / 2 - 1)
+        canvas.drawArc(box, 0f, 360f, false, track)
+        val cx = w / 2; val cy = h / 2
+        if (pct < 0f) {
+            big.textSize = w * 0.30f; small.textSize = w * 0.15f
+            canvas.drawText("🎯", cx, cy + w * 0.02f, big)
+            canvas.drawText(L("Set goal"), cx, cy + w * 0.26f, small)
+            return
+        }
+        val p = pct.coerceIn(0f, 1f)
+        if (p > 0f) canvas.drawArc(box, -90f, 360f * maxOf(p, 0.02f), false, arc)
+        big.textSize = w * (if (pct >= 1f) 0.22f else 0.25f); small.textSize = w * 0.12f
+        canvas.drawText(if (pct >= 1f) "✓ 100%" else "${(p * 100).toInt()}%", cx, cy + w * 0.04f, big)
+        if (caption.isNotBlank()) canvas.drawText(L(caption), cx, cy + w * 0.22f, small)
+    }
+}
+
