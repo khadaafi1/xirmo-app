@@ -355,7 +355,7 @@ fun LinearLayout.heroCard(): LinearLayout {
         if (C.dark) intArrayOf(0xFF1E3A8A.toInt(), 0xFF1D4ED8.toInt()) else intArrayOf(0xFF1E3A8A.toInt(), 0xFF2563EB.toInt())).apply {
         cornerRadius = context.dp(24f)
     }
-    inner.setPadding(context.dp(18), context.dp(16), context.dp(18), context.dp(18))
+    inner.setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(14))
     return inner
 }
 

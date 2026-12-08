@@ -29,7 +29,9 @@ jobs:
 
       - name: Nooca app-ka
         id: ver
-        run: echo "version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+          echo "code=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
 
       - name: Dhis APK
         run: |
@@ -75,7 +77,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.ver.outputs.version }}
-          name: Xirmo Auto ${{ steps.ver.outputs.version }}
+          tag_name: v${{ steps.ver.outputs.version }}-b${{ steps.ver.outputs.code }}
+          name: Xirmo Auto ${{ steps.ver.outputs.version }} (build ${{ steps.ver.outputs.code }})
           files: XirmoAuto.apk
           make_latest: true

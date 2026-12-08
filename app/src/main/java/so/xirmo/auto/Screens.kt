@@ -4,6 +4,7 @@ import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.view.Gravity
+import android.widget.TextView
 import android.view.View
 import android.text.InputType
 import android.widget.HorizontalScrollView
@@ -62,17 +63,18 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         (if (prefs.licenseName.isNotBlank()) "  •  ${prefs.licenseName}" else "")
 
     // --- SIM-ka xirmada (beddel halkan) ---
-    if (prefs.deviceRole != "receive") simSwitcher(col)
+    // SIM-ka xirmada → drawer-ka (menu) ayaa laga beddelaa
 
     // --- Ogeysiisyo / promotion (superadmin) ---
     Announce.visible(prefs).forEach { a -> Announce.card(this, col, a) { Announce.dismiss(prefs, a.id); refresh() } }
 
     // --- Digniin: kiradu way dhowdahay ---
     val left = License.daysLeft(prefs)
-    if (prefs.licenseExpires > 0 && left <= 30) {
+    if (prefs.licenseExpires > 0 && left <= 7) {
         val w = col.card(bg = alpha(C.WARNING, 26), stroke = false)
+        w.setPadding(dp(14), dp(10), dp(14), dp(10))
         w.row().apply {
-            icon(R.drawable.ic_calendar, C.WARNING, 38)
+            icon(R.drawable.ic_calendar, C.WARNING, 32)
             text(
                 "Kirada app-ku waxay dhacaysaa $left maalmood kadib (${DateFormat.format("dd/MM/yyyy", prefs.licenseExpires)})." +
                     (if (prefs.contact.isNotBlank()) " La xiriir: ${prefs.contact}" else ""),
@@ -83,17 +85,11 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
 
     // --- Iibka maanta ---
     val hero = col.heroCard()
-    hero.row().apply {
-        val g = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        addView(g, LinearLayout.LayoutParams(0, WRAP, 1f))
-        g.text(greetLine, 16f, bold = true, color = C.WHITE).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-        g.text(dateLine, 12f, color = alpha(C.WHITE, 200)).maxLines = 1
-        icon(R.drawable.ic_trending, C.WHITE, 38)
-    }
-    hero.addView(View(this).apply { setBackgroundColor(alpha(C.WHITE, 40)) }, LinearLayout.LayoutParams(MATCH, dp(1)).apply { topMargin = dp(12); bottomMargin = dp(10) })
-    hero.text("Today's sales", 13f, bold = true, color = alpha(C.WHITE, 225))
+    hero.text(greetLine, 14.5f, bold = true, color = C.WHITE).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+    hero.text(dateLine, 11.5f, color = alpha(C.WHITE, 190)).maxLines = 1
+    hero.text("TODAY'S SALES", 10.5f, bold = true, color = alpha(C.WHITE, 200)).apply { letterSpacing = 0.08f; setPadding(0, dp(12), 0, 0) }
     val amtRow = hero.row()
-    amtRow.text("$" + "%.2f".format(todaySum), 32f, bold = true, color = C.WHITE).apply { letterSpacing = -0.02f; countUp("$" + "%.2f".format(todaySum), "hero:today") }
+    amtRow.text("$" + "%.2f".format(todaySum), 26f, bold = true, color = C.WHITE).apply { letterSpacing = -0.02f; countUp("$" + "%.2f".format(todaySum), "hero:today") }
         .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
     if (ySum > 0.0) {
         val up = todaySum >= ySum
@@ -105,11 +101,11 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         })
     }
     hero.text("$todayCount bundle${if (todayCount == 1) "" else "s"} sent  •  Profit $${fmt(db.profitBetween(today, Long.MAX_VALUE))}  •  Yesterday $${fmt(ySum)}",
-        12.5f, color = alpha(C.WHITE, 215)).apply { maxLines = 2; setPadding(0, dp(2), 0, 0) }
+        11.5f, color = alpha(C.WHITE, 210)).apply { maxLines = 2 }
     // Hadafka maanta (goal) — riix si aad u dejiso
     run {
         val goal = prefs.dailyGoal.toDouble()
-        val gl = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(14), 0, 0); isClickable = true; setOnClickListener { setGoalDialog() } }
+        val gl = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0); isClickable = true; setOnClickListener { setGoalDialog() } }
         hero.addView(gl)
         if (goal > 0) {
             val pct = (todaySum / goal).coerceIn(0.0, 1.0)
@@ -127,6 +123,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     }
 
     // --- Automatic: ON / OFF (guud + shirkad kasta) + haraag dhammaaday ---
+    if (prefs.deviceRole != "receive") balanceCards(col)
     if (prefs.deviceRole != "receive") autoControl(col)
 
     // --- Badhammo degdeg ah ---
@@ -251,22 +248,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         u.button("Cusboonaysii hadda", R.drawable.ic_send) { Updater.start(this) }
     }
 
-    // --- Haraaga (SIM kasta) ---
-    val bal = Balance.list(prefs)
-    if (bal.isNotEmpty() && prefs.deviceRole != "receive") {
-        val hh = col.row().apply { setPadding(dp(2), dp(16), 0, dp(8)) }
-        hh.text("HARAAGA", 12.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f }.layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-        hh.text("Hubi hadda ›", 12.5f, bold = true, color = C.PRIMARY).setOnClickListener {
-            Balance.forceAll(this); android.widget.Toast.makeText(this, L("Haraaga waa la hubinayaa…"), android.widget.Toast.LENGTH_SHORT).show()
-        }
-        bal.forEach { (op, v, low) -> accentCard(col, if (low) C.DANGER else OpLogo.color(prefs, op)) { c ->
-            c.opBadge(op, 40)
-            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            c.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
-            t.text(v, 18f, bold = true, color = if (low) C.DANGER else C.TEXT)
-            t.text(op + if (low) "  •  ⚠ yar — ku shub" else "", 12.5f, color = if (low) C.DANGER else C.MUTED)
-        } }
-    }
+    // (haraaga SIM-yada → card-yo hero-ga hoostiisa: balanceCards)
 
     // --- Taleefannada (shirkadda) ---
     run {
@@ -933,6 +915,62 @@ fun MainActivity.setGoalDialog() {
 
 
 /** Kaar cad oo xariiq midab leh dhinaca bidix (haraaga, taleefannada). */
+/** Haraaga SIM kasta — card gradient ah (midabka shirkadda), 2 column. Riix → hubi haraaga. */
+fun MainActivity.balanceCards(col: LinearLayout) {
+    val prefs = Prefs(this)
+    val sims = SimHelper.sims(this)
+    // Shirkadaha: kuwa haraag-hubinta leh + SIM-yada taleefanka ku jira
+    val ops = (Balance.checks(prefs).map { it.operator } + sims.map { it.carrier }.filter { it.isNotBlank() })
+        .distinctBy { it.lowercase().filter { ch -> ch in 'a'..'z' } }
+    if (ops.isEmpty()) return
+    val hh = col.row().apply { setPadding(dp(2), dp(4), 0, dp(8)) }
+    hh.text("SIM BALANCE", 12f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f }.layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+    hh.text("Check now ›", 12.5f, bold = true, color = C.PRIMARY).setOnClickListener {
+        Balance.forceAll(this); android.widget.Toast.makeText(this, L("Checking balances…"), android.widget.Toast.LENGTH_SHORT).show()
+    }
+    ops.chunked(2).forEach { pair ->
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) } }
+        col.addView(r)
+        pair.forEachIndexed { i, op ->
+            val low = Balance.isLow(prefs, op)
+            val has = Balance.checks(prefs).any { it.operator.equals(op, true) }
+            val base = if (low) 0xFFDC2626.toInt() else OpLogo.color(prefs, op)
+            val sim = SimHelper.simFor(this, op)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
+                val hsv = FloatArray(3); android.graphics.Color.colorToHSV(base, hsv); hsv[2] = hsv[2] * 0.62f
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(base, android.graphics.Color.HSVToColor(hsv))).apply { cornerRadius = dp(18f) }
+                elevation = dp(2).toFloat(); isClickable = true; pressAnim(0.97f)
+                setOnClickListener {
+                    it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                    Balance.forceAll(this@balanceCards); android.widget.Toast.makeText(this@balanceCards, L("Checking balances…"), android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            r.addView(card, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i == 1) marginStart = dp(10) })
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            card.addView(top)
+            top.addView(TextView(this).apply {
+                text = op.filter { it.isLetter() }.take(2).uppercase(); textSize = 12f; gravity = Gravity.CENTER
+                setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(base)
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.WHITE) }
+            }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(8) })
+            val nm = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            top.addView(nm, LinearLayout.LayoutParams(0, WRAP, 1f))
+            nm.text(op.replaceFirstChar { it.uppercase() }, 13.5f, bold = true, color = C.WHITE).maxLines = 1
+            nm.text(sim?.let { "SIM ${it.slot + 1}" } ?: "No SIM here", 11f, color = alpha(C.WHITE, 200)).maxLines = 1
+            card.text(Balance.valueText(prefs, op), 22f, bold = true, color = C.WHITE).apply { setPadding(0, dp(10), 0, 0); maxLines = 1 }
+            val t = Balance.time(prefs, op)
+            card.text(when {
+                low -> "⚠ Low — top up"
+                !has -> "Balance check not set"
+                t > 0 -> "Checked " + agoText(System.currentTimeMillis() - t)
+                else -> "Not checked yet"
+            }, 11f, bold = low, color = alpha(C.WHITE, 215)).maxLines = 1
+        }
+        if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(10) })
+    }
+}
+
 fun MainActivity.accentCard(col: LinearLayout, accent: Int, body: (LinearLayout) -> Unit) {
     val outer = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL

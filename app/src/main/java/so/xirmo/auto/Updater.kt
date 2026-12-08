@@ -17,10 +17,21 @@ import java.io.File
 /** Update automatic ah: APK-ga cusub waxaa laga soo dejiyaa link-ga superadmin-ku portal-ka ku qoray (Play Store la'aan). */
 object Updater {
 
-    /** "3.10" > "3.9" */
-    fun newer(remote: String, local: String = Config.APP_VERSION): Boolean {
-        val a = remote.split(".").map { it.toIntOrNull() ?: 0 }
-        val b = local.split(".").map { it.toIntOrNull() ?: 0 }
+    /** Build number from a release version like "1.0.0-b76" (null if none). */
+    private fun buildOf(v: String): Int? = Regex("-b(\\d+)$").find(v.trim())?.groupValues?.get(1)?.toIntOrNull()
+    private fun sem(v: String) = v.trim().substringBefore("-b").split(".").map { it.toIntOrNull() ?: 0 }
+
+    /**
+     * Nooc cusub ma yahay? Releases: "1.0.0-b77" → build number ayaa la isbarbar dhigaa.
+     * Nambarkii hore (3.x) waa ka hor 1.0 live-ka — marna "ka cusub" ma aha.
+     */
+    fun newer(remote: String, local: String = "${Config.APP_VERSION}-b${Config.APP_BUILD}"): Boolean {
+        val rb = buildOf(remote); val lb = buildOf(local)
+        if (rb != null && lb != null) return rb > lb
+        val a = sem(remote); val b = sem(local)
+        val la = a.firstOrNull() ?: 0; val lbm = b.firstOrNull() ?: 0
+        if (la >= 3 && lbm < 3) return false        // old 3.x numbering is older than 1.x (live)
+        if (lbm >= 3 && la < 3) return true
         for (i in 0 until maxOf(a.size, b.size)) {
             val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
             if (x != y) return x > y
@@ -56,7 +67,7 @@ object Updater {
             // 1) Portal-ka (Google) — link Google Drive ah; taleefannada aan gaari karin github.com
             val portalOk = try {
                 if (p.serverUrl.isBlank()) false else {
-                    val r = Api.post(p.serverUrl, org.json.JSONObject().put("action", "update"))
+                    val r = Api.post(p.serverUrl, org.json.JSONObject().put("action", "update").put("build", Config.APP_BUILD))
                     val v = r.optString("version"); val u = r.optString("url")
                     if (r.optBoolean("ok") && v.isNotBlank() && u.startsWith("https://")) {
                         p.ghVersion = v; p.ghUrl = u; p.lastUpdateCheck = System.currentTimeMillis(); true

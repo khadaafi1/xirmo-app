@@ -99,6 +99,9 @@ object Balance {
         return if (o.has("value")) "$" + fmt(o.getDouble("value")) else "—"
     }
 
+    /** Goorta haraaga ugu dambeysay la hubiyay (ms), 0 = weli. */
+    fun time(p: Prefs, op: String): Long = state(p).optJSONObject(op.lowercase())?.optLong("time", 0L) ?: 0L
+
     /** Liiska haraaga (dashboard + portal). */
     fun list(p: Prefs): List<Triple<String, String, Boolean>> = checks(p).map { c ->
         Triple(c.operator, valueText(p, c.operator), isLow(p, c.operator))

@@ -8,6 +8,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.GravityCompat
 import androidx.core.widget.NestedScrollView
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
@@ -97,6 +99,25 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     item(R.drawable.ic_money, "Hubi haraaga") {
         Balance.forceAll(this)
         android.widget.Toast.makeText(this, L("Haraaga waa la hubinayaa…"), android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    if (prefs.deviceRole != "receive") {
+        label("SIM for bundles")
+        val cg = ChipGroup(this).apply { isSingleSelection = true; isSelectionRequired = true; chipSpacingHorizontal = dp(6); setPadding(dp(28), 0, dp(20), 0) }
+        col.addView(cg)
+        val sims = SimHelper.sims(this)
+        (listOf(-1 to "Auto") + (sims.map { it.slot }.ifEmpty { listOf(0, 1) }).map { it to simLabel(this, it) }).forEach { (slot, lbl) ->
+            cg.addView(Chip(this).apply {
+                text = lbl; isCheckable = true; isChecked = prefs.simIndex == slot || (slot == -1 && prefs.simIndex < 0)
+                setOnClickListener {
+                    if (prefs.simIndex == slot) return@setOnClickListener
+                    prefs.simIndex = slot; Audit.log(prefs, "sim", lbl)
+                    android.widget.Toast.makeText(this@buildDrawer, L(if (slot < 0) "Auto: each bundle uses its operator's SIM" else "Bundles will be sent with $lbl"), android.widget.Toast.LENGTH_SHORT).show()
+                }
+            })
+        }
+        col.text(if (prefs.simIndex < 0) "Auto: each bundle is sent with its operator's SIM" else "All bundles are sent with ${simLabel(this, prefs.simIndex)}", 11.5f, color = C.MUTED)
+            .setPadding(dp(28), dp(2), dp(20), 0)
     }
 
     label("Qalabka")
