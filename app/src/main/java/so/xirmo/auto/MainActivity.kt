@@ -161,6 +161,29 @@ class MainActivity : AppCompatActivity() {
         createdLang = Prefs(this).lang
         handler.post(ticker)
         QueueManager.kick(this)
+        askPinIfMissing()
+    }
+
+    private var pinAsked = false
+    /** PIN la'aan (app cusub / dib-u-rakibid) → isla markiiba weydii, si dealer-ku uusan Settings u raadin. */
+    private fun askPinIfMissing() {
+        val p = Prefs(this)
+        if (pinAsked || !p.loggedIn || p.pin.isNotBlank() || p.deviceRole == "receive" || p.userRole == "superadmin" || !p.setupDone) return
+        pinAsked = true
+        val inp = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = L("PIN-ka mobile money (EVC, eDahab…)")
+        }
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(dp(22), dp(6), dp(22), 0); addView(inp) }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(L("🔐 Geli PIN-ka"))
+            .setMessage(L("Xirmooyinka si automatic ah loogu diro waxaa loo baahan yahay PIN-ka SIM-ka. Taleefankan keliya ayuu ku kaydsanaanayaa (qarsoon), weligiisna server looma diro. Logout kadib ma lumayo."))
+            .setView(box)
+            .setPositiveButton(L("Kaydi")) { _, _ ->
+                val v = inp.text.toString().trim()
+                if (v.length >= 3) { p.pin = v; android.widget.Toast.makeText(this, L("✅ PIN-ka waa la kaydiyay"), android.widget.Toast.LENGTH_SHORT).show(); refresh() }
+            }
+            .setNegativeButton(L("Hadda maya"), null).show()
     }
 
     override fun onPause() {

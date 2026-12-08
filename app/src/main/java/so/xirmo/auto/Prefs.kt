@@ -9,17 +9,30 @@ class Prefs(ctx: Context) {
     private val app = ctx.applicationContext
     private val sp: SharedPreferences = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    /** PIN-ka waxaa lagu kaydiyaa si qarsoon (Android Keystore + AES-256). Weligiis server looma diro. */
-    private val secure: SharedPreferences by lazy {
-        EncryptedSharedPreferences.create(
-            app, "secure",
-            MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
+    /** Token-ka login-ka: si qarsoon (Android Keystore + AES-256). */
+    private val secure: SharedPreferences by lazy { enc(app, "secure") }
+
+    /**
+     * PIN-ka: fayl gaar ah oo qarsoon ("vault") — logout, login cusub iyo update-ka app-ka midna ma tirtiro.
+     * Weligiis server looma diro. (Kaliya "Ka bax + tirtir PIN-ka" ama uninstall ayaa tirtira.)
+     */
+    private val vault: SharedPreferences by lazy { enc(app, "vault") }
 
     companion object {
+        /** Fayl qarsoon; haddii furaha Keystore-ku lumo (tusaale restore) → dib u abuur, app-ku ha dhicin. */
+        fun enc(app: Context, name: String): SharedPreferences {
+            fun open() = EncryptedSharedPreferences.create(
+                app, name,
+                MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+            return try { open() } catch (e: Exception) {
+                try { app.deleteSharedPreferences(name) } catch (x: Exception) {}
+                try { open() } catch (x: Exception) { app.getSharedPreferences(name + "_fallback", Context.MODE_PRIVATE) }
+            }
+        }
+
         const val DEF_MUST_CONTAIN = "(?i)(heshay|helay|received)"
         // "$5", "USD 0.10", "USD1.78", "5 USD" — kan ugu horreeya ayaa la qaataa (haraaga ka dib ayuu yimaadaa)
         const val DEF_AMOUNT = "(?i)(?:\\$|usd)\\s?([0-9]+(?:[.,][0-9]+)?)|([0-9]+(?:[.,][0-9]+)?)\\s?usd"
@@ -36,8 +49,17 @@ class Prefs(ctx: Context) {
     }
 
     var pin: String
-        get() = secure.getString("pin", "") ?: ""
-        set(v) { secure.edit().putString("pin", v).apply(); pinBlocked = false }
+        get() {
+            vault.getString("pin", null)?.let { return it }
+            // Noocii hore: PIN-ku wuxuu ku jiray "secure" → u guuri vault (hal mar)
+            val old = try { secure.getString("pin", "") ?: "" } catch (e: Exception) { "" }
+            if (old.isNotBlank()) vault.edit().putString("pin", old).commit()
+            return old
+        }
+        set(v) { vault.edit().putString("pin", v).commit(); pinBlocked = false }
+
+    /** Kaliya marka si cad loo doorto (taleefanka qof kale ayaa la siinayaa). */
+    fun clearPin() { vault.edit().remove("pin").commit(); try { secure.edit().remove("pin").commit() } catch (e: Exception) {} }
 
     /** Shirkaddu waxay tiri "PIN khaldan" → dirista waa la joojiyay ilaa PIN-ka la saxo. */
     var pinBlocked: Boolean

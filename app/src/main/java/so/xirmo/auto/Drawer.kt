@@ -127,10 +127,17 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     col.addView(android.view.View(this).apply { setBackgroundColor(C.BORDER) },
         LinearLayout.LayoutParams(MATCH, dp(1)).apply { setMargins(dp(24), dp(14), dp(24), dp(6)) })
     item(R.drawable.ic_logout, "Ka bax (logout)", danger = true) {
+        val wipe = android.widget.CheckBox(this).apply {
+            text = L("Sidoo kale tirtir PIN-ka (taleefanka qof kale ayaan siinayaa)")
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), 0); addView(wipe) }
         MaterialAlertDialogBuilder(this)
             .setTitle("Ka bax?")
-            .setMessage("Automatic-ku (SMS → xirmo) wuu sii shaqeyn doonaa, laakiin portal-ka lama isku xiri doono ilaa aad mar kale gasho.")
+            .setMessage("🔐 PIN-ka iyo settings-ka taleefankan way sii kaydsanaanayaan — marka aad mar kale gasho dib uma gelinaysid.\n\nPortal-ka lama isku xiri doono ilaa aad mar kale gasho.")
+            .setView(box)
             .setPositiveButton("Ka bax") { _, _ ->
+                if (wipe.isChecked) prefs.clearPin()
                 prefs.logout()
                 startActivity(Intent(this, LoginActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
