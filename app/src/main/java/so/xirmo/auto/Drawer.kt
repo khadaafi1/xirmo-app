@@ -103,10 +103,6 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     item(R.drawable.ic_settings, "Settings") { startActivity(Intent(this, SettingsActivity::class.java)) }
     item(R.drawable.ic_check, "Ogolaanshaha (USSD, SMS…)") { startActivity(Intent(this, PermissionsActivity::class.java)) }
     item(R.drawable.ic_download, "Check update") { Updater.check(this) }
-    item(R.drawable.ic_info, if (I18n.en) "🌐  Af-Soomaali" else "🌐  English") {
-        prefs.lang = if (I18n.en) "so" else "en"
-        C.init(this); recreate()
-    }
     item(R.drawable.ic_info, "Caawimaad / La xiriir") {
         MaterialAlertDialogBuilder(this)
             .setTitle("Xirmo Auto ${Config.APP_VERSION}")

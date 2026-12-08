@@ -116,7 +116,7 @@ class Prefs(ctx: Context) {
     /** Kaarka "processing" (Jooji) inta USSD socdo */
     /** Luqadda: "so" (Soomaali) ama "en" (English) */
     var lang: String
-        get() = sp.getString("lang", "so") ?: "so"
+        get() = "en"
         set(v) = sp.edit().putString("lang", v).apply()
 
     /** Khaladaadka (crash) sugaya in portal-ka loo diro (JSON array) */
