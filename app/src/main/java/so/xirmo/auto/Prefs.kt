@@ -59,7 +59,24 @@ class Prefs(ctx: Context) {
         set(v) { vault.edit().putString("pin", v).commit(); pinBlocked = false }
 
     /** Kaliya marka si cad loo doorto (taleefanka qof kale ayaa la siinayaa). */
-    fun clearPin() { vault.edit().remove("pin").commit(); try { secure.edit().remove("pin").commit() } catch (e: Exception) {} }
+    fun clearPin() {
+        vault.edit().remove("pin").remove("pin_s0").remove("pin_s1").remove("pin_s2").commit()
+        try { secure.edit().remove("pin").commit() } catch (e: Exception) {}
+    }
+
+    /** One PIN for every SIM (default) — or each SIM its own PIN (data SIM vs EVC SIM). */
+    var samePin: Boolean
+        get() = sp.getBoolean("samePin", true)
+        set(v) = sp.edit().putBoolean("samePin", v).apply()
+
+    fun simPin(slot: Int): String = vault.getString("pin_s$slot", "") ?: ""
+    fun setSimPin(slot: Int, v: String) { vault.edit().putString("pin_s$slot", v).commit(); pinBlocked = false }
+
+    /** PIN to use when dialling from this SIM slot (null = phone default SIM). Falls back to the shared PIN. */
+    fun pinFor(slot: Int?): String = if (samePin || slot == null) pin else simPin(slot).ifBlank { pin }
+
+    /** True when the SIM in this slot has a PIN the app can use. */
+    fun hasPin(slot: Int?): Boolean = pinFor(slot).isNotBlank()
 
     /** Shirkaddu waxay tiri "PIN khaldan" → dirista waa la joojiyay ilaa PIN-ka la saxo. */
     var pinBlocked: Boolean

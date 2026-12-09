@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity() {
     private fun handleIntent(i: Intent?) {
         if (i?.getStringExtra("tab") == "waiting") selectTab(R.id.nav_waiting)
         if (i?.getStringExtra("tab") == "history") selectTab(R.id.nav_history)
-        if (i?.getBooleanExtra("askPin", false) == true) askPinIfMissing()
+        if (i?.getBooleanExtra("askPin", false) == true) pinSheet()
         val dId = i?.getLongExtra("decide", -1L) ?: -1L
         if (dId > 0) {
             i?.removeExtra("decide")
@@ -185,8 +185,15 @@ class MainActivity : AppCompatActivity() {
     /** PIN la'aan (app cusub / dib-u-rakibid) → isla markiiba weydii, si dealer-ku uusan Settings u raadin. */
     private fun askPinIfMissing() {
         val p = Prefs(this)
-        if (pinAsked || !p.loggedIn || p.pin.isNotBlank() || p.deviceRole == "receive" || p.userRole == "superadmin" || !p.setupDone) return
+        if (pinAsked || !p.loggedIn || p.deviceRole == "receive" || p.userRole == "superadmin" || !p.setupDone) return
+        if (SimHelper.missingPins(this, p).isEmpty()) return
         pinAsked = true
+        pinSheet()
+    }
+
+    @Suppress("unused")
+    private fun askPinOld() {
+        val p = Prefs(this)
         val inp = android.widget.EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
             hint = L("PIN-ka mobile money (EVC, eDahab…)")
@@ -340,12 +347,11 @@ class MainActivity : AppCompatActivity() {
         if (!batteryOk()) out.add("Battery: ha joojin app-ka" to {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         })
-        if (sends && prefs.pinBlocked) out.add("🔑 PIN-ka waa khaldan yahay — dirista waa la joojiyay. Riix si aad u saxdo" to {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        })
-        if (sends && prefs.pin.isBlank()) out.add("Geli PIN-ka" to { startActivity(Intent(this, SettingsActivity::class.java)) })
+        if (sends && prefs.pinBlocked) out.add("🔑 PIN-ka waa khaldan yahay — dirista waa la joojiyay. Riix si aad u saxdo" to { pinSheet { refresh() } })
+        if (sends) SimHelper.missingPins(this, prefs).takeIf { it.isNotEmpty() }?.let { miss ->
+            out.add("🔑 Set the PIN: ${miss.joinToString()}" to { pinSheet { refresh() } }) }
         if (prefs.deviceRole != "send" && prefs.senderList().isEmpty()) out.add("Geli short code-ka operator-ka" to {
-            startActivity(Intent(this, SettingsActivity::class.java))
+            startActivity(Intent(this, AdvancedSettingsActivity::class.java))
         })
         if (sends) db.bundles(true).map { it.operator }.filter { it.isNotBlank() }.distinct().forEach { op ->
             if (SimHelper.simFor(this, op) == null) out.add("SIM-ka $op lama helin — geli SIM $op ama beddel xirmooyinka" to {

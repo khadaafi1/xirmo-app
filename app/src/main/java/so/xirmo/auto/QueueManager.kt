@@ -83,8 +83,9 @@ object QueueManager {
         }
 
         val b = t.bundleId?.let { db.bundle(it) } ?: return toWaiting("Xirmada lama helin")
-        val pin = prefs.pin
-        if (pin.isBlank()) return toWaiting("PIN-ka lama gelin (Settings)")
+        val slot = SimHelper.slotFor(ctx, b.operator, prefs.simIndex)
+        val pin = prefs.pinFor(slot)
+        if (pin.isBlank()) return toWaiting("PIN not set for ${slot?.let { "SIM ${it + 1}" } ?: "this SIM"} (Settings → SIM PINs)")
         if (t.phone.isBlank()) return toWaiting("Number-ka macmiilka ma jiro")
         if (!hasCall(ctx)) return toWaiting("Ogolaanshaha CALL_PHONE lama siin")
         if (b.operator.isNotBlank() && b.operator.lowercase() in prefs.pausedOps)
@@ -121,9 +122,10 @@ object QueueManager {
             main.postDelayed({ kickInternal(ctx) }, 500)
         }
         if (check == null) return fail("Habka lacag celinta ee ${op ?: "number-kan"} lama dejin — portal: Settings → Lacag celin")
-        if (prefs.pin.isBlank()) return fail("PIN-ka lama gelin (Settings)")
+        val slot = SimHelper.slotFor(ctx, check.operator, -1)
+        val pin = prefs.pinFor(slot)
+        if (pin.isBlank()) return fail("PIN not set for ${slot?.let { "SIM ${it + 1}" } ?: "this SIM"} (Settings → SIM PINs)")
         if (!hasCall(ctx)) return fail("Ogolaanshaha CALL_PHONE lama siin")
-        val pin = prefs.pin
         fun fill(s: String) = s.replace("{phone}", payer).replace("{amount*}", ussdAmount(t.amount))
             .replace("{amount}", fmt(t.amount)).replace("{pin}", pin)
         val code = fill(check.ussd.trim())
@@ -138,8 +140,8 @@ object QueueManager {
     }
 
     private fun startBalance(ctx: Context, prefs: Prefs, check: Balance.Check) {
-        if (!hasCall(ctx) || prefs.pin.isBlank()) return
-        val pin = prefs.pin
+        val pin = prefs.pinFor(SimHelper.slotFor(ctx, check.operator, -1))
+        if (!hasCall(ctx) || pin.isBlank()) return
         val fill = { s: String -> s.replace("{pin}", pin) }
         val replies = ArrayDeque(check.replies.split("|").map { it.trim() }.filter { it.isNotEmpty() }.map(fill))
         val silent = useSilent(prefs, replies)
@@ -160,8 +162,10 @@ object QueueManager {
     private fun start(ctx: Context, prefs: Prefs, code: String, operator: String) {
         current?.let { j -> if (j.kind != "balance") UssdService.instance?.showProgress(j, operator) }
         try {
-            if (current?.silent == true) sendSilent(ctx, prefs, code, operator)
-            else dial(ctx, code, operator, prefs.simIndex)
+            // "SIM for bundles" applies to bundle sends only — refunds and balance checks always use their company's SIM
+            val simIdx = if (current?.kind == "send") prefs.simIndex else -1
+            if (current?.silent == true) sendSilent(ctx, prefs, code, operator, simIdx)
+            else dial(ctx, code, operator, simIdx)
         } catch (e: Exception) {
             finish(ctx, false, "Lama garaacin: ${e.message}")
             return
@@ -241,10 +245,10 @@ object QueueManager {
     }
 
     @SuppressLint("MissingPermission", "NewApi")
-    private fun sendSilent(ctx: Context, prefs: Prefs, code: String, operator: String) {
+    private fun sendSilent(ctx: Context, prefs: Prefs, code: String, operator: String, simIdx: Int) {
         var tm = ctx.getSystemService(TelephonyManager::class.java)
-        val sim = if (prefs.simIndex >= 0) SimHelper.sims(ctx).firstOrNull { it.slot == prefs.simIndex }
-            ?: throw IllegalStateException("SIM ${prefs.simIndex + 1} kuma jiro taleefankan")
+        val sim = if (simIdx >= 0) SimHelper.sims(ctx).firstOrNull { it.slot == simIdx }
+            ?: throw IllegalStateException("SIM ${simIdx + 1} kuma jiro taleefankan")
         else if (operator.isNotBlank()) SimHelper.simFor(ctx, operator) ?: throw IllegalStateException(
             "SIM-ka $operator lama helin taleefankan. SIM-yada jira: " +
                 SimHelper.sims(ctx).joinToString { "SIM ${it.slot + 1}: ${it.carrier.ifBlank { it.display }}" }.ifBlank { "—" })
@@ -271,7 +275,7 @@ object QueueManager {
                 if (Prefs(ctx).ussdMode == "auto" && serviceAlive && safe) {
                     job.silent = false
                     job.log.append("↪ Popup (Accessibility) ayaa lagu celinayaa\n")
-                    try { dial(ctx, code, operator, prefs.simIndex) }
+                    try { dial(ctx, code, operator, simIdx) }
                     catch (e: Exception) { finish(ctx, false, "Lama garaacin: ${e.message}") }
                 } else {
                     finish(ctx, false, "USSD qarsoon wuu fashilmay ($why). Haddii xirmadu u baahan tahay menu tallaabo-tallaabo ah, Settings → Habka USSD → Popup dooro.")

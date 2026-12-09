@@ -49,8 +49,8 @@ object Health {
         out.add(Item("battery", "Battery optimisation", if (bat) "Off — the app keeps running" else "On — Android may stop the app at night", bat, false))
         if (Build.VERSION.SDK_INT >= 33) granted(ctx, Manifest.permission.POST_NOTIFICATIONS).let {
             out.add(Item("notif", "Notifications", if (it) "Waiting alerts on" else "Off — you won't hear new Waiting payments", it, false)) }
-        if (sends) p.pin.isNotBlank().let {
-            out.add(Item("pin", "USSD PIN", if (it) "Saved on this phone" else "Not saved — bundles that need the PIN will fail", it, false)) }
+        if (sends) SimHelper.missingPins(ctx, p).let { miss ->
+            out.add(Item("pin", "SIM PINs", if (miss.isEmpty()) "Saved on this phone" else "Not set: ${miss.joinToString()} — bundles that need the PIN will fail", miss.isEmpty(), false)) }
         out.add(Item("install", "App updates", if (ctx.packageManager.canRequestPackageInstalls()) "Allowed" else "Allow \"Install unknown apps\" for automatic updates",
             ctx.packageManager.canRequestPackageInstalls(), false))
         return out

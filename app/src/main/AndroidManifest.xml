@@ -32,6 +32,8 @@
         <activity android:name=".PermissionsActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".AdvancedSettingsActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <receiver android:name=".NotifAction" android:exported="false" />
         <receiver android:name=".NightlyReceiver" android:exported="false" />

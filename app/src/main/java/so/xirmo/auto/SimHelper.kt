@@ -33,6 +33,20 @@ object SimHelper {
         return null
     }
 
+    /** Slot a USSD for this operator will be dialled from (same rules as accountFor), or null = phone default. */
+    fun slotFor(ctx: Context, operator: String, simIndex: Int): Int? = when {
+        simIndex >= 0 -> simIndex
+        operator.isNotBlank() -> simFor(ctx, operator)?.slot
+        else -> null
+    }
+
+    /** SIMs in this phone that have no usable PIN ("SIM 2 · Hormuud"). Empty = all good. */
+    fun missingPins(ctx: Context, p: Prefs = Prefs(ctx)): List<String> {
+        val all = sims(ctx)
+        if (p.samePin || all.isEmpty()) return if (p.pin.isBlank()) listOf(if (all.size > 1) "all SIMs" else "the SIM") else emptyList()
+        return all.filter { p.pinFor(it.slot).isBlank() }.map { "SIM ${it.slot + 1} · ${it.carrier.ifBlank { it.display }}" }
+    }
+
     fun nameOfSub(ctx: Context, subId: Int): String =
         sims(ctx).firstOrNull { it.subId == subId }?.let { s -> "SIM ${s.slot + 1} (${s.carrier.ifBlank { s.display }})" } ?: ""
 

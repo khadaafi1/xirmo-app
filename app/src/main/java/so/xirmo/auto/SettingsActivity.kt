@@ -1,230 +1,181 @@
 package so.xirmo.auto
 
+import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.format.DateFormat
+import android.view.Gravity
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
+/**
+ * Settings, short: account + both balances, then Essentials (SIM PINs first), Customers & security, App.
+ * Every change saves at once. Technical options live in AdvancedSettingsActivity.
+ */
 class SettingsActivity : AppCompatActivity() {
+
+    private var built = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         C.init(this)
+        build()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (built) build() // back from Setup check / Advanced / PIN → fresh values
+        built = true
+    }
+
+    private fun build() {
         val page = scrollPage("Settings")
         val p = Prefs(this)
 
-        // --- Akoonka / portal-ka ---
-        val acc = page.card()
+        // ---------- account ----------
+        val acc = page.card(bg = C.PRIMARY2)
         acc.row().apply {
-            icon(R.drawable.ic_check, C.PRIMARY, 40)
+            addView(TextView(context).apply {
+                text = (p.userName.ifBlank { p.userLogin }.take(1)).uppercase(); textSize = 18f; gravity = Gravity.CENTER
+                setTextColor(C.PRIMARY2); setTypeface(typeface, android.graphics.Typeface.BOLD)
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.WHITE) }
+            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
             val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-            addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            t.text(p.userName.ifBlank { p.userLogin }, 16f, bold = true)
-            t.text("${p.userLogin} • ${if (p.userRole == "admin") "Admin" else "Dealer"}", 13f, color = C.MUTED)
-        }
-        if (p.licenseExpires > 0) acc.text(
-            "Shirkadda: ${p.licenseName} • Kiradu waxay dhacaysaa: ${android.text.format.DateFormat.format("dd/MM/yyyy", p.licenseExpires)} (${License.daysLeft(p)} maalmood)",
-            12f, color = C.MUTED
-        )
-        val syncInfo = acc.text(
-            when {
-                p.lastSyncError.isNotBlank() -> "Portal: ${p.lastSyncError}"
-                p.lastSyncOk > 0 -> "Sync-kii ugu dambeeyay: ${android.text.format.DateFormat.format("dd/MM HH:mm:ss", p.lastSyncOk)}"
-                else -> "Weli sync lama samayn"
-            }, 12f, color = if (p.lastSyncError.isNotBlank()) C.DANGER else C.MUTED
-        )
-        acc.button("Sync hadda", R.drawable.ic_history, outlined = true) {
-            SyncManager.syncNow(this)
-            syncInfo.text = "Sync waa socdaa… (dib u fur shaashaddan)"
-        }
-        acc.button("Ka bax (logout)", R.drawable.ic_error, outlined = true) {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("Ka bax?")
-                .setMessage("Automatic-ku (SMS → xirmo) wuu sii shaqeyn doonaa, laakiin portal-ka lama isku xiri doono ilaa aad mar kale gasho.")
-                .setPositiveButton("Ka bax") { _, _ ->
-                    p.logout()
-                    startActivity(android.content.Intent(this, LoginActivity::class.java)
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))
-                    finish()
-                }
-                .setNegativeButton("Maya", null)
-                .show()
+            addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+            t.text("${p.userName.ifBlank { p.userLogin }} • ${if (p.userRole == "admin") "Admin" else "Dealer"}", 16f, bold = true, color = C.WHITE)
+            if (p.licenseExpires > 0) t.text("${p.licenseName} • rental ${License.daysLeft(p)} days left", 12.5f, color = alpha(C.WHITE, 220))
+            val syncT = t.text(when {
+                p.lastSyncError.isNotBlank() -> "Portal: ${p.lastSyncError.take(60)}"
+                p.lastSyncOk > 0 -> "Synced " + DateFormat.format("HH:mm", p.lastSyncOk)
+                else -> "Not synced yet"
+            }, 12.5f, color = if (p.lastSyncError.isNotBlank()) 0xFFFECACA.toInt() else alpha(C.WHITE, 220))
+            addView(TextView(context).apply {
+                text = L("⟳ Sync"); textSize = 13f; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                background = GradientDrawable().apply { cornerRadius = dp(20f); setColor(alpha(C.WHITE, 45)) }
+                setOnClickListener { SyncManager.syncNow(this@SettingsActivity); syncT.text = L("Syncing…") }
+            })
         }
 
-        // --- Appearance ---
+        // ---------- the two balances ----------
+        val bal = page.row().apply { (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(4) }
+        fun balCard(title: String, lines: List<Triple<String, String, Int>>, foot: String, empty: String) {
+            val c = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = GradientDrawable().apply { cornerRadius = dp(18f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
+            }
+            bal.addView(c, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                if (bal.childCount > 0) marginStart = dp(8) })
+            c.text(title, 11f, bold = true, color = C.MUTED).letterSpacing = 0.06f
+            if (lines.isEmpty()) c.text(empty, 12.5f, color = C.MUTED).setPadding(0, dp(6), 0, 0)
+            lines.take(4).forEach { (n, v, col) ->
+                c.row().apply {
+                    setPadding(0, dp(5), 0, 0)
+                    text(n, 13.5f).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+                    text(v, 15f, bold = true, color = col)
+                }
+            }
+            if (foot.isNotBlank() && lines.isNotEmpty()) c.text(foot, 10.5f, color = C.MUTED).setPadding(0, dp(6), 0, 0)
+        }
+        val data = Balance.list(p)
+        val dataT = Balance.checks(p).maxOfOrNull { Balance.time(p, it.operator) } ?: 0L
+        balCard("📶  DATA BALANCE", data.map { (op, v, low) -> Triple(op, v + if (low) " ⚠" else "", if (low) C.WARNING else C.TEXT) },
+            if (dataT > 0) "SIM • checked " + DateFormat.format("HH:mm", dataT) else "SIM",
+            "Set balance checks in the portal (Settings → Balance)")
+        val wal = Wallets.list(p)
+        balCard("💵  MONEY BALANCE", wal.map { (n, v, _) -> Triple(n, v, C.TEXT) },
+            wal.firstOrNull()?.third?.let { "From payment SMS • " + DateFormat.format("HH:mm", it) } ?: "",
+            "Shows after the next payment SMS")
+
+        // ---------- essentials ----------
+        page.settingsHeader("Essentials")
+        val sends = p.deviceRole != "receive"
+        if (sends) {
+            val (sum, ok) = pinSummary(this, p)
+            page.settingsGroup(highlight = if (ok) null else C.DANGER).settingsRow(R.drawable.ic_key, if (ok) C.SUCCESS else C.DANGER,
+                "SIM PINs", sum, value = if (ok) "Change ›" else "Set ›", valueColor = if (ok) C.PRIMARY else C.DANGER,
+                subColor = if (ok) C.MUTED else C.DANGER) { pinSheet { build() } }
+        }
+        val g1 = page.settingsGroup()
+        g1.settingsRow(R.drawable.ic_bolt, C.PRIMARY2, "Automatic sending", "Send when the amount matches a bundle", switch = p.autoEnabled,
+            onSwitch = { _, c -> p.autoEnabled = c; Audit.log(p, "automatic", (if (c) "shid" else "dami") + " • settings")
+                if (c) QueueManager.kick(this); SyncManager.syncSoon(this); XirmoWidget.update(this) })
+        val roles = listOf("both" to "Receives payments + sends bundles", "receive" to "Receives payments only (EVC SIM)", "send" to "Sends bundles only (data SIM)")
+        g1.settingsRow(R.drawable.ic_phone, C.PURPLE, "This phone", roles.firstOrNull { it.first == p.deviceRole }?.second ?: roles[0].second) {
+            val f = FormSheet(this, "This phone", "Two phones? Pick \"Receives\" on the EVC phone and \"Sends\" on the other", R.drawable.ic_phone)
+            val pick = f.chips(roles.map { it.second }, roles.indexOfFirst { it.first == p.deviceRole }.coerceAtLeast(0))
+            f.actions("Save", R.drawable.ic_check, onPrimary = {
+                roles.getOrNull(pick())?.let { p.deviceRole = it.first }; SyncManager.syncSoon(this); build(); true })
+            f.show()
+        }
+        if (sends) {
+            val sims = SimHelper.sims(this)
+            val simNow = if (p.simIndex < 0) "Auto — the bundle's company SIM" else simLabel(this, p.simIndex)
+            g1.settingsRow(R.drawable.ic_sim, C.INFO, "SIM for bundles", simNow) {
+                val slots = sims.map { it.slot }.ifEmpty { listOf(0, 1) }
+                val opts = listOf("Auto — the bundle's company SIM (recommended)") + slots.map { simLabel(this, it) }
+                val f = FormSheet(this, "SIM for bundles", "Refunds and balance checks always use their own company's SIM", R.drawable.ic_sim)
+                val pick = f.chips(opts, if (p.simIndex < 0) 0 else slots.indexOf(p.simIndex) + 1)
+                f.actions("Save", R.drawable.ic_check, onPrimary = {
+                    val i = pick(); p.simIndex = if (i <= 0) -1 else slots[i - 1]; build(); true })
+                f.show()
+            }
+        }
+
+        // ---------- customers & security ----------
+        page.settingsHeader("Customers & security")
+        val g2 = page.settingsGroup()
+        g2.settingsRow(R.drawable.ic_people, C.SUCCESS, "Registered customers only", "Others go to Waiting", switch = p.onlyRegistered,
+            onSwitch = { _, c -> p.onlyRegistered = c; SyncManager.syncSoon(this) })
+        g2.settingsRow(R.drawable.ic_lock, C.WARNING, "App lock", "Fingerprint or screen lock to open the app", switch = p.appLock,
+            onSwitch = { sw, c ->
+                if (!c) { p.appLock = false; return@settingsRow }
+                if (!AppLock.available(this)) {
+                    sw.isChecked = false
+                    Toast.makeText(this, L("Set up a fingerprint or screen lock on this phone first"), Toast.LENGTH_LONG).show()
+                    return@settingsRow
+                }
+                AppLock.confirmEnable(this) { ok -> p.appLock = ok; if (!ok) sw.isChecked = false
+                    else Toast.makeText(this, L("App lock is on"), Toast.LENGTH_SHORT).show() }
+            })
+        g2.settingsRow(R.drawable.ic_moon, C.PURPLE, "Nightly summary", "22:00 notification", switch = p.nightly,
+            onSwitch = { _, c -> p.nightly = c; Nightly.schedule(this) })
+
+        // ---------- app ----------
+        page.settingsHeader("App")
+        val g3 = page.settingsGroup()
+        val miss = try { Health.problems(this).size } catch (e: Exception) { 0 }
+        val total = try { Health.check(this) } catch (e: Exception) { emptyList() }
+        g3.settingsRow(R.drawable.ic_check, if (miss == 0) C.SUCCESS else C.WARNING, "Setup check",
+            if (total.isEmpty()) "Permissions, USSD, battery" else "${total.count { it.ok }}/${total.size} ready",
+            subColor = if (miss == 0) C.SUCCESS else C.WARNING) { startActivity(Intent(this, PermissionsActivity::class.java)) }
         val themes = arrayOf("system", "light", "dark")
         val themeNames = arrayOf("Same as phone", "Light", "Dark")
-        page.button("Theme: " + themeNames[themes.indexOf(p.theme).coerceAtLeast(0)], R.drawable.ic_settings, outlined = true) {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("Theme")
+        g3.settingsRow(R.drawable.ic_settings, C.MUTED, "Theme", value = themeNames[themes.indexOf(p.theme).coerceAtLeast(0)]) {
+            MaterialAlertDialogBuilder(this).setTitle("Theme")
                 .setSingleChoiceItems(themeNames, themes.indexOf(p.theme).coerceAtLeast(0)) { d, which ->
-                    d.dismiss()
-                    if (themes[which] != p.theme) { p.theme = themes[which]; C.init(this); recreate() }
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
+                    d.dismiss(); if (themes[which] != p.theme) { p.theme = themes[which]; C.init(this); recreate() } }
+                .setNegativeButton("Cancel", null).show()
         }
-        page.button("Check update — nooca: ${Config.APP_VERSION}", R.drawable.ic_download, outlined = true) { Updater.check(this) }
-        page.button("Ogolaanshaha (USSD access, SMS, battery…)", R.drawable.ic_check, outlined = true) {
-            startActivity(android.content.Intent(this, PermissionsActivity::class.java))
+        g3.settingsRow(R.drawable.ic_download, C.MUTED, "Updates", value = Config.APP_VERSION) { Updater.check(this) }
+        g3.settingsRow(R.drawable.ic_wand, C.MUTED, "Advanced", "SMS senders, regex, USSD, test SMS") {
+            startActivity(Intent(this, AdvancedSettingsActivity::class.java))
         }
 
-        // --- Shaqada taleefankan ---
-        page.text("Shaqada taleefankan", 18f, bold = true)
-        page.text("Haddii number-ka lacagta (EVC) qaata iyo kan xirmada dira ay ku jiraan laba taleefan oo kala duwan, " +
-            "taleefanka EVC-ga dooro \"Qaata lacagta\", kan kalena \"Dira xirmada\". Portal-ka ayaa isku xira labada taleefan.", 12f, color = C.MUTED)
-        val roles = listOf("both" to "Labadaba: qaata lacagta + dira xirmada", "receive" to "Qaata lacagta oo keliya (SIM-ka EVC)",
-            "send" to "Dira xirmada oo keliya (SIM-ka datada)")
-        val roleGroup = android.widget.RadioGroup(this)
-        roles.forEachIndexed { i, (key, label) ->
-            roleGroup.addView(android.widget.RadioButton(this).apply {
-                id = 100 + i; text = label; isChecked = p.deviceRole == key
-            })
-        }
-        page.addView(roleGroup)
-        page.text("Laba SIM hal taleefan: dooro \"Labadaba\", kadib hoos ka dooro SIM-ka xirmada lagu diro. SMS-ka EVC wuxuu ka imaan karaa SIM kasta.", 12f, color = C.MUTED)
-
-        // --- SIM-yada taleefanka ---
-        page.text("SIM-yada taleefankan", 18f, bold = true)
-        val sims = SimHelper.sims(this)
-        val simCard = page.card()
-        if (sims.isEmpty()) simCard.text("SIM lama arkin (sii ogolaanshaha Phone).", 13f, color = C.DANGER)
-        sims.forEach { s ->
-            simCard.row().apply {
-                icon(R.drawable.ic_sms, C.PRIMARY, 32)
-                text("SIM ${s.slot + 1}: ${s.carrier.ifBlank { s.display }}", 14f, bold = true)
-            }
-        }
-        simCard.text(
-            "Xirmo kasta oo portal-ka shirkad loogu calaamadeeyay (tusaale Somtel), waxaa lagu diraa SIM-ka shirkaddaas — " +
-                "xitaa haddii SIM-yada la isku beddelo. Lacagta (EVC, eDahab, Zaad…) SIM kasta way ka imaan kartaa.", 12f, color = C.MUTED
-        )
-        simCard.text(
-            "Macmiil lacagta ka soo dira number Hormuud, datadana ku qaata Somtel: wuxuu ka soo diri karaa number-kiisa Somtel SMS: " +
-                "REG <number-ka EVC>. Waxaa la aqbalaa marka lacagtiisu sugayso.", 12f, color = C.MUTED
-        )
-
-        page.text("Amniga", 18f, bold = true)
-        val pin = page.input(
-            "PIN-ka mobile money (${if (p.pin.isBlank()) "weli lama gelin" else "waa kaydsan yahay"})",
-            "", PIN_TYPE, "Ka tag madhan si aan loo beddelin"
-        )
-        page.text("PIN-ka si qarsoon ayuu ugu kaydsan yahay taleefanka. Weligiis server looma diro.", 12f)
-
-        page.divider()
-        page.text("SMS-ka lacagta", 18f, bold = true)
-        val senders = page.input(
-            "Short code-ka operator-ka (cidda SMS-ka soo dirta)", p.senders,
-            hint = "tusaale: 192, EVCPlus, eDahab, Zaad (kala saar comma)"
-        )
-        page.button("Ku dar magacyada caadiga ah (EVC, eDahab, Zaad, Sahal, MyCash…)", R.drawable.ic_add, outlined = true) {
-            val cur = senders.text.toString().split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            val add = Prefs.SUGGEST_SENDERS.split(",").map { it.trim() }.filter { s -> cur.none { it.equals(s, true) } }
-            senders.setText((cur + add).joinToString(", "))
-            Toast.makeText(this, L("Ku dar ${add.size} • riix Kaydi. Ka saar kuwa aanad isticmaalin."), Toast.LENGTH_LONG).show()
-        }
-        page.text("⚠️ Kaliya SMS ka yimid magacan ayaa la aaminayaa. Tani waxay ka hortagtaa SMS been ah.", 12f)
-        val must = page.input("SMS-ku waa inuu leeyahay (regex)", p.mustContain)
-        val amount = page.input("Lacagta (regex, group 1)", p.amountRegex)
-        val phone = page.input("Number-ka macmiilka (regex, group 1)", p.phoneRegex)
-        val txid = page.input("Transaction ID (regex, group 1)", p.txidRegex)
-        val digits = page.input("Number: imisa lambar oo dambe (0 = sidiisa)", p.phoneDigits.toString(), NUM_SIGNED)
-
-        page.divider()
-        page.text("USSD", 18f, bold = true)
-        val success = page.input("Erayada guusha (jawaabta ugu dambeysa, kala saar comma)", p.successWords)
-        page.text("SIM-ka xirmada lagu diro", 15f, bold = true)
-        val simGroup = android.widget.RadioGroup(this)
-        simGroup.addView(android.widget.RadioButton(this).apply { id = 300; text = "Automatic — SIM-ka shirkadda xirmada"; isChecked = p.simIndex < 0 })
-        (SimHelper.sims(this).map { it.slot }.ifEmpty { listOf(0, 1) }).forEach { slot ->
-            simGroup.addView(android.widget.RadioButton(this).apply {
-                id = 301 + slot; text = simLabel(this@SettingsActivity, slot); isChecked = p.simIndex == slot
-            })
-        }
-        page.addView(simGroup)
-        val timeout = page.input("Waqtiga ugu badan ee hal dirid (ilbiriqsi)", p.timeoutSec.toString(), NUM_SIGNED)
-        val step = page.input("Sug ka hor jawaab kasta / PIN (ilbiriqsi)", fmt(p.ussdStepMs / 1000.0), NUM_DECIMAL, "1.5")
-        page.text("Haddii PIN-ka ama number-ka si degdeg ah loo geliyo oo shirkaddu diiddo, kordhi (tusaale 2 ama 3).", 12f, color = C.MUTED)
-        page.text("Habka USSD", 15f, bold = true)
-        val modes = listOf("auto" to "Auto (talo): qarsoon marka koodhku hal tallaabo yahay, haddii kale popup",
-            "silent" to "Qarsoon oo keliya (popup ma jiro, Accessibility looma baahna)",
-            "popup" to "Popup oo keliya (Accessibility — menu tallaabo-tallaabo)")
-        val modeGroup = android.widget.RadioGroup(this)
-        modes.forEachIndexed { i, (key, label) ->
-            modeGroup.addView(android.widget.RadioButton(this).apply {
-                id = 200 + i; text = label; isChecked = p.ussdMode == key
-            })
-        }
-        page.addView(modeGroup)
-        page.text("Qarsoon: geli xirmada koodh dhammaystiran oo jawaabo (replies) la'aan ah, tusaale *123*2*1*{phone}*{pin}#. Android 8+.", 12f, color = C.MUTED)
-        val onlyReg = page.check("Kaliya macaamiisha diiwaan gashan ayaa automatic loo diraa (kuwa kale → Waiting)", p.onlyRegistered)
-        val prog = page.check("Kaarka \"processing\" + badhanka Jooji inta USSD socdo", p.showProgress)
-        val lenient = page.check("Jawaab aan khalad ahayn = Waa la diray ✅ (ha galin Waiting)", p.lenientSuccess)
-        page.text("Haddii shirkaddu ku jawaabto wax aan ahayn PIN khaldan / haraag yar / number khaldan / invalid MMI, waxaa loo qaadanayaa guul. Dansan = kaliya erayada guusha.", 12f, color = C.MUTED)
-        val auto = page.check("Automatic: xirmada si toos ah u dir marka lacagtu ku beegan tahay", p.autoEnabled)
-        page.check("Nightly summary notification (22:00)", p.nightly).apply {
-            setOnCheckedChangeListener { _, c -> p.nightly = c; Nightly.schedule(this@SettingsActivity) }
-        }
-        page.check("App lock: fingerprint / screen lock to open the app", p.appLock).apply {
-            setOnCheckedChangeListener { sw, c ->
-                if (!c) { p.appLock = false; return@setOnCheckedChangeListener }
-                if (!AppLock.available(this@SettingsActivity)) {
-                    sw.isChecked = false
-                    Toast.makeText(this@SettingsActivity, "Set up a fingerprint or screen lock on this phone first", Toast.LENGTH_LONG).show()
-                    return@setOnCheckedChangeListener
-                }
-                AppLock.confirmEnable(this@SettingsActivity) { ok ->
-                    p.appLock = ok
-                    if (!ok) sw.isChecked = false
-                    else Toast.makeText(this@SettingsActivity, "App lock is on", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-
-        page.button("Kaydi", R.drawable.ic_check) {
-            if (pin.text.isNotBlank()) p.pin = pin.text.toString().trim()
-            p.senders = senders.text.toString()
-            p.mustContain = must.text.toString()
-            p.amountRegex = amount.text.toString()
-            p.phoneRegex = phone.text.toString()
-            p.txidRegex = txid.text.toString()
-            p.phoneDigits = digits.text.toString().toIntOrNull() ?: 9
-            p.successWords = success.text.toString()
-            p.simIndex = if (simGroup.checkedRadioButtonId >= 301) simGroup.checkedRadioButtonId - 301 else -1
-            p.timeoutSec = (timeout.text.toString().toIntOrNull() ?: 90).coerceIn(20, 300)
-            p.ussdStepMs = ((step.text.toString().replace(",", ".").toDoubleOrNull() ?: 1.5) * 1000).toInt().coerceIn(300, 10000)
-            p.autoEnabled = auto.isChecked
-            p.lenientSuccess = lenient.isChecked
-            p.showProgress = prog.isChecked
-            p.onlyRegistered = onlyReg.isChecked
-            modes.getOrNull(modeGroup.checkedRadioButtonId - 200)?.let { p.ussdMode = it.first }
-            roles.getOrNull(roleGroup.checkedRadioButtonId - 100)?.let { p.deviceRole = it.first }
-            SyncManager.syncSoon(this)
-            pin.setText("")
-            Toast.makeText(this, L("Waa la kaydiyay"), Toast.LENGTH_SHORT).show()
-        }
-        page.button("Regex-yada ku celi default", R.drawable.ic_history, outlined = true) {
-            must.setText(Prefs.DEF_MUST_CONTAIN); amount.setText(Prefs.DEF_AMOUNT)
-            phone.setText(Prefs.DEF_PHONE); txid.setText(Prefs.DEF_TXID)
-            success.setText(Prefs.DEF_SUCCESS)
-        }
-
-        page.divider()
-        page.text("Tijaabi SMS", 18f, bold = true)
-        page.text("Ku dheji SMS dhab ah oo lacag la helay. Waxaad arki doontaa waxa app-ku ka fahmay. (Marka hore Kaydi.)", 12f)
-        val testSms = page.input("SMS-ka", "", MULTILINE)
-        val out = page.text("", 14f)
-        page.button("Fahan oo keliya (waxba lama diro)", R.drawable.ic_sms, outlined = true) {
-            val pr = Prefs(this)
-            val body = testSms.text.toString()
-            val (parsed, err) = SmsParser.parse(pr, body)
-            val isPay = SmsParser.isPaymentSms(pr, body)
-            out.text = if (parsed == null) "❌ $err\nLacag la helay? ${if (isPay) "Haa" else "Maya"}"
-            else {
-                val b = Db.get(this).findBundleByPrice(parsed.amount)
-                "Lacag la helay? ${if (isPay) "Haa ✅" else "Maya ❌"}\n" +
-                    "Lacagta: $${fmt(parsed.amount)}\nNumber: ${parsed.phone}\nTransaction: ${parsed.txid}\n" +
-                    "Xirmo: ${b?.name ?: "ma jirto → waiting list"}"
+        page.text("Log out", 15f, bold = true, color = C.DANGER).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8))
+            setOnClickListener {
+                MaterialAlertDialogBuilder(this@SettingsActivity).setTitle("Log out?")
+                    .setMessage("Automatic sending (SMS → bundle) keeps working, but the phone won't sync with the portal until you sign in again. Your PINs stay on this phone.")
+                    .setPositiveButton("Log out") { _, _ ->
+                        p.logout()
+                        startActivity(Intent(this@SettingsActivity, LoginActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                        finish()
+                    }.setNegativeButton("Cancel", null).show()
             }
         }
     }
