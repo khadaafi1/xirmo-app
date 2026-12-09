@@ -141,6 +141,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIntent(i: Intent?) {
         if (i?.getStringExtra("tab") == "waiting") selectTab(R.id.nav_waiting)
+        if (i?.getBooleanExtra("askPin", false) == true) askPinIfMissing()
+        val dId = i?.getLongExtra("decide", -1L) ?: -1L
+        if (dId > 0) {
+            i?.removeExtra("decide")
+            Notif.cancelPayment(this, dId)
+            val t = Db.get(this).txn(dId)
+            if (t != null && t.status == Status.WAITING) window.decorView.post { decide(t) }
+            else android.widget.Toast.makeText(this, L("This payment was already handled"), android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun selectTab(id: Int) {

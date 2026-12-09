@@ -90,7 +90,7 @@ object SyncManager {
                 .put("waiting", db.count(Status.WAITING))
                 .put("version", Config.APP_VERSION)
                 .put("role", prefs.deviceRole)
-                .put("battery", batteryLevel(app)).put("charging", batteryCharging(app))
+                .put("battery", batteryLevel(app)).put("charging", batteryCharging(app)).put("health", Health.report(app))
                 .put("balances", Balance.json(prefs))
                 .put("sims", JSONArray(SimHelper.sims(app).map { "SIM ${it.slot + 1}: ${it.carrier}" })))
             .put("audit", Audit.pending(prefs))

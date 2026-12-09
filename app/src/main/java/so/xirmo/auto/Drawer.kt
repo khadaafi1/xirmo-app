@@ -122,7 +122,7 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
 
     label("Qalabka")
     item(R.drawable.ic_settings, "Settings") { startActivity(Intent(this, SettingsActivity::class.java)) }
-    item(R.drawable.ic_check, "Ogolaanshaha (USSD, SMS…)") { startActivity(Intent(this, PermissionsActivity::class.java)) }
+    item(R.drawable.ic_check, "Setup check" + Health.problems(this).size.let { if (it > 0) "  ⚠ $it" else "" }) { startActivity(Intent(this, PermissionsActivity::class.java)) }
     item(R.drawable.ic_download, "Check update") { Updater.check(this) }
     item(R.drawable.ic_info, "Caawimaad / La xiriir") {
         MaterialAlertDialogBuilder(this)

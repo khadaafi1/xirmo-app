@@ -129,7 +129,7 @@ object Incoming {
 
         return when (d.status) {
             Status.WAITING -> {
-                Notif.waiting(ctx, "${p.phone} wuxuu soo diray $${fmt(p.amount)} — ${d.note}")
+                Notif.payment(ctx, id)
                 "Waiting list: ${d.note}"
             }
             Status.FORWARD -> {
@@ -221,6 +221,7 @@ object Incoming {
             if (payer.isBlank() || db.customerFor(payer) == null) continue
             val d = decide(ctx, prefs, db, payer, t.amount)
             db.update(t.id, d.status, "Customer registered — rechecked. ${d.note}", d.bundle?.id, d.dataPhone)
+                    if (d.status != Status.WAITING) Notif.cancelPayment(ctx, t.id)
             if (d.status != Status.WAITING) moved++
         }
         if (moved > 0) { QueueManager.kick(ctx); SyncManager.syncSoon(ctx) }

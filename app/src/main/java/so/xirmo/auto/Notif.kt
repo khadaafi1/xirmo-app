@@ -91,4 +91,72 @@ object Notif {
             NotificationManagerCompat.from(ctx).notify((System.currentTimeMillis() % 100000).toInt(), n)
         } catch (_: SecurityException) {}
     }
+
+    // ---------------- Lacag Waiting: notification leh badhamo (Send / Choose / Reject) ----------------
+    private const val GROUP = "xirmo.waiting"
+    private fun payId(txnId: Long) = 7000 + (txnId % 1500).toInt()
+
+    /** Xirmada la soo jeediyay: xirmada macmiilka (qiimaheedu = lacagta) ama xirmada keliya ee qiimahaas leh. */
+    fun suggest(ctx: Context, t: Txn): Pair<Xirmo, String>? {
+        val db = Db.get(ctx); val prefs = Prefs(ctx)
+        val payer = t.payer.ifBlank { t.phone }
+        val cust = db.customerFor(SmsParser.normalizePhone(prefs, payer))
+        val bundles = db.bundles(true)
+        val same = { b: Xirmo -> kotlin.math.abs(b.price - t.amount) < 0.001 }
+        val b = t.bundleId?.let { id -> bundles.firstOrNull { it.id == id } }
+            ?: cust?.bundleId?.let { id -> bundles.firstOrNull { it.id == id && same(it) } }
+            ?: bundles.filter(same).let { if (it.size == 1) it[0] else null }
+            ?: return null
+        return b to (cust?.dataPhone ?: t.phone)
+    }
+
+    fun payment(ctx: Context, txnId: Long) {
+        I18n.init(ctx)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val t = Db.get(ctx).txn(txnId) ?: return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH, "Waiting list", NotificationManager.IMPORTANCE_HIGH))
+        val payer = t.payer.ifBlank { t.phone }
+        val sug = try { suggest(ctx, t) } catch (e: Exception) { null }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val choose = PendingIntent.getActivity(ctx, (txnId % 100000).toInt(),
+            Intent(ctx, MainActivity::class.java).putExtra("tab", "waiting").putExtra("decide", txnId)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags)
+        fun act(action: String, code: Int) = PendingIntent.getBroadcast(ctx, (txnId % 100000).toInt() * 4 + code,
+            Intent(ctx, NotifAction::class.java).setAction(action).putExtra("txn", txnId)
+                .putExtra("bundle", sug?.first?.id ?: -1L).putExtra("phone", sug?.second ?: ""), flags)
+        val body = L("$payer paid $${fmt(t.amount)}") + (t.note.takeIf { it.isNotBlank() }?.let { " • " + L(it) } ?: "") +
+            (sug?.let { "\n" + L("Suggested: ${it.first.name} → ${it.second}") } ?: "")
+        val b = NotificationCompat.Builder(ctx, CH)
+            .setSmallIcon(R.drawable.ic_launcher_mono)
+            .setContentTitle(L("⏳ Payment waiting — $${fmt(t.amount)}"))
+            .setContentText(body.substringBefore("\n"))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(choose).setAutoCancel(true).setGroup(GROUP)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE).setPriority(NotificationCompat.PRIORITY_HIGH)
+        if (sug != null) b.addAction(0, L("✓ Send ${sug.first.name}").take(30), act(NotifAction.SEND, 1))
+        b.addAction(0, L("Choose…"), choose)
+        b.addAction(0, L("✕ Reject"), act(NotifAction.REJECT, 2))
+        try {
+            val mgr = NotificationManagerCompat.from(ctx)
+            mgr.notify(payId(txnId), b.build())
+            val waiting = Db.get(ctx).txns(Status.WAITING, 200)
+            if (waiting.size > 1) mgr.notify(6999, NotificationCompat.Builder(ctx, CH)
+                .setSmallIcon(R.drawable.ic_launcher_mono)
+                .setContentTitle(L("${waiting.size} payments waiting"))
+                .setContentText(L("$" + fmt(waiting.sumOf { it.amount }) + " total"))
+                .setGroup(GROUP).setGroupSummary(true).setAutoCancel(true)
+                .setContentIntent(PendingIntent.getActivity(ctx, 6999, Intent(ctx, MainActivity::class.java).putExtra("tab", "waiting")
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags))
+                .build())
+        } catch (_: SecurityException) {}
+    }
+
+    fun cancelPayment(ctx: Context, txnId: Long) {
+        try {
+            val mgr = NotificationManagerCompat.from(ctx); mgr.cancel(payId(txnId))
+            if (Db.get(ctx).txns(Status.WAITING, 5).isEmpty()) mgr.cancel(6999)
+        } catch (_: Exception) {}
+    }
 }

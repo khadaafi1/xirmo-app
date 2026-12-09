@@ -26,7 +26,7 @@ class PermissionsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         C.init(this)
-        page = scrollPage("Ogolaanshaha")
+        page = scrollPage("Setup check")
     }
 
     override fun onResume() {
@@ -94,39 +94,77 @@ class PermissionsActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun fixFor(key: String) {
+        when (key) {
+            "sms" -> ask(Manifest.permission.RECEIVE_SMS)
+            "ussd" -> a11yDisclosure()
+            "calls" -> ask(Manifest.permission.CALL_PHONE)
+            "sim" -> if (!granted(Manifest.permission.READ_PHONE_STATE)) ask(Manifest.permission.READ_PHONE_STATE)
+                     else android.widget.Toast.makeText(this, L("Put a SIM card in the phone"), android.widget.Toast.LENGTH_LONG).show()
+            "portal" -> { SyncManager.syncNow(this); android.widget.Toast.makeText(this, L("Syncing with the portal…"), android.widget.Toast.LENGTH_SHORT).show()
+                          page.postDelayed({ render() }, 4000) }
+            "battery" -> try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+                         catch (e: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+            "notif" -> if (Build.VERSION.SDK_INT >= 33) ask(Manifest.permission.POST_NOTIFICATIONS)
+            "pin" -> startActivity(Intent(this, MainActivity::class.java).putExtra("askPin", true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            "install" -> startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+        }
+    }
+
     private fun render() {
         page.removeAllViews()
-        val list = steps()
+        val list = Health.check(this)
         val done = list.count { it.ok }
-        val req = list.filter { it.required }
-        page.text("Diyaarinta taleefanka", 24f, bold = true).setPadding(dp(4), dp(4), 0, 0)
-        page.text("$done / ${list.size} waa diyaar. Kuwa ✱ leh waa qasab si automatic-ku u shaqeeyo.", 13f, color = C.MUTED)
-            .setPadding(dp(4), 0, 0, dp(12))
-
-        list.forEach { s ->
-            val c = page.card()
-            c.row().apply {
-                icon(s.icon, if (s.ok) C.SUCCESS else if (s.required) C.WARNING else C.MUTED, 42)
-                val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
-                t.text(s.title + if (s.required) " ✱" else "", 15f, bold = true)
-                t.text(s.why, 12f, color = C.MUTED)
-                text(if (s.ok) "✓" else "", 22f, bold = true, color = C.SUCCESS)
-            }
-            if (!s.ok) c.button("Shid", null, outlined = !s.required) { s.action() }
+        val bad = list.filter { !it.ok }
+        val badReq = bad.count { it.required }
+        // --- Score card ---
+        val sc = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14))
+            val c1 = if (badReq > 0) 0xFFB45309.toInt() else if (bad.isNotEmpty()) 0xFF1D4ED8.toInt() else 0xFF047857.toInt()
+            val c2 = if (badReq > 0) 0xFF92400E.toInt() else if (bad.isNotEmpty()) 0xFF1E3A8A.toInt() else 0xFF065F46.toInt()
+            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(c1, c2)).apply { cornerRadius = dp(22f) }
         }
-
-        if (req.all { it.ok }) {
-            page.button("Dhammaan waa diyaar — Bilow", R.drawable.ic_check) {
-                Prefs(this).setupDone = true
-                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
-                finish()
+        page.addView(sc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        sc.addView(GoalRing(this).apply { pct = done.toFloat() / list.size.coerceAtLeast(1); caption = "$done/${list.size}" },
+            LinearLayout.LayoutParams(dp(62), dp(62)).apply { marginEnd = dp(14) })
+        val st = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sc.addView(st, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        st.text(when { bad.isEmpty() -> "Everything is ready"; bad.size == 1 -> "1 thing needs fixing"; else -> "${bad.size} things need fixing" }, 17f, bold = true, color = C.WHITE)
+        st.text(when { badReq > 0 -> "Fix them so bundles are sent without stopping."; bad.isNotEmpty() -> "Required items are OK. Fix the rest for the best results."
+                       else -> "This phone is set up correctly." }, 12.5f, color = alpha(C.WHITE, 215))
+        // --- Lists ---
+        fun section(title: String, items: List<Health.Item>) {
+            if (items.isEmpty()) return
+            page.text(title, 11.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f; setPadding(dp(4), dp(14), 0, dp(2)) }
+            items.forEach { it0 ->
+                val c = page.card()
+                c.setPadding(dp(12), dp(10), dp(12), dp(10))
+                c.row().apply {
+                    val col = if (it0.ok) C.SUCCESS else if (it0.required) C.DANGER else C.WARNING
+                    addView(android.widget.TextView(context).apply {
+                        text = if (it0.ok) "✓" else "!"; textSize = 16f; gravity = android.view.Gravity.CENTER; setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(col)
+                        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(11f); setColor(alpha(col, 36)) }
+                    }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(12) })
+                    val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                    addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    t.text(it0.title, 14.5f, bold = true)
+                    t.text(it0.detail, 12f, color = C.MUTED)
+                    if (!it0.ok) addView(com.google.android.material.button.MaterialButton(context).apply {
+                        text = L("Fix"); textSize = 13f; isAllCaps = false; minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
+                        setPadding(dp(14), dp(6), dp(14), dp(6)); cornerRadius = dp(18)
+                        setOnClickListener { fixFor(it0.key) }
+                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+                }
             }
-        } else {
-            page.button("Hadhow sii wad", null, outlined = true) {
+        }
+        section("REQUIRED", list.filter { it.required })
+        section("RECOMMENDED", list.filter { !it.required })
+        page.button("Check again", R.drawable.ic_history, outlined = true) { render() }
+        if (!Prefs(this).setupDone) {
+            if (badReq == 0) page.button("Everything required is ready — Start", R.drawable.ic_check) {
                 Prefs(this).setupDone = true
-                finish()
-            }
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish()
+            } else page.button("Continue later", null, outlined = true) { Prefs(this).setupDone = true; finish() }
         }
     }
 

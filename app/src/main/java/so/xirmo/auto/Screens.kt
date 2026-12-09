@@ -64,6 +64,22 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
 
     // --- SIM-ka xirmada (beddel halkan) ---
     // SIM-ka xirmada → drawer-ka (menu) ayaa laga beddelaa
+    // Setup check: haddii wax qasab ah xun yihiin → banner casaan ah
+    Health.problems(this).let { bad ->
+        if (bad.isNotEmpty()) {
+            val w = col.card(bg = alpha(C.DANGER, 30), stroke = false)
+            w.setPadding(dp(14), dp(10), dp(12), dp(10))
+            w.isClickable = true; w.setOnClickListener { startActivity(android.content.Intent(this, PermissionsActivity::class.java)) }
+            w.row().apply {
+                icon(R.drawable.ic_warning, C.DANGER, 32)
+                val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+                t.text("Setup problem: " + bad.joinToString(", ") { it.title.substringBefore(" (") }, 13.5f, bold = true, color = C.DANGER).maxLines = 2
+                t.text(bad.first().detail, 12f, color = C.MUTED).maxLines = 1
+                text("Fix ›", 13.5f, bold = true, color = C.DANGER)
+            }
+        }
+    }
 
     // --- Ogeysiisyo / promotion (superadmin) ---
     Announce.visible(prefs).forEach { a -> Announce.card(this, col, a) { Announce.dismiss(prefs, a.id); refresh() } }
@@ -476,7 +492,7 @@ fun MainActivity.decide(t: Txn) {
                     .setPositiveButton("Haa, dir") { _, _ ->
                         if (retry) db.bumpAttempts(t.id)
                         if (reg?.isChecked == true) registerCustomer(SmsParser.normalizePhone(prefs, payer), num, b.id)
-                        db.update(t.id, Status.sendStatus(prefs), if (retry) "Dealer: dib ayaa loo diray (retry)" else "Dealer ayaa ansixiyay", b.id, num)
+                        db.update(t.id, Status.sendStatus(prefs), if (retry) "Dealer: dib ayaa loo diray (retry)" else "Dealer ayaa ansixiyay", b.id, num); Notif.cancelPayment(this, t.id)
                         Audit.log(prefs, if (retry) "retry" else "dir", "$payer $${fmt(t.amount)} → $num (${b.name})")
                         SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
                         f.dlg.dismiss()
@@ -497,7 +513,7 @@ private fun MainActivity.moreActions(t: Txn, payer: String) {
     val items = mutableListOf(
         "✓  Waa la diray (fariinta shirkadda ayaa xaqiijisay)" to {
             confirm("Calaamadee waa la diray?", "Dalabkan dib looma diri doono. Kaliya samee haddii aad hubto in xirmadu gaartay macmiilka.") {
-                db.update(t.id, Status.DONE, "Dealer: gacan ahaan waa la xaqiijiyay (waa la diray)")
+                db.update(t.id, Status.DONE, "Dealer: gacan ahaan waa la xaqiijiyay (waa la diray)"); Notif.cancelPayment(this, t.id)
                 Audit.log(prefs, "xaqiiji", "$payer $${fmt(t.amount)} — waa la diray")
                 val reply = lastUssdReply(t.note)
                 if (reply.length >= 6 && UssdErrors.explain(reply) == null) learnSuccessDialog(reply)
@@ -509,13 +525,13 @@ private fun MainActivity.moreActions(t: Txn, payer: String) {
                 android.widget.Toast.makeText(this, L("Admin-ka ha dejiyo \"Lacag celin\" (portal → Settings)"), android.widget.Toast.LENGTH_LONG).show()
             } else confirm("U celi $${fmt(t.amount)} number-ka $payer?",
                 "Lacagta waxaa lagu celinayaa USSD (${Operators.of(prefs, payer) ?: ""}) oo PIN-kaaga ah. Hubi number-ka iyo lacagta.") {
-                db.update(t.id, Status.REFUND_QUEUED, "Dealer: lacag celin")
+                db.update(t.id, Status.REFUND_QUEUED, "Dealer: lacag celin"); Notif.cancelPayment(this, t.id)
                 Audit.log(prefs, "celi+lacag", "$payer $${fmt(t.amount)}")
             }
         },
         "✕  Celi oo keliya (lacag celin la'aan)" to {
             confirm("Celi lacagtan?", "Xirmo looma diri doono, lacagtana si automatic ah looma celinayo.") {
-                db.update(t.id, Status.REJECTED, "Dealer ayaa celiyay")
+                db.update(t.id, Status.REJECTED, "Dealer ayaa celiyay"); Notif.cancelPayment(this, t.id)
                 Audit.log(prefs, "celi", "$payer $${fmt(t.amount)}")
             }
         }
