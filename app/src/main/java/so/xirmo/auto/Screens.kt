@@ -972,36 +972,39 @@ fun MainActivity.balanceCards(col: LinearLayout) {
             val has = Balance.checks(prefs).any { it.operator.equals(op, true) }
             val base = if (low) 0xFFDC2626.toInt() else OpLogo.color(prefs, op)
             val sim = SimHelper.simFor(this, op)
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
-                val hsv = FloatArray(3); android.graphics.Color.colorToHSV(base, hsv); hsv[2] = hsv[2] * 0.62f
-                background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(base, android.graphics.Color.HSVToColor(hsv))).apply { cornerRadius = dp(18f) }
-                elevation = dp(2).toFloat(); isClickable = true; pressAnim(0.97f)
+            // quiet card: company colour only as a stripe + logo (the hero stays the one bold colour)
+            val outer = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = GradientDrawable().apply { cornerRadius = dp(18f); setColor(C.CARD); setStroke(dp(1), if (low) alpha(C.DANGER, 140) else C.BORDER) }
+                clipToOutline = true; isClickable = true; pressAnim(0.97f)
                 setOnClickListener {
                     it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
                     Balance.forceAll(this@balanceCards); android.widget.Toast.makeText(this@balanceCards, L("Checking balances…"), android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
-            r.addView(card, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i == 1) marginStart = dp(10) })
+            outer.addView(View(this).apply { setBackgroundColor(base) }, LinearLayout.LayoutParams(dp(4), MATCH))
+            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(12), dp(12), dp(12)) }
+            outer.addView(card, LinearLayout.LayoutParams(0, WRAP, 1f))
+            r.addView(outer, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i == 1) marginStart = dp(10) })
             val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             card.addView(top)
             top.addView(TextView(this).apply {
-                text = op.filter { it.isLetter() }.take(2).uppercase(); textSize = 12f; gravity = Gravity.CENTER
-                setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(base)
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.WHITE) }
+                text = op.filter { it.isLetter() }.take(2).uppercase(); textSize = 11.5f; gravity = Gravity.CENTER
+                setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(C.WHITE)
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(base) }
             }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(8) })
             val nm = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             top.addView(nm, LinearLayout.LayoutParams(0, WRAP, 1f))
-            nm.text(op.replaceFirstChar { it.uppercase() }, 13.5f, bold = true, color = C.WHITE).maxLines = 1
-            nm.text(sim?.let { "SIM ${it.slot + 1}" } ?: "No SIM here", 11f, color = alpha(C.WHITE, 200)).maxLines = 1
-            card.text(Balance.valueText(prefs, op), 22f, bold = true, color = C.WHITE).apply { setPadding(0, dp(10), 0, 0); maxLines = 1 }
+            nm.text(op.replaceFirstChar { it.uppercase() }, 13.5f, bold = true, color = C.TEXT).maxLines = 1
+            nm.text(sim?.let { "SIM ${it.slot + 1}" } ?: "No SIM here", 11f, color = C.MUTED).maxLines = 1
+            card.text(Balance.valueText(prefs, op), 22f, bold = true, color = if (low) C.DANGER else C.TEXT).apply { setPadding(0, dp(10), 0, 0); maxLines = 1 }
             val t = Balance.time(prefs, op)
             card.text(when {
                 low -> "⚠ Low — top up"
                 !has -> "Balance check not set"
                 t > 0 -> "Checked " + agoText(System.currentTimeMillis() - t)
                 else -> "Not checked yet"
-            }, 11f, bold = low, color = alpha(C.WHITE, 215)).maxLines = 1
+            }, 11f, bold = low, color = if (low) C.DANGER else C.MUTED).maxLines = 1
         }
         if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(10) })
     }
@@ -1051,8 +1054,9 @@ fun MainActivity.autoControl(col: LinearLayout) {
     // Shid / dami
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14))
-        background = GradientDrawable().apply { cornerRadius = dp(18f); setColor(if (on) alpha(C.SUCCESS, if (C.dark) 40 else 22) else alpha(C.DANGER, if (C.dark) 40 else 20))
-            setStroke(dp(1), alpha(if (on) C.SUCCESS else C.DANGER, 90)) }
+        // neutral card; only the status word + dot carry the colour (green = ON, red = OFF)
+        background = GradientDrawable().apply { cornerRadius = dp(18f); setColor(C.CARD)
+            setStroke(dp(1), if (on) C.BORDER else alpha(C.DANGER, 120)) }
         layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) }
     }
     col.addView(card)
@@ -1061,7 +1065,12 @@ fun MainActivity.autoControl(col: LinearLayout) {
     top.icon(if (on) R.drawable.ic_check else R.drawable.ic_warning, if (on) C.SUCCESS else C.DANGER, 40)
     val tt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     top.addView(tt, LinearLayout.LayoutParams(0, WRAP, 1f))
-    tt.text(if (on) "Automatic: SHIDAN" else "Automatic: DANSAN", 16f, bold = true, color = if (on) C.SUCCESS else C.DANGER)
+    tt.addView(TextView(this).apply {
+        val st = if (on) "ON" else "OFF"; val col = if (on) C.SUCCESS else C.DANGER
+        text = android.text.SpannableStringBuilder(L("Automatic") + "  ● " + st).apply {
+            setSpan(android.text.style.ForegroundColorSpan(col), length - st.length - 2, length, 0) }
+        textSize = 16f; setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(C.TEXT)
+    })
     tt.text(if (on) "Lacag kasta → xirmo si toos ah ayaa loo diraa" else "Xirmo lama dirayo — lacagaha waxay galayaan Waiting", 12f, color = C.MUTED)
     top.addView(com.google.android.material.materialswitch.MaterialSwitch(this).apply {
         isChecked = on

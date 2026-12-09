@@ -5,9 +5,9 @@
     <color name="primary_container">#DBE7FF</color>
     <color name="on_primary_container">#172554</color>
     <color name="accent">#3B82F6</color>
-    <color name="bg">#F5F8FF</color>
+    <color name="bg">#F4F6FB</color>
     <color name="surface">#FFFFFF</color>
-    <color name="on_bg">#0B1B3F</color>
+    <color name="on_bg">#0F172A</color>
     <color name="nav_bg">#FFFFFF</color>
     <color name="nav_icon">#94A3B8</color>
     <color name="nav_icon_on">#1E3A8A</color>

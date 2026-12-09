@@ -1,16 +1,16 @@
 <resources>
-    <color name="primary">#93C5FD</color>
-    <color name="primary_dark">#0A1020</color>
-    <color name="primary_container">#1E2F5C</color>
+    <color name="primary">#60A5FA</color>
+    <color name="primary_dark">#0B1220</color>
+    <color name="primary_container">#1E3A8A</color>
     <color name="on_primary_container">#DBE7FF</color>
     <color name="accent">#60A5FA</color>
-    <color name="bg">#0A1020</color>
-    <color name="surface">#111A2E</color>
-    <color name="on_bg">#E5ECFF</color>
-    <color name="nav_bg">#111A2E</color>
-    <color name="nav_icon">#7C8BA8</color>
-    <color name="nav_icon_on">#0A1020</color>
-    <color name="fab_icon">#0A1020</color>
-    <color name="splash_bg">#0A1020</color>
-    <color name="on_primary">#0A1020</color>
+    <color name="bg">#0B1220</color>
+    <color name="surface">#131C2F</color>
+    <color name="on_bg">#E8EEFC</color>
+    <color name="nav_bg">#131C2F</color>
+    <color name="nav_icon">#94A3B8</color>
+    <color name="nav_icon_on">#0B1220</color>
+    <color name="fab_icon">#0B1220</color>
+    <color name="splash_bg">#0B1220</color>
+    <color name="on_primary">#0B1220</color>
 </resources>

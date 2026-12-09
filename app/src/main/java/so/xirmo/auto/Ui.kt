@@ -65,15 +65,17 @@ object C {
                 android.content.res.Configuration.UI_MODE_NIGHT_YES
         }
         if (dark) {
-            PRIMARY = 0xFF93C5FD.toInt(); PRIMARY2 = 0xFF3B82F6.toInt(); SUCCESS = 0xFF34D399.toInt(); WARNING = 0xFFFBBF24.toInt()
-            DANGER = 0xFFF87171.toInt(); INFO = 0xFF38BDF8.toInt(); PURPLE = 0xFFC084FC.toInt()
-            TEXT = 0xFFE5ECFF.toInt(); MUTED = 0xFF8D9BB8.toInt(); BORDER = 0xFF1F2B45.toInt(); CARD = 0xFF111A2E.toInt()
-            BG = 0xFF0A1020.toInt(); ROSE = 0xFF16223D.toInt(); ACCENT = 0xFF60A5FA.toInt()
+            // "Dark degan": one blue, quiet cards; green = ON/sent, amber = waiting, red = problem
+            PRIMARY = 0xFF60A5FA.toInt(); PRIMARY2 = 0xFF2563EB.toInt(); SUCCESS = 0xFF34D399.toInt(); WARNING = 0xFFFBBF24.toInt()
+            DANGER = 0xFFF87171.toInt(); INFO = 0xFF60A5FA.toInt(); PURPLE = 0xFFC084FC.toInt()
+            TEXT = 0xFFE8EEFC.toInt(); MUTED = 0xFF94A3B8.toInt(); BORDER = 0xFF22304D.toInt(); CARD = 0xFF131C2F.toInt()
+            BG = 0xFF0B1220.toInt(); ROSE = 0xFF16223D.toInt(); ACCENT = 0xFF60A5FA.toInt()
         } else {
-            PRIMARY = 0xFF1E3A8A.toInt(); PRIMARY2 = 0xFF2563EB.toInt(); SUCCESS = 0xFF10B981.toInt(); WARNING = 0xFFF59E0B.toInt()
-            DANGER = 0xFFEF4444.toInt(); INFO = 0xFF0EA5E9.toInt(); PURPLE = 0xFFA855F7.toInt()
-            TEXT = 0xFF0B1B3F.toInt(); MUTED = 0xFF64748B.toInt(); BORDER = 0xFFE2E8F5.toInt(); CARD = 0xFFFFFFFF.toInt()
-            BG = 0xFFF5F8FF.toInt(); ROSE = 0xFFEAF1FF.toInt(); ACCENT = 0xFF3B82F6.toInt()
+            // "Light nadiif": white cards on a soft grey-blue, navy brand, darker text for daylight
+            PRIMARY = 0xFF1E3A8A.toInt(); PRIMARY2 = 0xFF1D4ED8.toInt(); SUCCESS = 0xFF059669.toInt(); WARNING = 0xFFD97706.toInt()
+            DANGER = 0xFFDC2626.toInt(); INFO = 0xFF1D4ED8.toInt(); PURPLE = 0xFF9333EA.toInt()
+            TEXT = 0xFF0F172A.toInt(); MUTED = 0xFF5B6B82.toInt(); BORDER = 0xFFE3E8F2.toInt(); CARD = 0xFFFFFFFF.toInt()
+            BG = 0xFFF4F6FB.toInt(); ROSE = 0xFFEAF1FF.toInt(); ACCENT = 0xFF1D4ED8.toInt()
         }
     }
 }
