@@ -71,8 +71,12 @@ data class Customer(
     /** active | inactive | blocked — kaliya "active" ayaa automatic loo diraa */
     val status: String = "active",
     /** Several bundles, one per price: the amount they send picks one (e.g. $0.50 → 1GB, $1 → 3 days). */
-    val bundleIds: List<Long> = listOfNotNull(bundleId)
+    val bundleIds: List<Long> = listOfNotNull(bundleId),
+    /** Special prices set by the admin: bundleId → (price they pay, reason). */
+    val prices: Map<Long, Pair<Double, String>> = emptyMap()
 ) {
+    /** What this customer pays for this bundle. */
+    fun priceOf(b: Xirmo): Double = prices[b.id]?.first ?: b.price
     val key: String get() = custId.ifBlank { "p:$payPhone" }
     /** All the customer's bundles (old rows only have bundleId). */
     val allBundles: List<Long> get() = bundleIds.ifEmpty { listOfNotNull(bundleId) }
@@ -81,9 +85,23 @@ data class Customer(
 /** Macmiil oo dhan (numbarada lacagta oo la isku geeyay). */
 data class CustomerGroup(val key: String, val custId: String, val name: String, val dataPhone: String,
                          val bundleId: Long?, val payPhones: List<String>, val status: String = "active",
-                         val bundleIds: List<Long> = listOfNotNull(bundleId))
+                         val bundleIds: List<Long> = listOfNotNull(bundleId),
+                         val prices: Map<Long, Pair<Double, String>> = emptyMap()) {
+    fun priceOf(b: Xirmo): Double = prices[b.id]?.first ?: b.price
+}
 
-class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 8) {
+/** {"13":{"p":9,"r":"Family"}} ⇄ map */
+fun pricesFromJson(s: String?): Map<Long, Pair<Double, String>> = try {
+    val o = org.json.JSONObject(s ?: "")
+    o.keys().asSequence().mapNotNull { k -> val v = o.optJSONObject(k) ?: return@mapNotNull null
+        val id = k.toLongOrNull() ?: return@mapNotNull null; val p = v.optDouble("p", 0.0)
+        if (p > 0) id to (p to v.optString("r")) else null }.toMap()
+} catch (e: Exception) { emptyMap() }
+fun pricesToJson(m: Map<Long, Pair<Double, String>>): org.json.JSONObject = org.json.JSONObject().apply {
+    m.forEach { (id, v) -> put(id.toString(), org.json.JSONObject().put("p", v.first).put("r", v.second)) }
+}
+
+class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 9) {
 
     companion object {
         @Volatile private var inst: Db? = null
@@ -115,7 +133,7 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
 
     private fun createCustomers(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS customers(pay_phone TEXT PRIMARY KEY, data_phone TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', " +
-            "bundle_id INTEGER, cust_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', bundle_ids TEXT NOT NULL DEFAULT '')")
+            "bundle_id INTEGER, cust_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', bundle_ids TEXT NOT NULL DEFAULT '', prices TEXT NOT NULL DEFAULT '')")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -143,6 +161,11 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
             if ("bundle_ids" !in cols) db.execSQL("ALTER TABLE customers ADD COLUMN bundle_ids TEXT NOT NULL DEFAULT ''")
             db.execSQL("UPDATE customers SET bundle_ids=CAST(bundle_id AS TEXT) WHERE bundle_id IS NOT NULL AND bundle_ids=''")
         }
+        if (oldVersion < 9) {
+            val cols = db.rawQuery("PRAGMA table_info(customers)", null).use { c ->
+                val out = HashSet<String>(); while (c.moveToNext()) out.add(c.getString(1)); out }
+            if ("prices" !in cols) db.execSQL("ALTER TABLE customers ADD COLUMN prices TEXT NOT NULL DEFAULT ''")
+        }
     }
 
     // ---------- Macaamiisha: number-ka lacagta → number-ka datada ----------
@@ -151,9 +174,10 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         getString(0), getString(1), getString(2), if (isNull(3)) null else getLong(3), getString(4) ?: "",
         (if (columnCount > 5) getString(5) else null) ?: "active",
         ((if (columnCount > 6) getString(6) else null) ?: "").split(",").mapNotNull { it.trim().toLongOrNull() }
-            .ifEmpty { if (isNull(3)) emptyList() else listOf(getLong(3)) })
+            .ifEmpty { if (isNull(3)) emptyList() else listOf(getLong(3)) },
+        pricesFromJson(if (columnCount > 7) getString(7) else null))
 
-    private val custCols = "pay_phone,data_phone,name,bundle_id,cust_id,status,bundle_ids"
+    private val custCols = "pay_phone,data_phone,name,bundle_id,cust_id,status,bundle_ids,prices"
 
     fun customerFor(payPhone: String): Customer? =
         readableDatabase.rawQuery(
@@ -166,7 +190,7 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
 
     fun customerGroups(): List<CustomerGroup> = customers().groupBy { it.key }.map { (k, rows) ->
         val f = rows.first()
-        CustomerGroup(k, f.custId, f.name, f.dataPhone, f.allBundles.firstOrNull(), rows.map { it.payPhone }, f.status, f.allBundles)
+        CustomerGroup(k, f.custId, f.name, f.dataPhone, f.allBundles.firstOrNull(), rows.map { it.payPhone }, f.status, f.allBundles, f.prices)
     }.sortedWith(compareBy({ it.name.ifBlank { "~" }.lowercase() }, { it.dataPhone }))
 
     private fun ContentValues.putCustomer(c: Customer) {
@@ -174,6 +198,7 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         val ids = c.allBundles
         if (ids.isNotEmpty()) put("bundle_id", ids.first()) else putNull("bundle_id")
         put("bundle_ids", ids.joinToString(","))
+        put("prices", if (c.prices.isEmpty()) "" else pricesToJson(c.prices).toString())
         put("cust_id", c.custId); put("status", c.status)
     }
 

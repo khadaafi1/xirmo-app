@@ -179,7 +179,8 @@ object Incoming {
         val dataOp = Operators.of(prefs, dataPhone)
         // Xirmada macmiilka (haddii lacagtu la mid tahay qiimaheeda) → iyada; haddii kale lacagta ayaa go'aamisa
         // the customer's bundle for THIS amount (a customer can have several, one per price)
-        val pref = cust?.allBundles?.mapNotNull { db.bundle(it) }?.firstOrNull { it.active && kotlin.math.abs(it.price - amount) < 0.001 }
+        // (their special price counts: $9 → Bulaal Bille $10 for this customer only)
+        val pref = cust?.allBundles?.mapNotNull { db.bundle(it) }?.firstOrNull { it.active && kotlin.math.abs(cust.priceOf(it) - amount) < 0.001 }
         val cands = if (pref != null) listOf(pref) else db.bundlesByPrice(amount, dataOp)
         val b = pref ?: cands.firstOrNull()
         val custNote = cust?.let { "Paid from $payer → data: $dataPhone (${it.name.ifBlank { "saved customer" }})" +

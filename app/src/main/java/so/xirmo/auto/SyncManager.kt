@@ -226,7 +226,8 @@ object SyncManager {
                     ?: listOfNotNull(bid)
                 Customer(SmsParser.normalizePhone(prefs, c.optString("payPhone")),
                     SmsParser.normalizePhone(prefs, c.optString("dataPhone")), c.optString("name"),
-                    ids.firstOrNull(), c.optString("id"), c.optString("status").ifBlank { "active" }, ids)
+                    ids.firstOrNull(), c.optString("id"), c.optString("status").ifBlank { "active" }, ids,
+                    pricesFromJson(c.optJSONObject("prices")?.toString()))
             })
             try { Incoming.recheckUnregistered(app) } catch (e: Exception) { }
         }

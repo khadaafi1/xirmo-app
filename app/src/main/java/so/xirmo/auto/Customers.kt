@@ -45,12 +45,15 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
             t.text("📶 Data: ${g.dataPhone}" + (Operators.of(Prefs(context), g.dataPhone)?.let { " ($it)" } ?: ""), 13f)
             val pays = g.payPhones.filter { it != g.dataPhone }
             if (pays.isNotEmpty()) t.text("💵 Lacag: ${pays.joinToString(", ")}", 12f, color = C.MUTED)
-            val bs = g.bundleIds.mapNotNull { names[it] }.sortedBy { it.price }
+            val bs = g.bundleIds.mapNotNull { names[it] }.sortedBy { g.priceOf(it) }
+            if (g.prices.isNotEmpty()) t.pill("🏷 Discount", C.SUCCESS)
             if (bs.isNotEmpty()) {
                 val wrap = com.google.android.material.chip.ChipGroup(context).apply { chipSpacingVertical = dp(2) }
                 bs.forEach { b -> wrap.addView(com.google.android.material.chip.Chip(context).apply {
-                    text = "$${fmt(b.price)} → ${b.name}"; textSize = 12f; isClickable = false; chipMinHeight = dp(28f)
-                    chipBackgroundColor = android.content.res.ColorStateList.valueOf(alpha(C.INFO, if (C.dark) 50 else 30)); setTextColor(C.TEXT)
+                    val sp = g.prices[b.id]
+                    text = "$${fmt(g.priceOf(b))} → ${b.name}" + (sp?.let { " (−$${fmt(Math.round((b.price - it.first) * 100) / 100.0)})" } ?: "")
+                    textSize = 12f; isClickable = false; chipMinHeight = dp(28f)
+                    chipBackgroundColor = android.content.res.ColorStateList.valueOf(alpha(if (sp != null) C.SUCCESS else C.INFO, if (C.dark) 50 else 30)); setTextColor(C.TEXT)
                     chipStrokeWidth = 0f }) }
                 t.addView(wrap)
             } else t.text("Bundle by amount", 12f, color = C.MUTED)
@@ -91,6 +94,9 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     val ops = bundles.map { it.operator.ifBlank { "Other" } }.distinct()
     var tab = bundles.firstOrNull { it.id in sel }?.operator?.ifBlank { "Other" } ?: ops.firstOrNull() ?: ""
     var status = g?.status ?: "active"
+    val isAdmin = prefs.userRole == "admin"
+    val prices = (g?.prices ?: emptyMap()).toMutableMap()
+    fun eff(b: Xirmo) = prices[b.id]?.first ?: b.price
 
     val f = FormSheet(this, if (g == null) "New customer" else "Edit customer", "3 quick steps", R.drawable.ic_people, C.PRIMARY2)
     fun step(n: Int, t: String, hint: String = "") = f.body.row().apply {
@@ -155,6 +161,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     f.body.addView(listBox); f.body.addView(sum)
     fun rounded(fill: Int, stroke: Int, w: Int = 1) = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(13f); setColor(fill); setStroke(dp(w), stroke) }
     lateinit var render: () -> Unit
+    lateinit var specialPrice: (Xirmo) -> Unit
     render = {
         tabs.removeAllViews()
         ops.forEach { op ->
@@ -169,10 +176,10 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
             }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = dp(6) })
         }
         listBox.removeAllViews()
-        val taken = sel.mapNotNull { id -> bundles.firstOrNull { it.id == id } }.associateBy { "%.2f".format(it.price) }
+        val taken = sel.mapNotNull { id -> bundles.firstOrNull { it.id == id } }.associateBy { "%.2f".format(eff(it)) }
         bundles.filter { it.operator.ifBlank { "Other" } == tab }.sortedWith(compareBy({ it.price }, { it.name.lowercase() })).forEach { b ->
             val on = b.id in sel
-            val other = taken["%.2f".format(b.price)]?.takeIf { it.id != b.id }
+            val other = taken["%.2f".format(eff(b))]?.takeIf { it.id != b.id }
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(10), dp(9), dp(12), dp(9))
@@ -187,18 +194,69 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
             val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             r.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
             t.text(b.name, 14.5f, bold = true).setPadding(0, 0, 0, 0)
-            t.text(if (other != null) "$${fmt(b.price)} already taken by ${other.name}" else f.bMeta(b).ifBlank { b.operator }, 12f, color = C.MUTED).setPadding(0, 0, 0, 0)
-            r.text("$" + fmt(b.price), 14.5f, bold = true, color = C.PRIMARY)
+            t.text(if (other != null) "$${fmt(eff(b))} already used by ${other.name}" else f.bMeta(b).ifBlank { b.operator }, 12f, color = C.MUTED).setPadding(0, 0, 0, 0)
+            val sp = if (on) prices[b.id] else null
+            r.text(if (sp != null) "$" + fmt(sp.first) else "$" + fmt(b.price), 14.5f, bold = true, color = if (sp != null) C.SUCCESS else C.PRIMARY)
             if (other == null) r.setOnClickListener {
                 it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
-                if (on) sel.remove(b.id) else sel.add(b.id); render() }
-            listBox.addView(r, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
+                if (on) { sel.remove(b.id); prices.remove(b.id) } else sel.add(b.id); render() }
+            val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = r.background }
+            r.background = null
+            outer.addView(r)
+            // special price (typed by hand, admin only)
+            if (on && (sp != null || isAdmin)) {
+                val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(42), 0, dp(12), dp(9)) }
+                outer.addView(line)
+                if (sp != null) {
+                    val d = b.price - sp.first
+                    line.text("Their price $${fmt(sp.first)}  •  −$${fmt(Math.round(d * 100) / 100.0)} (${Math.round(d / b.price * 100)}%)" +
+                        (if (sp.second.isNotBlank()) "  •  ${sp.second}" else "") + "  (normal $${fmt(b.price)})", 12.5f, bold = true, color = C.SUCCESS)
+                        .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+                    if (isAdmin) line.text("Edit", 12.5f, bold = true, color = C.PRIMARY).setOnClickListener { specialPrice(b) }
+                } else line.text("＋ Special price for ${name.text.toString().trim().ifBlank { L("this customer") }}", 13f, bold = true, color = C.PRIMARY)
+                    .setOnClickListener { specialPrice(b) }
+            }
+            listBox.addView(outer, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
         }
         if (listBox.childCount == 0) listBox.text("No bundles for this company", 13f, color = C.MUTED)
         val nm = name.text.toString().trim().ifBlank { L("the customer") }
-        val picked = sel.mapNotNull { id -> bundles.firstOrNull { it.id == id } }.sortedBy { it.price }
+        val picked = sel.mapNotNull { id -> bundles.firstOrNull { it.id == id } }.sortedBy { eff(it) }
         sum.text = if (picked.isEmpty()) L("No bundle ticked — the amount they send decides the bundle.")
-            else picked.joinToString("\n") { "When $nm sends $${fmt(it.price)} → ${it.name}" } + "\n" + L("Any other amount → the bundle with that price")
+            else picked.joinToString("\n") { b -> "When $nm sends $${fmt(eff(b))} → ${b.name}" +
+                (prices[b.id]?.let { " (−$${fmt(Math.round((b.price - it.first) * 100) / 100.0)}" + (if (it.second.isNotBlank()) " • ${it.second}" else "") + ")" } ?: "") } +
+                "\n" + L("Any other amount → the bundle with that price")
+    }
+    /** Admin types the price this customer pays for this bundle + a reason. */
+    specialPrice = { b ->
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(6), dp(22), 0) }
+        val inp = android.widget.EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL; hint = L("Their price, e.g. ${fmt(b.price * 0.9)}")
+            setText(prices[b.id]?.first?.let { fmt(it) } ?: "") }
+        box.addView(inp, LinearLayout.LayoutParams(MATCH, WRAP))
+        box.text("Normal price: $${fmt(b.price)}", 12.5f, color = C.MUTED)
+        val reasons = listOf("Family", "Reseller", "Staff", "Promo")
+        val cg = com.google.android.material.chip.ChipGroup(this).apply { isSingleSelection = true }
+        reasons.forEach { r -> cg.addView(com.google.android.material.chip.Chip(this).apply {
+            id = android.view.View.generateViewId(); text = r; isCheckable = true; isChecked = prices[b.id]?.second == r }) }
+        box.addView(cg)
+        val d = MaterialAlertDialogBuilder(this).setTitle(L("Special price • ${b.name}")).setView(box)
+            .setPositiveButton(L("Save"), null).setNegativeButton(L("Cancel"), null)
+            .apply { if (prices.containsKey(b.id)) setNeutralButton(L("Remove")) { _, _ -> prices.remove(b.id); render() } }.show()
+        d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val p = inp.text.toString().replace(",", ".").toDoubleOrNull()
+            val clash = p?.let { pv -> sel.mapNotNull { id -> bundles.firstOrNull { it.id == id } }
+                .firstOrNull { it.id != b.id && kotlin.math.abs(eff(it) - pv) < 0.001 } }
+            when {
+                p == null || p <= 0 -> inp.error = L("Enter a price, e.g. ${fmt(b.price * 0.9)}")
+                p >= b.price - 0.0001 -> inp.error = L("Must be lower than $${fmt(b.price)}")
+                clash != null -> inp.error = L("$${fmt(p)} is already used by ${clash.name}")
+                else -> {
+                    val r = cg.findViewById<com.google.android.material.chip.Chip>(cg.checkedChipId)?.text?.toString() ?: ""
+                    prices[b.id] = (Math.round(p * 100) / 100.0) to r; render(); d.dismiss()
+                }
+            }
+        }
+        inp.requestFocus()
     }
     render()
 
@@ -235,9 +293,11 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
                 val ids = sel.toList()
                 val id = g?.custId?.ifBlank { null } ?: UUID.randomUUID().toString().take(8)
                 val nm = name.text.toString().trim()
-                db.saveCustomerGroup(g?.key, payers.map { Customer(it, dp0, nm, ids.firstOrNull(), id, status, ids) })
+                val keep = prices.filterKeys { it in ids }
+                db.saveCustomerGroup(g?.key, payers.map { Customer(it, dp0, nm, ids.firstOrNull(), id, status, ids, keep) })
                 queueCustomerOp(prefs, JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", dp0).put("status", status)
                     .put("bundleId", ids.firstOrNull() ?: "").put("bundleIds", JSONArray(ids)).put("payPhones", JSONArray(payers))
+                    .apply { if (isAdmin) put("prices", pricesToJson(keep)) }
                     .apply { if (g != null && g.custId.isBlank()) put("oldPayPhones", JSONArray(g.payPhones)) })
                 Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dp0" + (if (ids.isNotEmpty()) " (bundles ${ids.joinToString(",")})" else ""))
                 val moved = try { Incoming.recheckUnregistered(this) } catch (e: Exception) { 0 }

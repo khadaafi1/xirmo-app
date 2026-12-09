@@ -382,6 +382,11 @@ fun MainActivity.txnRow(
     val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
     r.addView(right, LinearLayout.LayoutParams(WRAP, WRAP))
     right.text("$" + fmt(t.amount), 16f, bold = true).gravity = Gravity.END
+    // sold at a customer's special price → show the discount
+    if (t.status == Status.DONE && t.amount > 0) t.bundleId?.let { Db.get(this).bundle(it) }?.let { b ->
+        val d = b.price - t.amount
+        if (d > 0.004) right.text("−$" + fmt(Math.round(d * 100) / 100.0) + " discount", 11.5f, bold = true, color = C.SUCCESS).gravity = Gravity.END
+    }
     right.pill(label, color)
 }
 
@@ -909,7 +914,7 @@ fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Lo
         if (cust.allBundles.any { id -> db.bundle(id)?.let { kotlin.math.abs(it.price - b.price) < 0.001 } == true }) return
         val grp = db.customerGroups().firstOrNull { it.key == cust.key } ?: return
         val ids = grp.bundleIds + b.id
-        db.saveCustomerGroup(grp.key, grp.payPhones.map { Customer(it, grp.dataPhone, grp.name, ids.first(), grp.custId, grp.status, ids) })
+        db.saveCustomerGroup(grp.key, grp.payPhones.map { Customer(it, grp.dataPhone, grp.name, ids.first(), grp.custId, grp.status, ids, grp.prices) })
         val arr = try { org.json.JSONArray(prefs.pendingCustomerOps) } catch (e: Exception) { org.json.JSONArray() }
         arr.put(org.json.JSONObject().put("op", "save").put("id", grp.custId).put("name", grp.name).put("dataPhone", grp.dataPhone).put("status", grp.status)
             .put("bundleId", ids.first()).put("bundleIds", org.json.JSONArray(ids)).put("payPhones", org.json.JSONArray(grp.payPhones)))
