@@ -222,9 +222,11 @@ object SyncManager {
             db.replaceCustomers((0 until arr.length()).map { i ->
                 val c = arr.getJSONObject(i)
                 val bid = c.optString("bundleId").toLongOrNull()
+                val ids = c.optJSONArray("bundleIds")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).toLongOrNull() } }
+                    ?: listOfNotNull(bid)
                 Customer(SmsParser.normalizePhone(prefs, c.optString("payPhone")),
                     SmsParser.normalizePhone(prefs, c.optString("dataPhone")), c.optString("name"),
-                    bid, c.optString("id"), c.optString("status").ifBlank { "active" })
+                    ids.firstOrNull(), c.optString("id"), c.optString("status").ifBlank { "active" }, ids)
             })
             try { Incoming.recheckUnregistered(app) } catch (e: Exception) { }
         }

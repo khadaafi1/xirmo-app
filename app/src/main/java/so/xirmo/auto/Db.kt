@@ -69,16 +69,21 @@ data class Customer(
     val payPhone: String, val dataPhone: String, val name: String,
     val bundleId: Long? = null, val custId: String = "",
     /** active | inactive | blocked — kaliya "active" ayaa automatic loo diraa */
-    val status: String = "active"
+    val status: String = "active",
+    /** Several bundles, one per price: the amount they send picks one (e.g. $0.50 → 1GB, $1 → 3 days). */
+    val bundleIds: List<Long> = listOfNotNull(bundleId)
 ) {
     val key: String get() = custId.ifBlank { "p:$payPhone" }
+    /** All the customer's bundles (old rows only have bundleId). */
+    val allBundles: List<Long> get() = bundleIds.ifEmpty { listOfNotNull(bundleId) }
 }
 
 /** Macmiil oo dhan (numbarada lacagta oo la isku geeyay). */
 data class CustomerGroup(val key: String, val custId: String, val name: String, val dataPhone: String,
-                         val bundleId: Long?, val payPhones: List<String>, val status: String = "active")
+                         val bundleId: Long?, val payPhones: List<String>, val status: String = "active",
+                         val bundleIds: List<Long> = listOfNotNull(bundleId))
 
-class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 7) {
+class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 8) {
 
     companion object {
         @Volatile private var inst: Db? = null
@@ -110,7 +115,7 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
 
     private fun createCustomers(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS customers(pay_phone TEXT PRIMARY KEY, data_phone TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', " +
-            "bundle_id INTEGER, cust_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active')")
+            "bundle_id INTEGER, cust_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', bundle_ids TEXT NOT NULL DEFAULT '')")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -132,31 +137,43 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
                 val out = HashSet<String>(); while (c.moveToNext()) out.add(c.getString(1)); out }
             if ("status" !in cols) db.execSQL("ALTER TABLE customers ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
         }
+        if (oldVersion < 8) {
+            val cols = db.rawQuery("PRAGMA table_info(customers)", null).use { c ->
+                val out = HashSet<String>(); while (c.moveToNext()) out.add(c.getString(1)); out }
+            if ("bundle_ids" !in cols) db.execSQL("ALTER TABLE customers ADD COLUMN bundle_ids TEXT NOT NULL DEFAULT ''")
+            db.execSQL("UPDATE customers SET bundle_ids=CAST(bundle_id AS TEXT) WHERE bundle_id IS NOT NULL AND bundle_ids=''")
+        }
     }
 
     // ---------- Macaamiisha: number-ka lacagta → number-ka datada ----------
 
     private fun android.database.Cursor.toCustomer() = Customer(
         getString(0), getString(1), getString(2), if (isNull(3)) null else getLong(3), getString(4) ?: "",
-        (if (columnCount > 5) getString(5) else null) ?: "active")
+        (if (columnCount > 5) getString(5) else null) ?: "active",
+        ((if (columnCount > 6) getString(6) else null) ?: "").split(",").mapNotNull { it.trim().toLongOrNull() }
+            .ifEmpty { if (isNull(3)) emptyList() else listOf(getLong(3)) })
+
+    private val custCols = "pay_phone,data_phone,name,bundle_id,cust_id,status,bundle_ids"
 
     fun customerFor(payPhone: String): Customer? =
         readableDatabase.rawQuery(
-            "SELECT pay_phone,data_phone,name,bundle_id,cust_id,status FROM customers WHERE pay_phone=?", arrayOf(payPhone)
+            "SELECT $custCols FROM customers WHERE pay_phone=?", arrayOf(payPhone)
         ).use { c -> if (c.moveToFirst()) c.toCustomer() else null }
 
     fun customers(): List<Customer> =
-        readableDatabase.rawQuery("SELECT pay_phone,data_phone,name,bundle_id,cust_id,status FROM customers ORDER BY name, data_phone", null)
+        readableDatabase.rawQuery("SELECT $custCols FROM customers ORDER BY name, data_phone", null)
             .use { c -> val out = ArrayList<Customer>(); while (c.moveToNext()) out.add(c.toCustomer()); out }
 
     fun customerGroups(): List<CustomerGroup> = customers().groupBy { it.key }.map { (k, rows) ->
         val f = rows.first()
-        CustomerGroup(k, f.custId, f.name, f.dataPhone, f.bundleId, rows.map { it.payPhone }, f.status)
+        CustomerGroup(k, f.custId, f.name, f.dataPhone, f.allBundles.firstOrNull(), rows.map { it.payPhone }, f.status, f.allBundles)
     }.sortedWith(compareBy({ it.name.ifBlank { "~" }.lowercase() }, { it.dataPhone }))
 
     private fun ContentValues.putCustomer(c: Customer) {
         put("pay_phone", c.payPhone); put("data_phone", c.dataPhone); put("name", c.name)
-        if (c.bundleId != null) put("bundle_id", c.bundleId) else putNull("bundle_id")
+        val ids = c.allBundles
+        if (ids.isNotEmpty()) put("bundle_id", ids.first()) else putNull("bundle_id")
+        put("bundle_ids", ids.joinToString(","))
         put("cust_id", c.custId); put("status", c.status)
     }
 
@@ -418,6 +435,13 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
             }
             db.execSQL("UPDATE txns SET bundle_id=-bundle_id WHERE bundle_id<0")
             db.execSQL("UPDATE customers SET bundle_id=-bundle_id WHERE bundle_id<0")
+            // several bundles per customer: remap inside the list too
+            val rows = db.rawQuery("SELECT pay_phone,bundle_ids FROM customers WHERE bundle_ids<>''", null).use { c ->
+                val out = ArrayList<Pair<String, String>>(); while (c.moveToNext()) out.add(c.getString(0) to c.getString(1)); out }
+            for ((pay, ids) in rows) {
+                val n = ids.split(",").mapNotNull { it.trim().toLongOrNull() }.map { map[it] ?: it }.joinToString(",")
+                if (n != ids) db.execSQL("UPDATE customers SET bundle_ids=? WHERE pay_phone=?", arrayOf<Any>(n, pay))
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()

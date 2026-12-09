@@ -145,7 +145,7 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
     private val kindName = listOf("Data", "Voice", "Unlimited", "Other")
     private val kindIcon = listOf(R.drawable.ic_globe, R.drawable.ic_phone_call, R.drawable.ic_infinity, R.drawable.ic_package)
     private val kindColor = listOf(0xFF2563EB.toInt(), 0xFF7C3AED.toInt(), 0xFF059669.toInt(), 0xFF64748B.toInt())
-    private fun bMeta(b: Xirmo): String {
+    fun bMeta(b: Xirmo): String {
         val n = b.name
         val size = Regex("\\d+(?:\\.\\d+)?\\s*(?:GB|MB)\\b", RegexOption.IGNORE_CASE).find(n)?.value?.replace(" ", "")?.uppercase() ?: ""
         var dur = Regex("\\d+\\s*(?:days?|dayss|saac\\w*|hours?|maalmood|maalin|bilood|weeks?)", RegexOption.IGNORE_CASE).find(n)?.value ?: ""

@@ -903,13 +903,25 @@ fun MainActivity.buildRentMode(col: LinearLayout) {
 fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Long?) {
     val prefs = Prefs(this)
     val db = Db.get(this)
-    if (db.customerFor(payer) != null) return
+    db.customerFor(payer)?.let { cust ->
+        // already a customer: add this bundle to their list if no bundle of theirs has this price yet
+        val b = bundleId?.let { db.bundle(it) } ?: return
+        if (cust.allBundles.any { id -> db.bundle(id)?.let { kotlin.math.abs(it.price - b.price) < 0.001 } == true }) return
+        val grp = db.customerGroups().firstOrNull { it.key == cust.key } ?: return
+        val ids = grp.bundleIds + b.id
+        db.saveCustomerGroup(grp.key, grp.payPhones.map { Customer(it, grp.dataPhone, grp.name, ids.first(), grp.custId, grp.status, ids) })
+        val arr = try { org.json.JSONArray(prefs.pendingCustomerOps) } catch (e: Exception) { org.json.JSONArray() }
+        arr.put(org.json.JSONObject().put("op", "save").put("id", grp.custId).put("name", grp.name).put("dataPhone", grp.dataPhone).put("status", grp.status)
+            .put("bundleId", ids.first()).put("bundleIds", org.json.JSONArray(ids)).put("payPhones", org.json.JSONArray(grp.payPhones)))
+        prefs.pendingCustomerOps = arr.toString()
+        return
+    }
     val id = java.util.UUID.randomUUID().toString().take(8)
     val payers = listOf(payer, dataPhone).filter { it.length >= 7 }.distinct().filter { db.customerFor(it) == null }
     db.saveCustomerGroup(null, payers.map { Customer(it, dataPhone, "", bundleId, id, "active") })
     val arr = try { org.json.JSONArray(prefs.pendingCustomerOps) } catch (e: Exception) { org.json.JSONArray() }
     arr.put(org.json.JSONObject().put("op", "save").put("id", id).put("name", "").put("dataPhone", dataPhone).put("status", "active")
-        .put("bundleId", bundleId ?: "").put("payPhones", org.json.JSONArray(payers)))
+        .put("bundleId", bundleId ?: "").put("bundleIds", org.json.JSONArray(listOfNotNull(bundleId))).put("payPhones", org.json.JSONArray(payers)))
     prefs.pendingCustomerOps = arr.toString()
     Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dataPhone (Waiting)")
 }
