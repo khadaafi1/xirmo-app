@@ -188,7 +188,9 @@ object SyncManager {
             val s = (0 until arr.length()).joinToString(";") { i ->
                 val o = arr.getJSONObject(i)
                 val px = o.optJSONArray("prefixes")
-                o.optString("name") + ":" + (0 until (px?.length() ?: 0)).joinToString(",") { px!!.getString(it) }
+                val sim = o.optJSONArray("sim")
+                o.optString("name") + ":" + (0 until (px?.length() ?: 0)).joinToString(",") { px!!.getString(it) } +
+                    (if (sim != null && sim.length() > 0) ":" + (0 until sim.length()).joinToString("|") { sim.getString(it) } else "")
             }
             if (s.isNotBlank()) prefs.operators = s
             OpLogo.update(app, prefs, arr)

@@ -25,8 +25,12 @@ object SimHelper {
     } catch (e: SecurityException) { emptyList() }
 
     /** SIM-ka shirkaddan (tusaale "Somtel"). */
-    fun simFor(ctx: Context, operator: String): Sim? = sims(ctx).firstOrNull {
-        it.carrier.contains(operator, ignoreCase = true) || it.display.contains(operator, ignoreCase = true)
+    fun simFor(ctx: Context, operator: String): Sim? {
+        val names = Operators.simNames(Prefs(ctx), operator)
+        val all = sims(ctx)
+        // exact operator name first, then first word / SIM names set in the portal
+        for (n in names) all.firstOrNull { it.carrier.contains(n, ignoreCase = true) || it.display.contains(n, ignoreCase = true) }?.let { return it }
+        return null
     }
 
     fun nameOfSub(ctx: Context, subId: Int): String =
