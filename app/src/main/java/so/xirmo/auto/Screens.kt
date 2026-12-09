@@ -500,6 +500,8 @@ fun MainActivity.decide(t: Txn) {
                         if (reg?.isChecked == true) registerCustomer(SmsParser.normalizePhone(prefs, payer), num, b.id)
                         db.update(t.id, Status.sendStatus(prefs), if (retry) "Dealer: dib ayaa loo diray (retry)" else "Dealer ayaa ansixiyay", b.id, num); Notif.cancelPayment(this, t.id)
                         Audit.log(prefs, if (retry) "retry" else "dir", "$payer $${fmt(t.amount)} → $num (${b.name})")
+                        // Customer just saved → their other waiting payments go out too (this one is no longer Waiting)
+                        if (reg?.isChecked == true) try { Incoming.recheckUnregistered(this) } catch (_: Exception) {}
                         SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
                         f.dlg.dismiss()
                     }

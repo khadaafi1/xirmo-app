@@ -31,7 +31,9 @@ object SyncManager {
         syncNow(app)
         QueueManager.kick(app) // hubinta haraaga iyo safka
         try { XirmoWidget.update(app); Nightly.schedule(app) } catch (_: Throwable) {}
-        main.postDelayed({ loop(app) }, Config.SYNC_SECONDS * 1000L)
+        // Payments waiting (last 6 h) → sync every 10 s, so a customer saved in the portal is picked up quickly
+        val fast = try { Db.get(app).countSince(Status.WAITING, System.currentTimeMillis() - 6 * 3600_000L) > 0 } catch (_: Exception) { false }
+        main.postDelayed({ loop(app) }, (if (fast) 10 else Config.SYNC_SECONDS) * 1000L)
     }
 
     /** Isbeddel dhacay — 2 ilbiriqsi kadib sync samee. */

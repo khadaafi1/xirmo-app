@@ -12,13 +12,20 @@ class SmsReceiver : BroadcastReceiver() {
         val msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         // Dual SIM: SIM-kee ayuu SMS-ku ku yimid?
         val subId = intent.getIntExtra("subscription", intent.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", -1))
-        val simName = if (subId >= 0) SimHelper.nameOfSub(ctx, subId) else ""
+        val app = ctx.applicationContext
         // SMS dheer wuxuu u yimaadaa qaybo — isku dar
-        msgs.groupBy { it.originatingAddress ?: "" }.forEach { (addr, parts) ->
-            val body = parts.joinToString("") { it.messageBody ?: "" }
-            Incoming.handle(ctx.applicationContext, addr, body, simName)
+        val items = msgs.groupBy { it.originatingAddress ?: "" }.map { (addr, parts) -> addr to parts.joinToString("") { it.messageBody ?: "" } }
+        // Shaqada ha ku qaban main thread-ka (UI-ga iyo USSD-ga ha istaagin); hal worker → lacagaha sida ay u yimaadeen
+        val pr = goAsync()
+        WORKER.execute {
+            try {
+                val simName = if (subId >= 0) SimHelper.nameOfSub(app, subId) else ""
+                items.forEach { (addr, body) -> try { Incoming.handle(app, addr, body, simName) } catch (e: Exception) { Crash.log(app, "sms", e) } }
+            } finally { pr.finish() }
         }
     }
+
+    companion object { private val WORKER = java.util.concurrent.Executors.newSingleThreadExecutor() }
 }
 
 object Incoming {
@@ -210,17 +217,25 @@ object Incoming {
      * Lacag Waiting ku jirta sababtoo ah "macmiil aan diiwaan gashnayn" — marka macmiilka la diiwaangeliyo
      * (portal-ka ama app-ka), dib u qiimee: haddii hadda la diri karo → safka. Kuwa 6-dii saacadood ee u dambeeyay oo keliya.
      */
+    /** Waiting reasons that saving the customer can fix. Never re-sends a payment a USSD was already tried for. */
+    private fun fixableByCustomer(note: String): Boolean {
+        if (note.contains("Tallaabooyinka USSD") || note.contains("— hore —")) return false
+        return note.contains("👤") || note.contains("is unknown — add it in Customers") ||
+            note.contains("bundles have this price") || note.contains("No bundle costs")
+    }
+
     fun recheckUnregistered(ctx: Context): Int {
         val prefs = Prefs(ctx)
         val db = Db.get(ctx)
         val since = System.currentTimeMillis() - 6 * 3600_000L
         var moved = 0
         for (t in db.txns(Status.WAITING, 200)) {
-            if (t.created < since || !t.note.contains("👤")) continue
+            if (t.created < since || !fixableByCustomer(t.note)) continue
             val payer = t.payer.ifBlank { t.phone }
             if (payer.isBlank() || db.customerFor(payer) == null) continue
             val d = decide(ctx, prefs, db, payer, t.amount)
-            db.update(t.id, d.status, "Customer registered — rechecked. ${d.note}", d.bundle?.id, d.dataPhone)
+            if (d.status == Status.WAITING && d.note == t.note.substringAfter("Customer registered — ")) continue
+            db.update(t.id, d.status, "Customer registered — ${d.note}", d.bundle?.id, d.dataPhone)
                     if (d.status != Status.WAITING) Notif.cancelPayment(ctx, t.id)
             if (d.status != Status.WAITING) moved++
         }

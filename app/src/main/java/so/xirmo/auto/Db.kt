@@ -366,6 +366,10 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         else writableDatabase.update("txns", v, "status=?", arrayOf(Status.WAITING))
     }
 
+    fun countSince(status: String, since: Long): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM txns WHERE status=? AND created>=?", arrayOf(status, since.toString()))
+            .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
     fun count(status: String): Int =
         readableDatabase.rawQuery("SELECT COUNT(*) FROM txns WHERE status=?", arrayOf(status))
             .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
