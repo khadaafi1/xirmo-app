@@ -232,7 +232,7 @@ object QueueManager {
             }
             if (success) {
                 db.update(job.txnId, Status.DONE, msg + steps)
-                Balance.afterSend(Prefs(app), job.operator)
+                Balance.afterSend(app, job.operator, message)
             } else {
                 // Si aan labo jeer loo dirin, automatic dib ugama dirno — dealer-ka ayaa hubinaya
                 db.update(job.txnId, Status.WAITING, (why?.let { "${it.text}\n\nJawaabta: " } ?: "Fashil ama lama hubo — akhri jawaabta:\n") + "$msg$steps")

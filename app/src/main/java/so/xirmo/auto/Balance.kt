@@ -32,15 +32,38 @@ object Balance {
             val o = st.optJSONObject(c.operator.lowercase())
             val last = o?.optLong("checked", 0L) ?: 0L
             val sends = o?.optInt("sends", 0) ?: 0
-            now - last > EVERY_MS || sends >= EVERY_SENDS
+            val soon = o?.optLong("soon", 0L) ?: 0L
+            now - last > EVERY_MS || sends >= EVERY_SENDS || (soon > 0 && now >= soon)
         }
     }
 
-    fun markChecked(p: Prefs, op: String) = edit(p, op) { it.put("checked", System.currentTimeMillis()).put("sends", 0) }
+    fun markChecked(p: Prefs, op: String) = edit(p, op) { it.put("checked", System.currentTimeMillis()).put("sends", 0).put("soon", 0L) }
 
-    fun afterSend(p: Prefs, op: String) {
+    private const val AFTER_SEND_MS = 45_000L
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /**
+     * After a bundle went out: if the company's reply already shows the balance ("Haraagaagu waa $7.40") record it now.
+     * Otherwise check this company's balance ~45 s after the last send (a burst of sends → one check at the end),
+     * so Amtel & co. update as fast as Hormuud instead of waiting up to 30 minutes.
+     */
+    fun afterSend(ctx: Context, op: String, reply: String = "") {
+        val p = Prefs(ctx)
         if (op.isBlank() || checks(p).none { it.operator.equals(op, true) }) return
-        edit(p, op) { it.put("sends", it.optInt("sends", 0) + 1) }
+        if (parseStrict(reply) != null) { record(ctx, op, reply); markChecked(p, op); return }
+        edit(p, op) { it.put("sends", it.optInt("sends", 0) + 1).put("soon", System.currentTimeMillis() + AFTER_SEND_MS) }
+        main.postDelayed({ QueueManager.kick(ctx) }, AFTER_SEND_MS + 1_000L)
+    }
+
+    /** Balance only when the text says so (haraag / balance) — never the amount just sent. */
+    private val STRICT = Regex("(?i)(haraag\\w*|hadhaa\\w*|balance|bal\\b)[^0-9]{0,30}([0-9]+(?:[.,][0-9]+)?)")
+    fun parseStrict(msg: String): Double? = STRICT.find(msg)?.groupValues?.getOrNull(2)?.replace(",", ".")?.toDoubleOrNull()
+
+    /** Company SMS after a send (e.g. Amtel "…haraagaagu waa $16.18") → record that company's balance at once. */
+    fun fromSms(ctx: Context, op: String, body: String) {
+        val p = Prefs(ctx)
+        if (op.isBlank() || checks(p).none { it.operator.equals(op, true) } || parseStrict(body) == null) return
+        record(ctx, op, body); markChecked(p, op)
     }
 
     /** Hubin degdeg ah (badhanka "Hubi haraaga"). */

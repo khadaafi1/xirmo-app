@@ -72,6 +72,7 @@ object Incoming {
         }
         if (t == null) return if (cands.isNotEmpty()) "Xaqiijin SMS: ${cands.first().phone} (wali waa la dirayaa)" else null
         db.update(t.id, Status.DONE, "✅ Shirkadda ayaa SMS ku xaqiijisay:\n$body\n\n— hore —\n${t.note}")
+        t.bundleId?.let { db.bundle(it) }?.operator?.let { op -> try { Balance.fromSms(ctx, op, body) } catch (_: Exception) {} }
         Audit.log(Prefs(ctx), "xaqiijin:sms", "${t.phone} $${fmt(t.amount)}")
         SyncManager.syncSoon(ctx)
         return "Xaqiijin: ${t.phone} → Waa la diray ✅"
@@ -85,6 +86,19 @@ object Incoming {
         val o = try { org.json.JSONObject(prefs.wallets) } catch (e: Exception) { org.json.JSONObject() }
         o.put(address.trim().ifBlank { "Wallet" }, org.json.JSONObject().put("v", v).put("t", System.currentTimeMillis()))
         prefs.wallets = o.toString()
+    }
+
+    /**
+     * Purchase confirmation from the company ("…waad u shubtay … haraagaagu waa $16.18") on SIM n →
+     * update the balance of the company whose bundles go out on that SIM, right away.
+     */
+    private fun simBalance(ctx: Context, prefs: Prefs, address: String, body: String, simName: String) {
+        val a = address.trim()
+        val official = a.any { it.isLetter() } || a.filter { it.isDigit() }.length in 1..6 || SmsParser.senderTrusted(prefs, a)
+        if (!official || !SENT.containsMatchIn(body) || Balance.parseStrict(body) == null) return
+        val slot = Regex("SIM (\\d+)").find(simName)?.groupValues?.get(1)?.toIntOrNull()?.minus(1) ?: return
+        Balance.checks(prefs).map { it.operator }.firstOrNull { op -> SimHelper.simFor(ctx, op)?.slot == slot }
+            ?.let { op -> try { Balance.fromSms(ctx, op, body) } catch (_: Exception) {} }
     }
 
     /** Habka kirada: taleefanka superadmin-ka — lacagta dukaamada (EVC…) → portal-ka ayaa kirada kordhinaya. */
@@ -107,6 +121,7 @@ object Incoming {
         val prefs = Prefs(ctx)
         if (prefs.userRole == "superadmin") return rentSms(ctx, prefs, address, body)
         recordWallet(prefs, address, body)
+        simBalance(ctx, prefs, address, body, simName)
         // SMS-ka shirkadda ee xaqiijinaya in xirmadu/lacagtu baxday → dalabka Waiting-ka ku jira "Waa la diray ✅"
         confirmSent(ctx, address, body)?.let { return it }
         if (prefs.deviceRole == "send") return "La iska dhaafay: taleefankan wuxuu diraa xirmada oo keliya"
