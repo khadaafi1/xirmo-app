@@ -162,6 +162,24 @@ class SettingsActivity : AppCompatActivity() {
         val lenient = page.check("Jawaab aan khalad ahayn = Waa la diray ✅ (ha galin Waiting)", p.lenientSuccess)
         page.text("Haddii shirkaddu ku jawaabto wax aan ahayn PIN khaldan / haraag yar / number khaldan / invalid MMI, waxaa loo qaadanayaa guul. Dansan = kaliya erayada guusha.", 12f, color = C.MUTED)
         val auto = page.check("Automatic: xirmada si toos ah u dir marka lacagtu ku beegan tahay", p.autoEnabled)
+        page.check("Nightly summary notification (22:00)", p.nightly).apply {
+            setOnCheckedChangeListener { _, c -> p.nightly = c; Nightly.schedule(this@SettingsActivity) }
+        }
+        page.check("App lock: fingerprint / screen lock to open the app", p.appLock).apply {
+            setOnCheckedChangeListener { sw, c ->
+                if (!c) { p.appLock = false; return@setOnCheckedChangeListener }
+                if (!AppLock.available(this@SettingsActivity)) {
+                    sw.isChecked = false
+                    Toast.makeText(this@SettingsActivity, "Set up a fingerprint or screen lock on this phone first", Toast.LENGTH_LONG).show()
+                    return@setOnCheckedChangeListener
+                }
+                AppLock.confirmEnable(this@SettingsActivity) { ok ->
+                    p.appLock = ok
+                    if (!ok) sw.isChecked = false
+                    else Toast.makeText(this@SettingsActivity, "App lock is on", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
 
         page.button("Kaydi", R.drawable.ic_check) {
             if (pin.text.isNotBlank()) p.pin = pin.text.toString().trim()

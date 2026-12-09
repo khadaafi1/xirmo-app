@@ -30,6 +30,7 @@ object SyncManager {
     private fun loop(app: Context) {
         syncNow(app)
         QueueManager.kick(app) // hubinta haraaga iyo safka
+        try { XirmoWidget.update(app); Nightly.schedule(app) } catch (_: Throwable) {}
         main.postDelayed({ loop(app) }, Config.SYNC_SECONDS * 1000L)
     }
 

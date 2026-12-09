@@ -66,6 +66,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (!Prefs(this).setupDone) startActivity(Intent(this, PermissionsActivity::class.java)) // marka ugu horeysa: hage ogolaanshaha
+        AppLock.install(application)
+        try { Nightly.schedule(this) } catch (_: Throwable) {}
         setContentView(R.layout.activity_main)
         content = findViewById(R.id.content)
         nav = findViewById(R.id.nav)
@@ -141,6 +143,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIntent(i: Intent?) {
         if (i?.getStringExtra("tab") == "waiting") selectTab(R.id.nav_waiting)
+        if (i?.getStringExtra("tab") == "history") selectTab(R.id.nav_history)
         if (i?.getBooleanExtra("askPin", false) == true) askPinIfMissing()
         val dId = i?.getLongExtra("decide", -1L) ?: -1L
         if (dId > 0) {
@@ -174,6 +177,8 @@ class MainActivity : AppCompatActivity() {
         handler.post(ticker)
         QueueManager.kick(this)
         askPinIfMissing()
+        AppLock.check(this)
+        XirmoWidget.update(this)
     }
 
     private var pinAsked = false

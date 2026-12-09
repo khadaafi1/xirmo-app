@@ -165,6 +165,16 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("auto", true)
         set(v) = sp.edit().putBoolean("auto", v).apply()
 
+    /** Nightly summary notification (22:00). */
+    var nightly: Boolean
+        get() = sp.getBoolean("nightly", true)
+        set(v) = sp.edit().putBoolean("nightly", v).apply()
+
+    /** Fingerprint / screen-lock to open the app. */
+    var appLock: Boolean
+        get() = sp.getBoolean("appLock", false)
+        set(v) = sp.edit().putBoolean("appLock", v).apply()
+
     // ---------- Portal / login ----------
 
     /** Link-ga portal-ka: kan Settings-ka (haddii la beddelay) ama kan Config.kt ku dhex dhisan. */

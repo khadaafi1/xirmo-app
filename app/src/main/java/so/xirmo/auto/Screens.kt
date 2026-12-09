@@ -450,6 +450,12 @@ fun MainActivity.details(t: Txn, names: Map<Long, String>) {
                 "${t.note.ifBlank { "" }}\n\nSMS:\n${t.sms.ifBlank { "—" }}"
         )
         .setPositiveButton("Xir", null)
+        .apply {
+            // Resend: opens "Send bundle" prefilled with the same number + bundle — the dealer confirms before anything is sent
+            val b = t.bundleId?.let { id -> Db.get(this@details).bundles(true).firstOrNull { it.id == id } }
+            if (t.status == Status.DONE && t.phone.isNotBlank())
+                setNeutralButton("Send again") { _, _ -> manualSend(b, t.phone) }
+        }
         .show()
 }
 
@@ -550,7 +556,7 @@ private fun MainActivity.confirm(title: String, msg: String, ok: () -> Unit) {
         .show()
 }
 
-fun MainActivity.manualSend(pre: Xirmo? = null) {
+fun MainActivity.manualSend(pre: Xirmo? = null, prePhone: String = "") {
     val bundles = Db.get(this).bundles(true)
     if (bundles.isEmpty()) {
         MaterialAlertDialogBuilder(this).setMessage("Marka hore xirmo ku dar (Xirmooyin).")
@@ -558,8 +564,9 @@ fun MainActivity.manualSend(pre: Xirmo? = null) {
         return
     }
     val prefs = Prefs(this)
-    val f = FormSheet(this, "Dir xirmo", "Gacan ahaan ugu dir macmiil", R.drawable.ic_send)
-    val phone = f.field("Number-ka macmiilka", "", PHONE, "61xxxxxxx", R.drawable.ic_people)
+    val f = FormSheet(this, if (prePhone.isNotBlank()) "Send again" else "Dir xirmo",
+        if (prePhone.isNotBlank()) "Same customer, same bundle — check and send" else "Gacan ahaan ugu dir macmiil", R.drawable.ic_send)
+    val phone = f.field("Number-ka macmiilka", prePhone, PHONE, "61xxxxxxx", R.drawable.ic_people)
     f.section("Dooro xirmada")
     val pick = f.bundlePicker(bundles, bundles.indexOfFirst { it.id == pre?.id }, allowAuto = false)
     f.actions("Dir hadda", R.drawable.ic_send, onPrimary = {

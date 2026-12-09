@@ -78,7 +78,7 @@ data class Customer(
 data class CustomerGroup(val key: String, val custId: String, val name: String, val dataPhone: String,
                          val bundleId: Long?, val payPhones: List<String>, val status: String = "active")
 
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", null, 7) {
+class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 7) {
 
     companion object {
         @Volatile private var inst: Db? = null
@@ -319,6 +319,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
             put("created", now); put("updated", now)
         }
         return writableDatabase.insertWithOnConflict("txns", null, v, SQLiteDatabase.CONFLICT_IGNORE)
+            .also { try { XirmoWidget.update(appCtx) } catch (_: Throwable) {} }
     }
 
     fun txns(status: String? = null, limit: Int = 300): List<Txn> {
@@ -355,6 +356,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xirmo.db", n
             if (phone != null) put("phone", phone)
         }
         writableDatabase.update("txns", v, "id=?", arrayOf(id.toString()))
+        try { XirmoWidget.update(appCtx) } catch (_: Throwable) {}
     }
 
     /** Waiting-ka nadiifi: dhammaan (ama kuwa $0 ah) → REJECTED. Wuxuu soo celiyaa tirada. */
