@@ -356,6 +356,15 @@ class Prefs(ctx: Context) {
         get() = sp.getString("ghUrl", "") ?: ""
         set(v) = sp.edit().putString("ghUrl", v).apply()
 
+    /** Download + install new app versions by itself when the phone is quiet. */
+    var autoUpdate: Boolean
+        get() = sp.getBoolean("autoUpd", true)
+        set(v) = sp.edit().putBoolean("autoUpd", v).apply()
+    /** Version we already asked "allow install unknown apps" for (ask once). */
+    var updAskedFor: String
+        get() = sp.getString("updAsk", "") ?: ""
+        set(v) = sp.edit().putString("updAsk", v).apply()
+
     var lastUpdateCheck: Long
         get() = sp.getLong("updChk", 0L)
         set(v) = sp.edit().putLong("updChk", v).apply()

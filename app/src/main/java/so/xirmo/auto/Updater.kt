@@ -51,7 +51,7 @@ object Updater {
         else -> Config.APP_VERSION
     }
 
-    private fun latestUrl(p: Prefs): String =
+    fun latestUrl(p: Prefs): String =
         if (ghNewer(p) && (!portalNewer(p) || newer(p.ghVersion, p.updateVersion))) p.ghUrl.ifBlank { Config.APK_URL } else p.updateUrl
 
     /**
@@ -63,36 +63,12 @@ object Updater {
         if (silent && System.currentTimeMillis() - p.lastUpdateCheck < 6 * 3600_000L) return
         if (!silent) Toast.makeText(act, L("Waa la hubinayaa…"), Toast.LENGTH_SHORT).show()
         Thread {
-            var err: String? = null
-            // 1) Portal-ka (Google) — link Google Drive ah; taleefannada aan gaari karin github.com
-            val portalOk = try {
-                if (p.serverUrl.isBlank()) false else {
-                    val r = Api.post(p.serverUrl, org.json.JSONObject().put("action", "update").put("build", Config.APP_BUILD))
-                    val v = r.optString("version"); val u = r.optString("url")
-                    if (r.optBoolean("ok") && v.isNotBlank() && u.startsWith("https://")) {
-                        p.ghVersion = v; p.ghUrl = u; p.lastUpdateCheck = System.currentTimeMillis(); true
-                    } else false
-                }
-            } catch (e: Exception) { false }
-            // 2) GitHub (haddii portal-ku fashilmo)
-            if (!portalOk) try {
-                val c = java.net.URL(Config.RELEASE_API).openConnection() as java.net.HttpURLConnection
-                c.connectTimeout = 15000; c.readTimeout = 15000
-                c.setRequestProperty("Accept", "application/vnd.github+json")
-                c.setRequestProperty("User-Agent", "XirmoAuto/${Config.APP_VERSION}")
-                val code = c.responseCode
-                if (code != 200) throw IllegalStateException("HTTP $code")
-                val body = c.inputStream.bufferedReader().use { it.readText() }
-                val tag = org.json.JSONObject(body).optString("tag_name").removePrefix("v").trim()
-                if (tag.isNotBlank()) { p.ghVersion = tag; p.ghUrl = "" }
-                p.lastUpdateCheck = System.currentTimeMillis()
-            } catch (e: Exception) {
-                err = if (e is java.net.UnknownHostException) "internet-ka ama DNS-ka taleefanka (github.com lama gaari karo)" else (e.message ?: "internet")
-            }
+            val err = fetchLatest(p)
             act.runOnUiThread {
                 if (act.isFinishing) return@runOnUiThread
                 done?.invoke()
                 when {
+                    available(p) && silent && p.autoUpdate -> {}   // AutoUpdate installs it when the phone is quiet
                     available(p) -> com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
                         .setTitle("Nooc cusub: ${latestVersion(p)}")
                         .setIcon(R.drawable.ic_download)
@@ -106,6 +82,37 @@ object Updater {
                 }
             }
         }.start()
+    }
+
+    /** Ask the portal (then GitHub) for the latest version. Saves it in Prefs; returns an error text or null. Run off the main thread. */
+    fun fetchLatest(p: Prefs): String? {
+        var err: String? = null
+        // 1) Portal-ka (Google) — link Google Drive ah; taleefannada aan gaari karin github.com
+        val portalOk = try {
+            if (p.serverUrl.isBlank()) false else {
+                val r = Api.post(p.serverUrl, org.json.JSONObject().put("action", "update").put("build", Config.APP_BUILD))
+                val v = r.optString("version"); val u = r.optString("url")
+                if (r.optBoolean("ok") && v.isNotBlank() && u.startsWith("https://")) {
+                    p.ghVersion = v; p.ghUrl = u; p.lastUpdateCheck = System.currentTimeMillis(); true
+                } else false
+            }
+        } catch (e: Exception) { false }
+        // 2) GitHub (haddii portal-ku fashilmo)
+        if (!portalOk) try {
+            val c = java.net.URL(Config.RELEASE_API).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 15000; c.readTimeout = 15000
+            c.setRequestProperty("Accept", "application/vnd.github+json")
+            c.setRequestProperty("User-Agent", "XirmoAuto/${Config.APP_VERSION}")
+            val code = c.responseCode
+            if (code != 200) throw IllegalStateException("HTTP $code")
+            val body = c.inputStream.bufferedReader().use { it.readText() }
+            val tag = org.json.JSONObject(body).optString("tag_name").removePrefix("v").trim()
+            if (tag.isNotBlank()) { p.ghVersion = tag; p.ghUrl = "" }
+            p.lastUpdateCheck = System.currentTimeMillis()
+        } catch (e: Exception) {
+            err = if (e is java.net.UnknownHostException) "internet-ka ama DNS-ka taleefanka (github.com lama gaari karo)" else (e.message ?: "internet")
+        }
+        return err
     }
 
     fun start(act: Activity) {
