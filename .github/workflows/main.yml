@@ -80,4 +80,6 @@ jobs:
           tag_name: v${{ steps.ver.outputs.version }}-b${{ steps.ver.outputs.code }}
           name: Xirmo Auto ${{ steps.ver.outputs.version }} (build ${{ steps.ver.outputs.code }})
           files: XirmoAuto.apk
-          make_latest: true
+          # "[test]" in the commit message → test build: not "latest", so phones don't auto-update to it
+          prerelease: ${{ contains(github.event.head_commit.message, '[test]') }}
+          make_latest: ${{ !contains(github.event.head_commit.message, '[test]') }}
