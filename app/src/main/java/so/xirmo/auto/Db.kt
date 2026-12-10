@@ -385,6 +385,16 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         writableDatabase.execSQL("UPDATE txns SET attempts=attempts+1, updated=? WHERE id=?", arrayOf<Any>(System.currentTimeMillis(), id))
     }
 
+    /** Same number + same bundle sent (or being sent) in the last [windowMs] — protects against sending twice. */
+    fun recentSendTo(phone: String, bundleId: Long, excludeId: Long, windowMs: Long = 60_000L): Txn? {
+        val p = phone.filter { it.isDigit() }.takeLast(9)
+        if (p.length < 7) return null
+        return readableDatabase.rawQuery(
+            "SELECT $txnCols FROM txns WHERE id<>? AND bundle_id=? AND phone LIKE ? AND status IN (?,?,?) AND updated>=? ORDER BY updated DESC LIMIT 1",
+            arrayOf(excludeId.toString(), bundleId.toString(), "%$p", Status.DONE, Status.SENDING, Status.FORWARD, (System.currentTimeMillis() - windowMs).toString())
+        ).use { c -> if (c.moveToFirst()) c.toTxn() else null }
+    }
+
     fun nextQueued(): Txn? =
         readableDatabase.rawQuery(
             "SELECT $txnCols FROM txns WHERE status=? ORDER BY id ASC LIMIT 1", arrayOf(Status.QUEUED)

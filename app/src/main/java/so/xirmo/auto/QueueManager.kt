@@ -84,6 +84,13 @@ object QueueManager {
         }
 
         val b = t.bundleId?.let { db.bundle(it) } ?: return toWaiting("Xirmada lama helin")
+        // Never send the same bundle to the same number twice within a minute (double SMS, double payment, double tap).
+        // A person who approves it from Waiting ("ansixiyay" / "dib ayaa loo diray") overrides this.
+        val approved = t.note.contains("ansixiyay") || t.note.contains("dib ayaa loo diray")
+        if (!approved) db.recentSendTo(t.phone, b.id, t.id)?.let { prev ->
+            val sec = ((System.currentTimeMillis() - prev.updated) / 1000).coerceAtLeast(1)
+            return toWaiting("⚠️ Possible duplicate — ${b.name} was sent to ${t.phone} ${sec}s ago. Send again only if the customer really paid twice.")
+        }
         val slot = SimHelper.slotFor(ctx, b.operator, prefs.simIndex)
         val pin = prefs.pinFor(slot)
         if (pin.isBlank()) return toWaiting("PIN not set for ${slot?.let { "SIM ${it + 1}" } ?: "this SIM"} (Settings → SIM PINs)")

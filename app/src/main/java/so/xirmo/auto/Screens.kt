@@ -588,14 +588,21 @@ fun MainActivity.manualSend(pre: Xirmo? = null, prePhone: String = "") {
     val phone = f.field("Number-ka macmiilka", prePhone, PHONE, "61xxxxxxx", R.drawable.ic_people)
     f.section("Dooro xirmada")
     val pick = f.bundlePicker(bundles, bundles.indexOfFirst { it.id == pre?.id }, allowAuto = false)
+    var dupOk = ""
     f.actions("Dir hadda", R.drawable.ic_send, onPrimary = {
         val num = SmsParser.normalizePhone(prefs, phone.text.toString())
         val b = bundles.getOrNull(pick())
+        val prev = if (b != null && num.length >= 7) Db.get(this).recentSendTo(num, b.id, -1L) else null
         when {
             num.length < 7 -> { f.error("📞 Geli number-ka macmiilka"); false }
             b == null -> { f.error("🏷 Dooro xirmada"); false }
+            prev != null && dupOk != "$num:${b.id}" -> {
+                dupOk = "$num:${b.id}"
+                f.error("⚠️ ${b.name} was sent to $num ${((System.currentTimeMillis() - prev.updated) / 1000).coerceAtLeast(1)}s ago. Tap \"Dir hadda\" again to send it twice.")
+                false
+            }
             else -> {
-                Db.get(this).insertTxn("M" + System.currentTimeMillis(), num, b.price, b.id, Status.sendStatus(prefs), "Gacanta (dealer)", "")
+                Db.get(this).insertTxn("M" + System.currentTimeMillis(), num, b.price, b.id, Status.sendStatus(prefs), if (prev != null) "Gacanta (dealer) — ansixiyay laba jeer" else "Gacanta (dealer)", "")
                 Audit.log(prefs, "dir:gacan", "$num → ${b.name}")
                 SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
                 android.widget.Toast.makeText(this, L("➤ ${b.name} → $num"), android.widget.Toast.LENGTH_SHORT).show()
