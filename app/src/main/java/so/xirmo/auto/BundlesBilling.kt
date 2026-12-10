@@ -32,7 +32,7 @@ object BundleInfo {
     } catch (e: Exception) { emptyMap() }
 
     /** Company users never see USSD codes. */
-    fun canSeeUssd(p: Prefs) = p.userRole == "superadmin"
+    fun canSeeUssd(p: Prefs) = p.userRole == "superadmin" || "b_ussd" in p.perms
     fun mask(p: Prefs, s: String) = if (canSeeUssd(p)) s else s.replace(Regex("[*#][^\\s|]*#"), "•••")
 
     /** One notification per catalog price change (sent by the owner). */
@@ -85,7 +85,8 @@ fun MainActivity.toggleBundle(b: Xirmo) {
 fun MainActivity.buildBundles2(col: LinearLayout) {
     val prefs = Prefs(this)
     val db = Db.get(this)
-    val admin = prefs.userRole == "admin"
+    val admin = prefs.userRole == "admin" && prefs.can("b_add")
+    val canToggle = prefs.can("b_toggle")
     val meta = BundleInfo.meta(prefs)
     val bundles = db.bundles()
 
@@ -153,7 +154,7 @@ fun MainActivity.buildBundles2(col: LinearLayout) {
                 else -> "Not sold in 30 days" to C.DANGER
             }
             mid.text(line, 12.5f, color = col2)
-            r.addView(MaterialSwitch(this).apply {
+            if (canToggle) r.addView(MaterialSwitch(this).apply {
                 isChecked = b.active
                 setOnClickListener { isChecked = b.active; toggleBundle(b) }
             })

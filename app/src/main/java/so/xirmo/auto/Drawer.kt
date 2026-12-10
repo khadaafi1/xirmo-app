@@ -92,11 +92,11 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     item(R.drawable.ic_history, "Taariikhda", t == R.id.nav_history) { selectTab(R.id.nav_history) }
     item(R.drawable.ic_tag, "Xirmooyinka", t == R.id.nav_bundles, db.bundles(true).size) { selectTab(R.id.nav_bundles) }
     item(R.drawable.ic_people, "Macaamiisha", t == R.id.nav_customers, db.customerCount()) { selectTab(R.id.nav_customers) }
-    item(R.drawable.ic_money, "Billing", t == R.id.nav_billing) { selectTab(R.id.nav_billing) }
+    if (prefs.can("billing")) item(R.drawable.ic_money, "Billing", t == R.id.nav_billing) { selectTab(R.id.nav_billing) }
 
     label("Ficil degdeg ah")
-    item(R.drawable.ic_send, "Dir xirmo gacanta") { manualSend() }
-    if (prefs.userRole == "admin") item(R.drawable.ic_add, "Xirmo cusub") { editBundle(null) }
+    if (prefs.can("send")) item(R.drawable.ic_send, "Dir xirmo gacanta") { manualSend() }
+    if (prefs.userRole == "admin" && prefs.can("b_add")) item(R.drawable.ic_add, "Xirmo cusub") { editBundle(null) }
     item(R.drawable.ic_money, "Hubi haraaga") {
         Balance.forceAll(this)
         android.widget.Toast.makeText(this, L("Haraaga waa la hubinayaa…"), android.widget.Toast.LENGTH_SHORT).show()

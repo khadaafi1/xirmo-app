@@ -575,6 +575,7 @@ private fun MainActivity.confirm(title: String, msg: String, ok: () -> Unit) {
 }
 
 fun MainActivity.manualSend(pre: Xirmo? = null, prePhone: String = "") {
+    if (!Prefs(this).can("send")) { android.widget.Toast.makeText(this, L("You don't have permission to send bundles by hand"), android.widget.Toast.LENGTH_LONG).show(); return }
     val bundles = Db.get(this).bundles(true)
     if (bundles.isEmpty()) {
         MaterialAlertDialogBuilder(this).setMessage("Marka hore xirmo ku dar (Xirmooyin).")
@@ -733,25 +734,28 @@ fun MainActivity.editBundle(b: Xirmo?) {
         f.body.removeView(til)
         row.addView(til, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (e === price) marginEnd = dp(6) else marginStart = dp(6); topMargin = dp(10) })
     }
-    val hide = b != null && !BundleInfo.canSeeUssd(prefs)
+    val hide = !BundleInfo.canSeeUssd(prefs)
     val ussd = f.field("USSD code", if (hide) "" else b?.ussd ?: "", InputType.TYPE_CLASS_TEXT, if (hide) "Hidden — leave empty to keep" else "*928*{phone}*{amount*}#", R.drawable.ic_send,
         helper = "{phone} number  •  {amount*} lacagta (0*10)  •  {pin} PIN")
     val replies = f.field("Jawaabaha popup-ka (ikhtiyaari)", if (hide) "" else b?.replies ?: "", InputType.TYPE_CLASS_TEXT, if (hide) "Hidden — leave empty to keep" else "{pin}  ama  1|{phone}|{pin}", R.drawable.ic_sms,
         helper = "Kala saar |  — madhan haddii koodhku hal mar yahay")
+    if (hide) listOf(ussd, replies).forEach { e -> ((e.parent?.parent as? View) ?: e).visibility = View.GONE }
+    if (b != null && !prefs.can("b_price") && prefs.userRole != "superadmin") price.isEnabled = false
+    if (!BundleInfo.canSeeUssd(prefs)) f.info(if (b == null) "The USSD code is added by Xirmo when the bundle is approved. " else "", C.INFO)
     if (!BundleInfo.canSeeUssd(prefs)) f.info(if (b == null) "New bundles are sent to Xirmo for approval before phones use them." else "Changes to the name, price or USSD are sent to Xirmo for approval. The bundle keeps working as it is until then.", C.INFO)
     val active = f.body.check("Shidan — automatic ayaa loo isticmaalayaa", b?.active ?: true)
 
     f.actions("Kaydi xirmada", R.drawable.ic_check, onPrimary = {
         val p = price.text.toString().replace(",", ".").toDoubleOrNull()
         val cst = cost.text.toString().replace(",", ".").toDoubleOrNull() ?: 0.0
-        val u = ussd.text.toString().replace(" ", "").trim().ifBlank { if (hide) b!!.ussd else "" }
-        val rp = replies.text.toString().trim().ifBlank { if (hide) b!!.replies else "" }
+        val u = if (hide) b?.ussd ?: "" else ussd.text.toString().replace(" ", "").trim()
+        val rp = if (hide) b?.replies ?: "" else replies.text.toString().trim()
         val op = ops.getOrElse(opPick()) { "" }
         val nm = name.text.toString().trim()
         val problem = when {
             nm.isBlank() -> "Geli magaca xirmada"
             p == null || p <= 0 -> "Geli lacagta (tusaale 1 ama 0.10)"
-            !validUssd(u) -> "USSD-gu waa inuu ku bilaabmaa * kuna dhammaadaa # — tusaale *928*{phone}*{amount*}#"
+            !hide && !validUssd(u) -> "USSD-gu waa inuu ku bilaabmaa * kuna dhammaadaa # — tusaale *928*{phone}*{amount*}#"
             else -> null
         }
         if (problem != null) { f.error("⚠️ $problem"); return@actions false }

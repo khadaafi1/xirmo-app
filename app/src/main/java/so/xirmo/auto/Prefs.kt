@@ -327,6 +327,12 @@ class Prefs(ctx: Context) {
         get() = sp.getStringSet("seenNotices", emptySet()) ?: emptySet()
         set(v) = sp.edit().putStringSet("seenNotices", v).apply()
     /** Bundles screen filter: all / on / off / idle */
+    /** Pages / features the owner allowed this user (from the portal). Empty = not synced yet → role defaults. */
+    var perms: Set<String>
+        get() = sp.getStringSet("perms", emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet("perms", v).apply()
+    fun can(k: String): Boolean = userRole == "superadmin" || perms.isEmpty() && (userRole == "admin" || k in setOf("b_toggle", "send", "decide", "billing")) || k in perms
+
     var bundleSeg: String
         get() = sp.getString("bundleSeg", "all") ?: "all"
         set(v) = sp.edit().putString("bundleSeg", v).apply()

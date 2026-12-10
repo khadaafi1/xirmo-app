@@ -220,6 +220,7 @@ object SyncManager {
         res.optJSONObject("bundleMeta")?.let { prefs.bundleMeta = it.toString(); try { BundleInfo.notifyPriceChanges(app, prefs) } catch (e: Exception) {} }
         res.optJSONArray("pendingBundles")?.let { prefs.pendingBundlesJson = it.toString() }
         res.optJSONObject("billing")?.let { prefs.billingJson = it.toString() }
+        res.optJSONArray("perms")?.let { a -> prefs.perms = (0 until a.length()).map { a.getString(it) }.toSet() }
 
         // ↓ Macaamiisha (number lacag → number data)
         if (remaining.length() == 0) res.optJSONArray("customers")?.let { arr ->
