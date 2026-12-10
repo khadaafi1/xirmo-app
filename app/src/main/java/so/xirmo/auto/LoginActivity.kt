@@ -46,7 +46,7 @@ class LoginActivity : AppCompatActivity() {
         top.icon(R.drawable.ic_sms, C.WHITE, 60)
         top.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f))
         head.text("Xirmo Auto", 28f, bold = true, color = C.WHITE).setPadding(0, dp(14), 0, dp(2))
-        head.text("Ku gal username iyo password-ka portal-ka.", 15f, color = alpha(C.WHITE, 225))
+        head.text("Log in with your phone number and password.", 15f, color = alpha(C.WHITE, 225))
         ViewCompat.setOnApplyWindowInsetsListener(scrollView) { _, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             head.setPadding(dp(24), dp(40) + b.top, dp(24), dp(64))
@@ -63,7 +63,7 @@ class LoginActivity : AppCompatActivity() {
         root.addView(wrap)
         val form = wrap.card()
 
-        val user = form.input("Username", prefs.userLogin)
+        val user = form.input("Phone number (or username)", prefs.userLogin)
         val pass = form.input("Password", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
 
         val btn = form.button("Gal", R.drawable.ic_send) {}
@@ -97,7 +97,7 @@ class LoginActivity : AppCompatActivity() {
             val p = pass.text.toString()
             val url = Config.PORTAL_URL   // link-ga portal-ka wuxuu ku dhex jiraa app-ka (server kale lama dooran karo)
             err.text = ""
-            if (u.isBlank() || p.isBlank()) { err.text = "Geli username iyo password"; return@setOnClickListener }
+            if (u.isBlank() || p.isBlank()) { err.text = "Enter your phone number and password"; return@setOnClickListener }
 
             btn.isEnabled = false
             btn.text = "Sug…"
