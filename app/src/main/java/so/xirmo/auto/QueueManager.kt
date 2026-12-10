@@ -72,7 +72,8 @@ object QueueManager {
 
         val t = db.nextQueued()
         if (t == null) {           // safku waa madhan yahay → hubi haraaga haddii wakhtigiisu yimid
-            Balance.due(prefs)?.let { startBalance(ctx, prefs, it) }
+            // never during a phone call — a USSD would cut it; the next kick (sync loop) tries again
+            if (!Balance.inCall(ctx)) Balance.due(prefs)?.let { startBalance(ctx, prefs, it) }
             return
         }
 
@@ -232,7 +233,8 @@ object QueueManager {
             }
             if (success) {
                 db.update(job.txnId, Status.DONE, msg + steps)
-                Balance.afterSend(app, job.operator, message)
+                val cost = try { db.txn(job.txnId)?.bundleId?.let { db.bundle(it) }?.cost ?: 0.0 } catch (_: Exception) { 0.0 }
+                Balance.afterSend(app, job.operator, message, cost)
             } else {
                 // Si aan labo jeer loo dirin, automatic dib ugama dirno — dealer-ka ayaa hubinaya
                 db.update(job.txnId, Status.WAITING, (why?.let { "${it.text}\n\nJawaabta: " } ?: "Fashil ama lama hubo — akhri jawaabta:\n") + "$msg$steps")

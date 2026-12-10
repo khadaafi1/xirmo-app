@@ -5,14 +5,24 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Haraaga (balance) shirkad kasta: USSD ayaa lagu hubiyaa 30-kii daqiiqo mar iyo 10-kii dirid kadib.
- * Haddii uu ka yaraado xadka → automatic-ka shirkaddaas wuu joogsadaa (lacaguhu waxay galayaan Waiting).
+ * Balance of each company with as few USSD checks as possible (a USSD drops/blocks a phone call):
+ *  • the company's own reply / SMS after a send ("haraagaagu waa $16.18") is used first — free, no USSD;
+ *  • otherwise the balance is estimated: last balance − the bundle's purchase cost ("≈ $15.18");
+ *  • a real USSD check only every 3 hours, after 25 sends, when the estimate gets near the low limit,
+ *    or when asked — and never while the phone is in a call.
+ * Below the low limit (real check) → automatic for that company stops (payments go to Waiting).
  */
 object Balance {
     data class Check(val operator: String, val ussd: String, val replies: String, val low: Double)
 
-    private const val EVERY_MS = 30 * 60_000L
-    private const val EVERY_SENDS = 10
+    private const val EVERY_MS = 3 * 3600_000L
+    private const val EVERY_SENDS = 25
+
+    /** Phone call active / ringing → no balance USSD now (it would cut the call). Checked again on the next kick. */
+    fun inCall(ctx: Context): Boolean = try {
+        val am = ctx.getSystemService(android.media.AudioManager::class.java)
+        am != null && am.mode in setOf(android.media.AudioManager.MODE_IN_CALL, android.media.AudioManager.MODE_IN_COMMUNICATION, android.media.AudioManager.MODE_RINGTONE)
+    } catch (e: Exception) { false }
 
     fun checks(p: Prefs): List<Check> = try {
         val a = JSONArray(p.balanceChecks)
@@ -39,20 +49,23 @@ object Balance {
 
     fun markChecked(p: Prefs, op: String) = edit(p, op) { it.put("checked", System.currentTimeMillis()).put("sends", 0).put("soon", 0L) }
 
-    private const val AFTER_SEND_MS = 45_000L
-    private val main = android.os.Handler(android.os.Looper.getMainLooper())
-
     /**
-     * After a bundle went out: if the company's reply already shows the balance ("Haraagaagu waa $7.40") record it now.
-     * Otherwise check this company's balance ~45 s after the last send (a burst of sends → one check at the end),
-     * so Amtel & co. update as fast as Hormuud instead of waiting up to 30 minutes.
+     * After a bundle went out: the company's reply shows the balance → record it (no USSD).
+     * Otherwise estimate: last balance − the bundle's purchase cost. Near the low limit → one real check soon.
      */
-    fun afterSend(ctx: Context, op: String, reply: String = "") {
+    fun afterSend(ctx: Context, op: String, reply: String = "", cost: Double = 0.0) {
         val p = Prefs(ctx)
-        if (op.isBlank() || checks(p).none { it.operator.equals(op, true) }) return
+        val c = checks(p).firstOrNull { it.operator.equals(op, true) } ?: return
         if (parseStrict(reply) != null) { record(ctx, op, reply); markChecked(p, op); return }
-        edit(p, op) { it.put("sends", it.optInt("sends", 0) + 1).put("soon", System.currentTimeMillis() + AFTER_SEND_MS) }
-        main.postDelayed({ QueueManager.kick(ctx) }, AFTER_SEND_MS + 1_000L)
+        edit(p, op) {
+            it.put("sends", it.optInt("sends", 0) + 1)
+            if (cost > 0 && it.has("value")) {
+                val est = Math.round((it.getDouble("value") - cost) * 100) / 100.0
+                it.put("value", est).put("est", true)
+                // getting close to the limit: confirm with one real check instead of stopping on a guess
+                if (c.low > 0 && est < c.low * 1.5) it.put("soon", System.currentTimeMillis())
+            }
+        }
     }
 
     /** Balance only when the text says so (haraag / balance) — never the amount just sent. */
@@ -88,7 +101,7 @@ object Balance {
         val wasLow = isLow(p, op)
         edit(p, op) {
             it.put("msg", message.take(200)).put("time", System.currentTimeMillis())
-            if (v != null) it.put("value", v).put("low", c != null && c.low > 0 && v < c.low)
+            if (v != null) it.put("value", v).put("est", false).put("low", c != null && c.low > 0 && v < c.low)
         }
         val nowLow = isLow(p, op)
         if (nowLow && !wasLow) Notif.waiting(ctx, "Haraaga $op waa yar yahay: ${valueText(p, op)}. Automatic-ka $op wuu joogsaday — ku shub.")
@@ -119,7 +132,7 @@ object Balance {
 
     fun valueText(p: Prefs, op: String): String {
         val o = state(p).optJSONObject(op.lowercase()) ?: return "—"
-        return if (o.has("value")) "$" + fmt(o.getDouble("value")) else "—"
+        return if (o.has("value")) (if (o.optBoolean("est")) "≈ $" else "$") + fmt(o.getDouble("value")) else "—"
     }
 
     /** Goorta haraaga ugu dambeysay la hubiyay (ms), 0 = weli. */
@@ -135,7 +148,7 @@ object Balance {
         checks(p).forEach { c ->
             val o = st.optJSONObject(c.operator.lowercase())
             if (o != null && o.has("value")) put(JSONObject().put("operator", c.operator).put("value", o.getDouble("value"))
-                .put("low", o.optBoolean("low")).put("time", o.optLong("time")))
+                .put("low", o.optBoolean("low")).put("time", o.optLong("time")).put("est", o.optBoolean("est")))
         }
     }
 
