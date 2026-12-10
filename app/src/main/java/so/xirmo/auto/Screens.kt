@@ -741,7 +741,7 @@ fun MainActivity.editBundle(b: Xirmo?) {
         helper = "Kala saar |  — madhan haddii koodhku hal mar yahay")
     if (hide) listOf(ussd, replies).forEach { e -> ((e.parent?.parent as? View) ?: e).visibility = View.GONE }
     if (b != null && !prefs.can("b_price") && prefs.userRole != "superadmin") price.isEnabled = false
-    if (!BundleInfo.canSeeUssd(prefs)) f.info(if (b == null) "The USSD code is added by Xirmo when the bundle is approved. " else "", C.INFO)
+    if (b == null && !BundleInfo.canSeeUssd(prefs)) f.info("The USSD code is added by Xirmo when the bundle is approved.", C.INFO)
     if (!BundleInfo.canSeeUssd(prefs)) f.info(if (b == null) "New bundles are sent to Xirmo for approval before phones use them." else "Changes to the name, price or USSD are sent to Xirmo for approval. The bundle keeps working as it is until then.", C.INFO)
     val active = f.body.check("Shidan — automatic ayaa loo isticmaalayaa", b?.active ?: true)
 

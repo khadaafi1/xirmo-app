@@ -21,5 +21,5 @@ object Config {
     const val APK_URL = "https://github.com/khadaafi1/xirmo-app/releases/latest/download/XirmoAuto.apk"
     const val APP_VERSION = "1.7.1"
     /** Build number (= versionCode). Updates are compared by this number. */
-    const val APP_BUILD = 90
+    const val APP_BUILD = 91
 }
