@@ -54,6 +54,17 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     val today = dayStart(0)
     val (todaySum, todayCount) = db.doneBetween(today, Long.MAX_VALUE)
     val (ySum, _) = db.doneBetween(dayStart(-1), today)
+    // --- Amount due (billing) ---
+    try {
+        val bj = org.json.JSONObject(prefs.billingJson)
+        val owed = bj.optDouble("owed", 0.0)
+        if (owed > 0) {
+            val inv = bj.optJSONObject("invoice"); val due = inv?.optLong("due") ?: 0L; val late = due in 1 until System.currentTimeMillis()
+            val c = col.card(bg = alpha(if (late) C.DANGER else C.WARNING, if (C.dark) 34 else 22)) { selectTab(R.id.nav_billing) }
+            c.text("$" + fmt(owed) + " to pay" + (inv?.optString("no")?.let { "  •  $it" } ?: ""), 15f, bold = true, color = if (late) C.DANGER else C.WARNING)
+            c.text((if (late) "Overdue since " else "Due ") + DateFormat.format("dd MMM", due) + "  •  Tap to pay with EVC Plus", 12.5f, color = C.MUTED)
+        }
+    } catch (e: Exception) {}
 
     // --- Salaan (greeting) ---
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -375,7 +386,7 @@ fun MainActivity.txnRow(
     mid.text(t.phone.ifBlank { "(number ma jiro)" }, 15f, bold = true)
     val bundle = t.bundleId?.let { names[it] } ?: "Xirmo lama dooran"
     mid.text("$bundle  •  ${DateFormat.format("dd/MM HH:mm", t.created)}", 12f, color = C.MUTED)
-    if (showNote && t.note.isNotBlank()) mid.text(t.note, 12f, color = color).apply {
+    if (showNote && t.note.isNotBlank()) mid.text(BundleInfo.mask(Prefs(this), t.note), 12f, color = color).apply {
         maxLines = 2; ellipsize = TextUtils.TruncateAt.END
     }
 
@@ -452,7 +463,7 @@ fun MainActivity.details(t: Txn, names: Map<Long, String>) {
         .setMessage(
             "Number: ${t.phone.ifBlank { "—" }}\nLacag: $${fmt(t.amount)}\n" +
                 "Xirmo: ${t.bundleId?.let { names[it] } ?: "—"}\nTransaction: ${t.txid}\n\n" +
-                "${t.note.ifBlank { "" }}\n\nSMS:\n${t.sms.ifBlank { "—" }}"
+                "${BundleInfo.mask(Prefs(this), t.note)}\n\nSMS:\n${t.sms.ifBlank { "—" }}"
         )
         .setPositiveButton("Xir", null)
         .apply {
@@ -477,7 +488,7 @@ fun MainActivity.decide(t: Txn) {
     val retry = t.attempts > 0 || t.note.contains("Fashil") || t.note.contains("lama hubin") || t.note.contains("Jawaabta:")
     val f = FormSheet(this, "Lacag la helay", "Ka timid $payer  •  ${DateFormat.format("dd/MM HH:mm", t.created)}",
         R.drawable.ic_money, C.WARNING, badge = "$" + fmt(t.amount))
-    if (t.note.isNotBlank()) f.info(t.note.substringBefore("— Tallaabooyinka").trim(), C.WARNING, bold = true)
+    if (t.note.isNotBlank()) f.info(BundleInfo.mask(Prefs(this), t.note.substringBefore("— Tallaabooyinka").trim()), C.WARNING, bold = true)
     if (retry) f.info("⚠️ Hore ayaa loo isku dayay${if (t.attempts > 0) " (${t.attempts + 1} jeer)" else ""}. Marka hore macmiilka ama fariinta shirkadda ka hubi in xirmadu aysan bixin.", C.DANGER, bold = true)
     if (t.sms.isNotBlank()) f.info("💬 " + t.sms, C.MUTED)
     // Haddii lacag-bixiyaha hadda la diiwaangeliyay → number-ka datadiisa iyo xirmadiisa ayaa hore loo doortaa
@@ -722,16 +733,19 @@ fun MainActivity.editBundle(b: Xirmo?) {
         f.body.removeView(til)
         row.addView(til, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (e === price) marginEnd = dp(6) else marginStart = dp(6); topMargin = dp(10) })
     }
-    val ussd = f.field("USSD code", b?.ussd ?: "", InputType.TYPE_CLASS_TEXT, "*928*{phone}*{amount*}#", R.drawable.ic_send,
+    val hide = b != null && !BundleInfo.canSeeUssd(prefs)
+    val ussd = f.field("USSD code", if (hide) "" else b?.ussd ?: "", InputType.TYPE_CLASS_TEXT, if (hide) "Hidden — leave empty to keep" else "*928*{phone}*{amount*}#", R.drawable.ic_send,
         helper = "{phone} number  •  {amount*} lacagta (0*10)  •  {pin} PIN")
-    val replies = f.field("Jawaabaha popup-ka (ikhtiyaari)", b?.replies ?: "", InputType.TYPE_CLASS_TEXT, "{pin}  ama  1|{phone}|{pin}", R.drawable.ic_sms,
+    val replies = f.field("Jawaabaha popup-ka (ikhtiyaari)", if (hide) "" else b?.replies ?: "", InputType.TYPE_CLASS_TEXT, if (hide) "Hidden — leave empty to keep" else "{pin}  ama  1|{phone}|{pin}", R.drawable.ic_sms,
         helper = "Kala saar |  — madhan haddii koodhku hal mar yahay")
+    if (!BundleInfo.canSeeUssd(prefs)) f.info(if (b == null) "New bundles are sent to Xirmo for approval before phones use them." else "Changes to the name, price or USSD are sent to Xirmo for approval. The bundle keeps working as it is until then.", C.INFO)
     val active = f.body.check("Shidan — automatic ayaa loo isticmaalayaa", b?.active ?: true)
 
     f.actions("Kaydi xirmada", R.drawable.ic_check, onPrimary = {
         val p = price.text.toString().replace(",", ".").toDoubleOrNull()
         val cst = cost.text.toString().replace(",", ".").toDoubleOrNull() ?: 0.0
-        val u = ussd.text.toString().replace(" ", "").trim()
+        val u = ussd.text.toString().replace(" ", "").trim().ifBlank { if (hide) b!!.ussd else "" }
+        val rp = replies.text.toString().trim().ifBlank { if (hide) b!!.replies else "" }
         val op = ops.getOrElse(opPick()) { "" }
         val nm = name.text.toString().trim()
         val problem = when {
@@ -743,14 +757,15 @@ fun MainActivity.editBundle(b: Xirmo?) {
         if (problem != null) { f.error("⚠️ $problem"); return@actions false }
         val isNew = b == null
         val id = b?.id ?: (1_000_000L + (System.currentTimeMillis() % 1_000_000L))
-        val x = Xirmo(id, nm, p!!, u, replies.text.toString().trim(), active.isChecked, op, cst)
-        db.saveBundle(x)
+        val x = Xirmo(id, nm, p!!, u, rp, active.isChecked, op, cst)
+        val approval = !BundleInfo.canSeeUssd(prefs)
+        if (!approval) db.saveBundle(x)
         if (prefs.loggedIn) queueBundleOp(prefs, org.json.JSONObject()
             .put("op", "save").put("id", if (isNew || id >= 1_000_000L) 0 else id).put("localId", id)
             .put("name", x.name).put("price", x.price).put("cost", x.cost).put("ussd", x.ussd)
             .put("replies", x.replies).put("active", x.active).put("operator", x.operator))
         Audit.log(prefs, if (isNew) "xirmo:cusub" else "xirmo:beddel", "${x.name} $${fmt(x.price)}")
-        android.widget.Toast.makeText(this, L("Waa la kaydiyay"), android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, L(if (approval) "Sent for approval" else "Waa la kaydiyay"), android.widget.Toast.LENGTH_SHORT).show()
         refresh()
         true
     }, danger = b?.let { bb -> "Tirtir" to {

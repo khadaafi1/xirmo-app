@@ -311,6 +311,26 @@ class Prefs(ctx: Context) {
         get() = sp.getString("bundleFilter", "") ?: ""
         set(v) = sp.edit().putString("bundleFilter", v).apply()
 
+    /** Portal info per bundle (catalog, off-until, sales, price change) — JSON object id → meta. */
+    var bundleMeta: String
+        get() = sp.getString("bundleMeta", "{}") ?: "{}"
+        set(v) = sp.edit().putString("bundleMeta", v).apply()
+    /** Own bundles waiting for the owner's approval (JSON array). */
+    var pendingBundlesJson: String
+        get() = sp.getString("pendBundlesJ", "[]") ?: "[]"
+        set(v) = sp.edit().putString("pendBundlesJ", v).apply()
+    /** Billing summary from the portal (JSON). */
+    var billingJson: String
+        get() = sp.getString("billingJ", "") ?: ""
+        set(v) = sp.edit().putString("billingJ", v).apply()
+    var seenNotices: Set<String>
+        get() = sp.getStringSet("seenNotices", emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet("seenNotices", v).apply()
+    /** Bundles screen filter: all / on / off / idle */
+    var bundleSeg: String
+        get() = sp.getString("bundleSeg", "all") ?: "all"
+        set(v) = sp.edit().putString("bundleSeg", v).apply()
+
     var bundleErrors: String
         get() = sp.getString("bundleErrs", "") ?: ""
         set(v) = sp.edit().putString("bundleErrs", v).apply()

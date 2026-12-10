@@ -1,4 +1,5 @@
 <resources>
     <!-- Taariikh: drawer-ka ayaa laga furaa (bar-ka hoose kuma jirto) -->
     <item name="nav_history" type="id" />
+    <item name="nav_billing" type="id" />
 </resources>

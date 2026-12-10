@@ -217,6 +217,9 @@ object SyncManager {
             }
             db.replaceBundles(list)
         }
+        res.optJSONObject("bundleMeta")?.let { prefs.bundleMeta = it.toString(); try { BundleInfo.notifyPriceChanges(app, prefs) } catch (e: Exception) {} }
+        res.optJSONArray("pendingBundles")?.let { prefs.pendingBundlesJson = it.toString() }
+        res.optJSONObject("billing")?.let { prefs.billingJson = it.toString() }
 
         // ↓ Macaamiisha (number lacag → number data)
         if (remaining.length() == 0) res.optJSONArray("customers")?.let { arr ->

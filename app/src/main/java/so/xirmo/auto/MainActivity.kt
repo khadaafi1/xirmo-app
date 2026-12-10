@@ -156,7 +156,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun selectTab(id: Int) {
-        if (id == R.id.nav_history) { // Taariikh: bar-ka hoose kuma jirto
+        if (id == R.id.nav_history || id == R.id.nav_billing) { // Taariikh / Billing: bar-ka hoose kuma jirto
             nav.menu.setGroupCheckable(0, true, false)
             for (i in 0 until nav.menu.size()) nav.menu.getItem(i).isChecked = false
             nav.menu.setGroupCheckable(0, true, true)
@@ -252,13 +252,15 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_waiting -> "Waiting list"
             R.id.nav_history -> "Taariikhda"
             R.id.nav_bundles -> "Xirmooyinka"
+            R.id.nav_billing -> "Billing"
             R.id.nav_customers -> "Macaamiisha"
             else -> "Xirmo Auto"
         })
         when (tab) {
             R.id.nav_waiting -> buildTxns(col, waiting = true)
             R.id.nav_history -> buildTxns(col, waiting = false)
-            R.id.nav_bundles -> buildBundles(col)
+            R.id.nav_bundles -> buildBundles2(col)
+            R.id.nav_billing -> buildBilling(col)
             R.id.nav_customers -> buildCustomers(col)
             else -> buildDashboard(col)
         }
