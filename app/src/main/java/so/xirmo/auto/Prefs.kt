@@ -203,6 +203,28 @@ class Prefs(ctx: Context) {
         get() = secure.getString("token", "") ?: ""
         set(v) = secure.edit().putString("token", v).apply()
 
+    /** 1.8: the PHONE's own key — sending + sync continue while nobody is logged in. Only "Remove" in the portal stops it. */
+    var deviceKey: String
+        get() = secure.getString("deviceKey", "") ?: ""
+        set(v) = secure.edit().putString("deviceKey", v).apply()
+    /** When the person's session ends (local clock). 0 = old long session. */
+    var sessionEnds: Long
+        get() = sp.getLong("sessEnds", 0L)
+        set(v) = sp.edit().putLong("sessEnds", v).apply()
+    /** Company policy: lock the app after this many minutes unused (0 = off). */
+    var lockMinutes: Int
+        get() = sp.getInt("lockMin", 0)
+        set(v) = sp.edit().putInt("lockMin", v).apply()
+    var lastActive: Long
+        get() = sp.getLong("lastActive", 0L)
+        set(v) = sp.edit().putLong("lastActive", v).apply()
+    /** Set when the admin removed this phone in the portal. */
+    var removedMsg: String
+        get() = sp.getString("removedMsg", "") ?: ""
+        set(v) = sp.edit().putString("removedMsg", v).apply()
+    /** The phone keeps working (sending, sync) — a person logged in, or it has its own key. */
+    val phoneActive get() = loggedIn || deviceKey.isNotBlank()
+
     var userName: String
         get() = sp.getString("uname", "") ?: ""
         set(v) = sp.edit().putString("uname", v).apply()
@@ -420,8 +442,14 @@ class Prefs(ctx: Context) {
 
     val loggedIn get() = token.isNotBlank()
 
+    /** The PERSON leaves; the phone keeps its key and keeps sending. */
     fun logout() {
-        token = ""; userName = ""; userLogin = ""; userRole = ""
+        token = ""; userName = ""; userRole = ""; sessionEnds = 0L
+    }
+    /** Removed in the portal (or its key is no longer valid): the phone stops. */
+    fun removePhone(msg: String) {
+        logout(); deviceKey = ""; removedMsg = msg
+        licenseBlocked = true; licenseMsg = msg
     }
 
     fun senderList() = senders.split(",").map { it.trim() }.filter { it.isNotEmpty() }

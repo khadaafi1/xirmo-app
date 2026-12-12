@@ -174,10 +174,16 @@ class MainActivity : AppCompatActivity() {
         createdLang = Prefs(this).lang
         if (createdTheme.isNotEmpty() && createdTheme != Prefs(this).theme) { createdTheme = Prefs(this).theme; C.init(this); recreate(); return }
         createdTheme = Prefs(this).theme
+        val pp = Prefs(this)
+        if (pp.loggedIn && pp.sessionEnds > 0 && System.currentTimeMillis() > pp.sessionEnds) {   // the person's session ended → log in again (phone keeps sending)
+            pp.logout()
+            startActivity(Intent(this, LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            finish(); return
+        }
         handler.post(ticker)
         QueueManager.kick(this)
         askPinIfMissing()
-        AppLock.check(this)
+        if (!AppLock.check(this)) return
         XirmoWidget.update(this)
     }
 

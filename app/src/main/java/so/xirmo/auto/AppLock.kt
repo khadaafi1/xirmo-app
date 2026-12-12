@@ -38,7 +38,7 @@ object AppLock {
         installed = true
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) { if (unlocked) lastSeen = System.currentTimeMillis() }
-            override fun onActivityPaused(a: Activity) { if (unlocked) lastSeen = System.currentTimeMillis() }
+            override fun onActivityPaused(a: Activity) { if (unlocked) { lastSeen = System.currentTimeMillis(); if (a is MainActivity) Prefs(a).lastActive = lastSeen } }
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}
             override fun onActivityStopped(a: Activity) {}
@@ -47,14 +47,33 @@ object AppLock {
         })
     }
 
-    /** Called from MainActivity.onResume. */
-    fun check(a: AppCompatActivity) {
+    /** Right after a password login: don't ask again. */
+    fun markUnlocked(ctx: android.content.Context) { unlocked = true; lastSeen = System.currentTimeMillis(); Prefs(ctx).lastActive = lastSeen }
+
+    /** Called from MainActivity.onResume. false = the activity was closed (go to login). */
+    fun check(a: AppCompatActivity): Boolean {
         val p = Prefs(a)
-        if (!p.appLock || !p.loggedIn || !available(a)) { unlocked = true; hideOverlay(); return }
-        if (unlocked && System.currentTimeMillis() - lastSeen < GRACE_MS) return
+        val forced = p.lockMinutes > 0 && p.deviceKey.isNotBlank()   // company policy (1.8+)
+        if (!p.loggedIn || (!p.appLock && !forced)) { unlocked = true; hideOverlay(); return true }
+        val now = System.currentTimeMillis()
+        if (forced) {
+            val limit = p.lockMinutes * 60_000L
+            if (overlay != null && !unlocked) { prompt(a); return true }                      // already locked
+            if (p.lastActive > 0 && now - p.lastActive < limit) { unlocked = true; return true } // used recently (also after a process restart)
+            if (!available(a)) {                                                                 // no fingerprint / screen lock → password
+                p.logout()
+                a.startActivity(android.content.Intent(a, LoginActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                a.finish(); return false
+            }
+            unlocked = false; showOverlay(a); prompt(a); return true
+        }
+        if (!available(a)) { unlocked = true; hideOverlay(); return true }
+        if (unlocked && now - lastSeen < GRACE_MS) return true
         unlocked = false
         showOverlay(a)
         prompt(a)
+        return true
     }
 
     /** Asks once to confirm before turning the lock on (so the dealer knows it works). */
@@ -66,7 +85,7 @@ object AppLock {
     private fun prompt(a: AppCompatActivity) {
         if (prompting) return
         auth(a, "Unlock Xirmo Auto", {
-            unlocked = true; lastSeen = System.currentTimeMillis(); hideOverlay()
+            unlocked = true; lastSeen = System.currentTimeMillis(); Prefs(a).lastActive = lastSeen; hideOverlay()
         }, { /* stays locked — overlay has an Unlock button */ })
     }
 

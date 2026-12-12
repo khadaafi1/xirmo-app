@@ -61,6 +61,7 @@ class LoginActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = -dp(40) }
         }
         root.addView(wrap)
+        phoneStatus(wrap, prefs)
         val form = wrap.card()
 
         val user = form.input("Phone number (or username)", prefs.userLogin)
@@ -104,7 +105,7 @@ class LoginActivity : AppCompatActivity() {
             io.execute {
                 val result: String? = try {
                     val res = Api.post(url, JSONObject()
-                        .put("action", "login").put("username", u).put("password", p).put("device", prefs.deviceId))
+                        .put("action", "login").put("username", u).put("password", p).put("device", prefs.deviceId).put("dk", 1))
                     if (res.optBoolean("ok")) {
                         val usr = res.getJSONObject("user")
                         prefs.serverUrl = ""
@@ -115,6 +116,12 @@ class LoginActivity : AppCompatActivity() {
                         prefs.lastSyncError = ""
                         prefs.loginAt = System.currentTimeMillis()
                         License.save(prefs, res.optJSONObject("license"), res.optLong("serverTime"), true)
+                        val key = res.optString("deviceKey")
+                        if (key.isNotBlank()) prefs.deviceKey = key
+                        prefs.removedMsg = ""
+                        val ends = res.optLong("sessionEnds")
+                        prefs.sessionEnds = if (ends > 0) ends - prefs.serverOffset else 0L
+                        res.optJSONObject("policy")?.let { prefs.lockMinutes = it.optInt("lockMinutes", 0) }
                         SettingsBackup.restore(prefs, res.optJSONObject("settings"))   // dib-u-rakibid: settings-kii hore
                         null
                     } else res.optString("message", "Login-ku wuu fashilmay")
@@ -125,6 +132,7 @@ class LoginActivity : AppCompatActivity() {
                     btn.isEnabled = true
                     btn.text = "Gal"
                     if (result == null) {
+                        AppLock.markUnlocked(this)
                         SyncManager.start(this)
                         startActivity(Intent(this, MainActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
@@ -133,6 +141,27 @@ class LoginActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** Above the form: is this phone still sending while nobody is logged in — or was it removed? */
+    private fun phoneStatus(wrap: LinearLayout, prefs: Prefs) {
+        if (prefs.removedMsg.isNotBlank()) {
+            val c = wrap.card(bg = alpha(C.DANGER, 26), stroke = false)
+            c.text("⛔ Phone stopped — not sending bundles", 15f, bold = true, color = C.DANGER)
+            c.text(prefs.removedMsg + "\nOrders that arrive now stay in the portal's Waiting list. Log in to use this phone again (the admin may need to allow it).", 13f, color = C.TEXT)
+            return
+        }
+        if (prefs.deviceKey.isBlank()) return
+        val active = License.active(prefs)
+        val today = try {
+            val c = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }
+            Db.get(this).countSince(Status.DONE, c.timeInMillis)
+        } catch (e: Exception) { 0 }
+        val ago = if (prefs.lastSyncOk > 0) ((System.currentTimeMillis() - prefs.lastSyncOk) / 60000L).coerceAtLeast(0) else -1
+        val c = wrap.card(bg = alpha(if (active) C.SUCCESS else C.DANGER, 26), stroke = false)
+        c.text(if (active) "🟢 Still sending in the background" else "⛔ Not sending — " + License.title(License.state(prefs)), 15f, bold = true, color = if (active) C.SUCCESS else C.DANGER)
+        c.text("$today bundles today" + (if (ago >= 0) " · portal updated ${if (ago < 1) "just now" else "$ago min ago"}" else "") +
+            "\nYour session ended. Sales, settings and customers are hidden until you log in.", 13f, color = C.TEXT)
     }
 }
 

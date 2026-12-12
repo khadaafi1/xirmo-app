@@ -171,7 +171,8 @@ class SettingsActivity : AppCompatActivity() {
             gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8))
             setOnClickListener {
                 MaterialAlertDialogBuilder(this@SettingsActivity).setTitle("Log out?")
-                    .setMessage("Automatic sending (SMS → bundle) keeps working, but the phone won't sync with the portal until you sign in again. Your PINs stay on this phone.")
+                    .setMessage(if (p.deviceKey.isNotBlank()) "This phone keeps sending bundles and reporting to the portal. Only the admin can stop it (Portal → Phones → Remove). Your PINs stay on this phone."
+                        else "Automatic sending (SMS → bundle) keeps working, but the phone won't sync with the portal until you sign in again. Your PINs stay on this phone.")
                     .setPositiveButton("Log out") { _, _ ->
                         p.logout()
                         startActivity(Intent(this@SettingsActivity, LoginActivity::class.java)

@@ -33,7 +33,7 @@ object Nightly {
         val app = ctx.applicationContext
         val am = app.getSystemService(AlarmManager::class.java) ?: return
         val p = Prefs(app)
-        if (!p.nightly || !p.loggedIn) { am.cancel(pending(app)); scheduledFor = 0L; return }
+        if (!p.nightly || !p.phoneActive) { am.cancel(pending(app)); scheduledFor = 0L; return }
         val at = nextAt()
         if (at == scheduledFor) return
         scheduledFor = at
@@ -43,7 +43,7 @@ object Nightly {
 
     fun show(ctx: Context) {
         val p = Prefs(ctx)
-        if (!p.loggedIn || !p.nightly) return
+        if (!p.phoneActive || !p.nightly) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val db = Db.get(ctx)

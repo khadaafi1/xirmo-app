@@ -49,7 +49,7 @@ object SyncManager {
         val app = ctx.applicationContext
         if (running) return
         val prefs = Prefs(app)
-        if (!prefs.loggedIn || prefs.serverUrl.isBlank()) return
+        if (!prefs.phoneActive || prefs.serverUrl.isBlank()) return
         running = true
         exec.execute {
             try {
@@ -75,6 +75,7 @@ object SyncManager {
         val req = JSONObject()
             .put("action", "sync")
             .put("token", prefs.token)
+            .put("deviceKey", prefs.deviceKey)
             .put("device", prefs.deviceId)
             .put("txns", JSONArray().apply {
                 txns.forEach {
@@ -130,8 +131,16 @@ object SyncManager {
                 prefs.lastSyncError = ""
                 return
             }
+            if (res.optString("error") == "removed") {
+                prefs.removePhone(res.optString("message", "This phone was removed in the portal."))
+                prefs.lastSyncError = prefs.removedMsg
+                Notif.loginNeeded(app)
+                return
+            }
             if (res.optString("error") == "auth") {
-                prefs.logout()
+                val hadKey = prefs.deviceKey.isNotBlank()
+                prefs.logout(); prefs.deviceKey = ""
+                if (hadKey) { prefs.licenseBlocked = true; prefs.licenseMsg = "Log in again to keep this phone sending." }
                 Notif.loginNeeded(app)
             }
             prefs.lastSyncError = res.optString("message", "Portal-ku wuu diiday")
@@ -140,6 +149,9 @@ object SyncManager {
 
         // ✓ Guul
         License.save(prefs, res.optJSONObject("license"), res.optLong("serverTime"), true)
+        prefs.removedMsg = ""
+        res.optJSONObject("policy")?.let { prefs.lockMinutes = it.optInt("lockMinutes", prefs.lockMinutes) }
+        if (res.has("session") && !res.optBoolean("session") && prefs.loggedIn) prefs.logout()   // the person's session ended; the phone continues
         if (txns.isNotEmpty()) prefs.lastPushAt = txns.last().updated
         prefs.bundlesUploaded = true
         prefs.pendingAcks = ""

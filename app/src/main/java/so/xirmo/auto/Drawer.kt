@@ -152,7 +152,8 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), 0); addView(wipe) }
         MaterialAlertDialogBuilder(this)
             .setTitle("Ka bax?")
-            .setMessage("🔐 PIN-ka iyo settings-ka taleefankan way sii kaydsanaanayaan — marka aad mar kale gasho dib uma gelinaysid.\n\nPortal-ka lama isku xiri doono ilaa aad mar kale gasho.")
+            .setMessage(if (prefs.deviceKey.isNotBlank()) "This phone keeps sending bundles and reporting to the portal. Only the admin can stop it (Portal → Phones → Remove).\n\n🔐 PINs and settings stay on this phone."
+                else "🔐 PIN-ka iyo settings-ka taleefankan way sii kaydsanaanayaan — marka aad mar kale gasho dib uma gelinaysid.\n\nPortal-ka lama isku xiri doono ilaa aad mar kale gasho.")
             .setView(box)
             .setPositiveButton("Ka bax") { _, _ ->
                 if (wipe.isChecked) prefs.clearPin()
