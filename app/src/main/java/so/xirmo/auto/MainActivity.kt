@@ -276,12 +276,8 @@ class MainActivity : AppCompatActivity() {
             else -> ""
         })
         toolbar.subtitle = null
-        if (tab == R.id.nav_dashboard) {
-            val p = Prefs(this)
-            val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-            toolbar.subtitle = (when (h) { in 4..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }) + " 👋"
-            toolbar.title = listOf(p.userName.ifBlank { "Dealer" }.substringBefore(' '), p.licenseName).filter { it.isNotBlank() }.joinToString(" · ")
-        }
+        // Home draws its own header (avatar, greeting, bell) like the approved design
+        toolbar.visibility = if (tab == R.id.nav_dashboard) View.GONE else View.VISIBLE
         when (tab) {
             R.id.nav_waiting -> buildTxns(col, waiting = true)
             R.id.nav_history -> buildTxns(col, waiting = false)

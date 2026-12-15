@@ -2,6 +2,7 @@ package so.xirmo.auto
 
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -40,7 +41,12 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
         "waiting" to "⏳ Waiting ${all.count { (stats[it.key]?.get(1) ?: 0) > 0 }}", "problem" to "! Problem ${all.count { (stats[it.key]?.get(2) ?: 0) > 0 }}")
     val group = com.google.android.material.chip.ChipGroup(this).apply { isSingleLine = true; isSingleSelection = true }
     segs.forEach { (k, l) -> group.addView(com.google.android.material.chip.Chip(this).apply {
-        text = l; isCheckable = true; isChecked = custSeg == k; setOnClickListener { custSeg = k; refresh() } }) }
+        text = l; isCheckable = true; isChecked = custSeg == k; isCheckedIconVisible = false; textSize = 13.5f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        chipBackgroundColor = android.content.res.ColorStateList.valueOf(if (custSeg == k) C.PRIMARY else C.CARD)
+        setTextColor(if (custSeg == k) C.WHITE else C.TEXT)
+        chipStrokeWidth = if (custSeg == k) 0f else dp(1f); chipStrokeColor = android.content.res.ColorStateList.valueOf(C.BORDER)
+        setOnClickListener { custSeg = k; refresh() } }) }
     col.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(group) })
 
     val qq = custQuery.filter { it.isLetterOrDigit() }.lowercase()
@@ -65,7 +71,7 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
             val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
-            t.text(g.name.ifBlank { "Customer" }, 16f, bold = true)
+            t.text(g.name.ifBlank { "Customer" }, 17f, bold = true)
             val pays = g.payPhones.filter { it != g.dataPhone }
             t.text((if (pays.isNotEmpty()) "Pays ${pays.joinToString(", ")} → data ${g.dataPhone}" else "Pays & gets data on ${g.dataPhone}") +
                 (Operators.of(Prefs(context), g.dataPhone)?.let { " ($it)" } ?: ""), 12.5f, color = C.MUTED)
@@ -76,28 +82,39 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
                 bs.forEach { b -> wrap.addView(com.google.android.material.chip.Chip(context).apply {
                     val sp = g.prices[b.id]
                     text = "$${fmt(g.priceOf(b))} → ${b.name}" + (sp?.let { " (−$${fmt(Math.round((b.price - it.first) * 100) / 100.0)})" } ?: "")
-                    textSize = 12f; isClickable = false; chipMinHeight = dp(28f)
-                    chipBackgroundColor = android.content.res.ColorStateList.valueOf(alpha(if (sp != null) C.SUCCESS else C.INFO, if (C.dark) 50 else 30)); setTextColor(C.TEXT)
+                    textSize = 12.5f; isClickable = false; chipMinHeight = dp(30f); setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    chipCornerRadius = dp(10f)
+                    chipBackgroundColor = android.content.res.ColorStateList.valueOf(alpha(if (sp != null) C.SUCCESS else C.PRIMARY, if (C.dark) 50 else 22)); setTextColor(if (sp != null) C.SUCCESS else C.PRIMARY)
                     chipStrokeWidth = 0f }) }
                 t.addView(wrap)
             } else t.text("Bundle by amount", 12f, color = C.MUTED)
-            when (g.status) {
-                "blocked" -> t.pill("⛔ Blocked", C.DANGER)
-                "inactive" -> t.pill("⏸ Inactive", C.MUTED)
-            }
-            val la = lastAt[g.key] ?: 0L
-            t.text("${st[0]} sent  •  ${st[1]} waiting  •  ${st[2]} problem" + (if (la > 0) "  •  last ${android.text.format.DateFormat.format("dd/MM HH:mm", la)}" else "") + "  (30 days)",
-                11.5f, color = if (st[2] > 0) C.DANGER else C.MUTED).setPadding(0, dp(6), 0, 0)
         }
+        // status pill on the right (Active / N waiting / N failed)
+        val first = c.getChildAt(c.childCount - 1) as LinearLayout
+        val (pl, pc) = when {
+            g.status == "blocked" -> "Blocked" to C.DANGER
+            st[2] > 0 -> "${st[2]} failed" to C.DANGER
+            st[1] > 0 -> "${st[1]} waiting" to C.WARNING
+            g.status == "inactive" -> "Inactive" to C.MUTED
+            else -> "Active" to C.SUCCESS
+        }
+        first.gravity = Gravity.TOP
+        first.pill(pl, pc)
+        // divider + stats line: 24 sent  1 waiting  0 failed        last: today 9:10
+        c.addView(View(this).apply { setBackgroundColor(C.BORDER) }, LinearLayout.LayoutParams(MATCH, dp(1)).apply { topMargin = dp(12); bottomMargin = dp(10) })
+        val sr = c.row()
+        val ss = android.text.SpannableStringBuilder()
+        listOf(st[0] to "sent", st[1] to "waiting", st[2] to "failed").forEach { (n, l) ->
+            val s0 = ss.length; ss.append("$n"); ss.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), s0, ss.length, 0)
+            ss.setSpan(android.text.style.ForegroundColorSpan(if (l == "failed" && n > 0) C.DANGER else C.TEXT), s0, ss.length, 0)
+            ss.append(" $l     ")
+        }
+        sr.addView(TextView(this).apply { text = ss; textSize = 13f; setTextColor(C.MUTED) }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val la = lastAt[g.key] ?: 0L
+        if (la > 0) sr.text("last: " + (if (android.text.format.DateUtils.isToday(la)) "today " + android.text.format.DateFormat.format("H:mm", la) else android.text.format.DateFormat.format("dd/MM H:mm", la)), 12.5f, color = C.MUTED)
     }
 
-    col.sectionTitle("Sida ay u shaqeyso")
-    col.card(bg = alpha(C.INFO, 18), stroke = false).text(
-        "• Lacag kasta oo ka timaada numbarada lacagta → data-da waxaa lagu shubaa number-ka data-da.\n" +
-            "• Haddii lacagtu la mid tahay qiimaha xirmadiisa → isla xirmadaas ayaa loo diraa.\n" +
-            "• Haddii kale → xirmada lacagtaas ku beegan; haddii aysan jirin → waiting list.\n" +
-            "• Isbeddelku wuxuu tagayaa portal-ka iyo taleefannada kale (sync).", 13f
-    )
+    col.text("", 60f)
 }
 
 private fun splitPhones(prefs: Prefs, s: String): List<String> =

@@ -13,7 +13,7 @@ object UssdErrors {
             "⛔ Waa la joojiyay (Jooji) — hubi in xirmadu aysan bixin ka hor intaadan dib u dirin." to false),
         Triple("thirdparty", Regex("(?i)(third[- ]?party|times? out|return(s|ed)? an error|request (has )?failed|transaction (has )?failed|operation (has )?failed|could not be (processed|completed))"),
             "🔌 The telecom company's system did not answer (third-party error). The bundle was NOT confirmed — check with the customer, then Send again." to true),
-        Triple("pin", Regex("(?i)(pin|lambarka sirta|furaha|password).{0,40}(khald|qald|wrong|incorrect|invalid|sax ma aha|ma saxna|not correct)|" +
+        Triple("pin", Regex("(?i)(pin|lambarka sirta|furaha|password).{0,40}(khald|qald|wrong|incorrect|invalid|sax ma aha|ma saxna|not correct|error|qalad|ghalad)|" +
             "(khald|qald|wrong|incorrect|invalid).{0,20}(pin|password)"),
             "🔑 PIN-ka waa khaldan yahay — Settings-ka app-ka ku sax PIN-ka. Dirista waa la joojiyay si akoonku u xirmin." to true),
         Triple("blocked", Regex("(?i)(blocked|locked|xiran|la xiray|suspended|la hakiyay)"),
@@ -30,6 +30,8 @@ object UssdErrors {
             "📶 Adeegga shirkadda hadda ma shaqeynayo — in yar kadib isku day." to true),
         Triple("timeout", Regex("(?i)(waqtigii wuu dhamaaday|timeout|timed out)"),
             "⏱ Jawaab lama helin — Accessibility ma shidan yahay? Popup-ka ma la xiray? Hubi in xirmadu aysan bixin ka hor intaadan dib u dirin." to false),
+        Triple("error", Regex("(?i)\\b(error|qalad|ghalad|fashil|failed|unsuccessful|lama guulaysan|ma guulaysan)\\b"),
+            "❌ The telecom replied with an error — the bundle was NOT sent. Read the reply, fix it, then Send again." to true),
         Triple("unexpected", Regex("(?i)su'aal aan la filayn"),
             "❓ USSD-gu wuxuu weydiiyay su'aal aan la filayn — Jawaabaha xirmada hubi (menu-ga ayaa ka duwan)." to true)
     )

@@ -69,6 +69,31 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     val db = Db.get(this)
     val prefs = Prefs(this)
     if (prefs.userRole == "superadmin") { buildRentMode(col); return }
+    run { // header: avatar · greeting / name · company · bell
+        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val hr0 = col.row().apply { setPadding(dp(2), insetTop + dp(6), dp(2), dp(14)) }
+        val nm = prefs.userName.ifBlank { "Dealer" }.substringBefore(' ')
+        hr0.addView(TextView(this).apply {
+            text = nm.take(1).uppercase(); textSize = 18f; setTextColor(C.PRIMARY); gravity = Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(alpha(C.PRIMARY, 30)) }
+        }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(12) })
+        val tcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        hr0.addView(tcol, LinearLayout.LayoutParams(0, WRAP, 1f))
+        tcol.text((when (h) { in 4..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }) + " 👋", 13f, color = C.MUTED)
+        tcol.text(listOf(nm, prefs.licenseName).filter { it.isNotBlank() }.joinToString(" · "), 18f, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        val wn0 = db.count(Status.WAITING)
+        val bell = android.widget.FrameLayout(this).apply {
+            background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
+            isClickable = true; pressAnim(0.92f)
+            setOnClickListener { if (wn0 > 0) selectTab(R.id.nav_waiting) else startActivity(android.content.Intent(this@buildDashboard, SettingsActivity::class.java)) }
+            addView(TextView(context).apply { text = "🔔"; textSize = 19f; gravity = Gravity.CENTER },
+                android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
+            if (wn0 > 0) addView(View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFEF4444.toInt()); setStroke(dp(2), C.CARD) } },
+                android.widget.FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(7), dp(7), 0) })
+        }
+        hr0.addView(bell, LinearLayout.LayoutParams(dp(46), dp(46)))
+    }
     val today = dayStart(0)
     val (todaySum, todayCount) = db.doneBetween(today, Long.MAX_VALUE)
     val (ySum, _) = db.doneBetween(dayStart(-1), today)
@@ -132,7 +157,14 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     // Hero (nashqad C): salaan yar + lacagta maanta + faahfaahin bidix, goobada hadafka midig
     val hero = col.heroCard()
     hero.setPadding(dp(18), dp(16), dp(16), dp(16))
-    hero.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF2563EB.toInt(), 0xFF1E40AF.toInt())).apply { cornerRadius = dp(24f) }
+    hero.background = android.graphics.drawable.LayerDrawable(arrayOf(
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF2F6BF0.toInt(), 0xFF1D3FB8.toInt())).apply { cornerRadius = dp(26f) },
+        GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x16FFFFFF) })).apply {
+        setLayerSize(1, dp(190), dp(190)); setLayerGravity(1, Gravity.TOP or Gravity.END)
+        setLayerInsetTop(1, -dp(50)); setLayerInsetEnd(1, -dp(40))
+    }
+    hero.clipToOutline = true
+    hero.setPadding(dp(20), dp(18), dp(16), dp(20))
     val hr = hero.row()
     val left2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     hr.addView(left2, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -142,7 +174,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     amtRow.text("$" + "%.2f".format(todaySum), 36f, bold = true, color = C.WHITE).apply { letterSpacing = -0.02f; includeFontPadding = false; setPadding(0, dp(4), 0, dp(4)); countUp("$" + "%.2f".format(todaySum), "hero:today") }
     val info = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, 0) }
     left2.addView(info)
-    info.text("$todayCount bundle${if (todayCount == 1) "" else "s"}  •  Profit $${fmt(db.profitBetween(today, Long.MAX_VALUE))}", 11.5f, color = alpha(C.WHITE, 215)).maxLines = 1
+    info.text("$todayCount bundle${if (todayCount == 1) "" else "s"} · profit $${fmt(db.profitBetween(today, Long.MAX_VALUE))}", 14f, color = alpha(C.WHITE, 225)).maxLines = 1
     if (ySum > 0.0) {
         val up = todaySum >= ySum
         info.addView(TextView(this).apply {
@@ -165,29 +197,54 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     run {
         val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
         fun chip(s: String) = chips.addView(TextView(this).apply {
-            text = s; textSize = 11.5f; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD); maxLines = 1
-            setPadding(dp(9), dp(4), dp(9), dp(4))
-            background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(0x33FFFFFF) }
-        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
-        chip(if (License.active(prefs)) "● Sending" else "● Locked")
+            text = s; textSize = 13f; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD); maxLines = 1
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(0x2EFFFFFF) }
+        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8) })
+        val on = License.active(prefs) && prefs.autoEnabled
+        chips.addView(TextView(this).apply {
+            text = android.text.SpannableString((if (on) "● Sending" else "● Paused")).apply { setSpan(android.text.style.ForegroundColorSpan(if (on) 0xFF4ADE80.toInt() else 0xFFFBBF24.toInt()), 0, 1, 0) }
+            textSize = 13f; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD); maxLines = 1
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(0x2EFFFFFF) }
+        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8) })
         val ops = (Balance.checks(prefs).map { it.operator } + SimHelper.sims(this).map { it.carrier }.filter { it.isNotBlank() })
             .distinctBy { it.lowercase().filter { ch -> ch in 'a'..'z' } }
         val vals = Balance.list(prefs).associateBy { it.first.lowercase() }
         ops.take(3).forEach { op -> val v = vals[op.lowercase()]
             val nm = op.substringBefore(" |").substringBefore("|").trim().lowercase().replaceFirstChar { it.uppercase() }
             chip((if (v?.third == true) "⚠ " else "") + nm + " " + (v?.second?.takeIf { it.isNotBlank() } ?: "—")) }
+        chips.setPadding(0, dp(14), 0, 0)
         chips.setOnClickListener { Balance.forceAll(this); android.widget.Toast.makeText(this, L("Checking balances…"), android.widget.Toast.LENGTH_SHORT).show() }
         hero.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
     }
 
     // --- Badhammo degdeg ah ---
     val wn = db.count(Status.WAITING)
-    col.quickActions(listOf(
-        Triple(R.drawable.ic_send, "Send") { manualSend() },
-        Triple(R.drawable.ic_hourglass, if (wn > 0) "Waiting $wn" else "Waiting") { selectTab(R.id.nav_waiting) },
-        Triple(R.drawable.ic_people, "Customers") { selectTab(R.id.nav_customers) },
-        Triple(R.drawable.ic_tag, "Bundles") { selectTab(R.id.nav_bundles) }
-    ))
+    run {
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, dp(6)) }
+        col.addView(r)
+        listOf(
+            arrayOf<Any>(R.drawable.ic_send, "Send", 0xFF2563EB.toInt(), "", { manualSend() }),
+            arrayOf<Any>(R.drawable.ic_hourglass, "Waiting", 0xFFD97706.toInt(), if (wn > 0) "$wn" else "", { selectTab(R.id.nav_waiting) }),
+            arrayOf<Any>(R.drawable.ic_people, "Customers", 0xFF059669.toInt(), "", { selectTab(R.id.nav_customers) }),
+            arrayOf<Any>(R.drawable.ic_tag, "Bundles", 0xFF7C3AED.toInt(), "", { selectTab(R.id.nav_bundles) })
+        ).forEachIndexed { i, a ->
+            val color = a[2] as Int
+            @Suppress("UNCHECKED_CAST") val act = a[4] as () -> Unit
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(4), dp(14), dp(4), dp(12)); minimumHeight = dp(104)
+                background = GradientDrawable().apply { cornerRadius = dp(20f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
+                isClickable = true; pressAnim(0.94f)
+                setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); act() }
+            }
+            r.addView(tile, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i > 0) marginStart = dp(8) })
+            tile.icon(a[0] as Int, color, 46).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 }
+            tile.text(a[1] as String, 13f, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0); maxLines = 1 }
+            if ((a[3] as String).isNotEmpty()) tile.text(a[3] as String, 13f, bold = true, color = color).gravity = Gravity.CENTER
+        }
+    }
 
     // --- Recent activity ---
     run {
@@ -445,7 +502,7 @@ fun MainActivity.txnRow(
 
     val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     r.addView(mid, LinearLayout.LayoutParams(0, WRAP, 1f))
-    mid.text(t.phone.ifBlank { "(no number)" }, 15.5f, bold = true)
+    mid.text(t.phone.ifBlank { "(no number)" }.let { p -> if (p.length == 9 && p.all { it.isDigit() }) p.chunked(3).joinToString(" ") else p }, 16f, bold = true)
     val bundle = t.bundleId?.let { names[it] } ?: "No bundle chosen"
     val ago = android.text.format.DateUtils.getRelativeTimeSpanString(t.created, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS, android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE)
     mid.text(if (!showNote && (t.status == Status.WAITING || t.status == Status.REJECTED) && t.note.isNotBlank()) plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount)
@@ -544,7 +601,7 @@ fun MainActivity.details(t: Txn, names: Map<Long, String>) {
  *  • Dir / Dir mar kale (retry)  • Waa la diray (xaqiijin, dib ha loo dirin)
  *  • Celi + lacag celi (USSD → number-kii lacagta soo diray)  • Celi oo keliya
  */
-fun MainActivity.decide(t: Txn) {
+fun MainActivity.decideSheet(t: Txn) {
     val db = Db.get(this)
     val prefs = Prefs(this)
     val bundles = db.bundles(true)
@@ -599,7 +656,7 @@ fun MainActivity.decide(t: Txn) {
 }
 
 /** Waa la diray • Celi + lacag celi • Celi oo keliya */
-private fun MainActivity.moreActions(t: Txn, payer: String) {
+fun MainActivity.moreActions(t: Txn, payer: String) {
     val db = Db.get(this)
     val prefs = Prefs(this)
     val canRefund = Refund.available(prefs, payer) && prefs.deviceRole != "send"
