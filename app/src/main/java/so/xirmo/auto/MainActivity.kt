@@ -47,6 +47,9 @@ class MainActivity : AppCompatActivity() {
     var historyFilter: String? = null
     var dashMore = false
     var custSeg = "all"
+    /** Customer saved a moment ago → shown first and highlighted. */
+    var justAdded = ""
+    var justAddedAt = 0L
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {

@@ -370,6 +370,20 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
             .also { try { XirmoWidget.update(appCtx) } catch (_: Throwable) {} }
     }
 
+    /** All-time sales per phone (payer and data number): count, sum, last time. */
+    fun buyStats(): Map<String, Triple<Int, Double, Long>> {
+        val out = HashMap<String, Triple<Int, Double, Long>>()
+        readableDatabase.rawQuery("SELECT phone, payer, amount, created FROM txns WHERE status = ?", arrayOf(Status.DONE)).use { c ->
+            while (c.moveToNext()) {
+                val a = c.getDouble(2); val t = c.getLong(3)
+                setOf(c.getString(0) ?: "", c.getString(1) ?: "").filter { it.isNotBlank() }.forEach { p ->
+                    val o = out[p]; out[p] = if (o == null) Triple(1, a, t) else Triple(o.first + 1, o.second + a, maxOf(o.third, t))
+                }
+            }
+        }
+        return out
+    }
+
     fun txns(status: String? = null, limit: Int = 300): List<Txn> {
         val (where, args) = if (status != null) "WHERE status=?" to arrayOf(status) else "" to null
         readableDatabase.rawQuery(

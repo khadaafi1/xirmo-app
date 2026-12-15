@@ -18,6 +18,12 @@ import java.util.UUID
 
 private var custQuery = ""
 
+/** Next automatic name: "Customer N" (numbers never repeat on this phone; the server fixes clashes). */
+fun nextCustomerName(db: Db, prefs: Prefs): String {
+    val mx = db.customerGroups().mapNotNull { Regex("^Customer (\\d+)$").find(it.name.trim())?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull() ?: 0
+    return "Customer ${maxOf(mx, prefs.custNo) + 1}"
+}
+
 fun MainActivity.buildCustomers(col: LinearLayout) {
     val db = Db.get(this)
     val all = db.customerGroups()
@@ -37,8 +43,20 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
     }
     val stats = all.associate { it.key to statsOf(it) }
     val lastAt = all.associate { g -> val nums = (g.payPhones + g.dataPhone).toSet(); g.key to (recent.filter { it.phone in nums || it.payer in nums }.maxOfOrNull { it.created } ?: 0L) }
-    val segs = listOf("all" to "All ${all.size}", "served" to "✓ Served ${all.count { (stats[it.key]?.get(0) ?: 0) > 0 }}",
-        "waiting" to "⏳ Waiting ${all.count { (stats[it.key]?.get(1) ?: 0) > 0 }}", "problem" to "! Problem ${all.count { (stats[it.key]?.get(2) ?: 0) > 0 }}")
+    // all-time buying: active = bought in the last 14 days, absent = bought before but not for 14+ days, new = never bought
+    val buys = db.buyStats()
+    fun lifeOf(g: CustomerGroup): Triple<Int, Double, Long> {
+        var n = 0; var s = 0.0; var l = 0L
+        (g.payPhones + g.dataPhone).toSet().forEach { p -> buys[p]?.let { n += it.first; s += it.second; l = maxOf(l, it.third) } }
+        return Triple(n, s, l)
+    }
+    val life = all.associate { it.key to lifeOf(it) }
+    val nowMs = System.currentTimeMillis()
+    fun daysAway(g: CustomerGroup): Int = life[g.key]?.third?.takeIf { it > 0 }?.let { ((nowMs - it) / 86_400_000L).toInt() } ?: -1
+    fun segOf(g: CustomerGroup) = daysAway(g).let { d -> if (d < 0) "new" else if (d < 14) "active" else "absent" }
+    val segs = listOf("all" to "All ${all.size}", "active" to "🟢 Active ${all.count { segOf(it) == "active" }}",
+        "absent" to "🟠 Absent ${all.count { segOf(it) == "absent" }}", "problem" to "! Problem ${all.count { (stats[it.key]?.get(2) ?: 0) > 0 }}",
+        "new" to "✨ New ${all.count { segOf(it) == "new" }}")
     val group = com.google.android.material.chip.ChipGroup(this).apply { isSingleLine = true; isSingleSelection = true }
     segs.forEach { (k, l) -> group.addView(com.google.android.material.chip.Chip(this).apply {
         text = l; isCheckable = true; isChecked = custSeg == k; isCheckedIconVisible = false; textSize = 13.5f
@@ -53,7 +71,11 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
     val list = (if (qq.isEmpty()) all else all.filter { g ->
         g.name.lowercase().contains(qq) || g.dataPhone.contains(qq) || g.payPhones.any { it.contains(qq) }
     }).filter { g -> val s = stats[g.key] ?: intArrayOf(0, 0, 0, 0)
-        when (custSeg) { "served" -> s[0] > 0; "waiting" -> s[1] > 0; "problem" -> s[2] > 0; else -> true } }
+        when (custSeg) { "active" -> segOf(g) == "active"; "absent" -> segOf(g) == "absent"; "new" -> segOf(g) == "new"; "problem" -> s[2] > 0; else -> true } }
+        .let { l -> if (custSeg == "absent") l.sortedByDescending { daysAway(it) } else l }
+        .let { l -> val fresh = justAdded.isNotBlank() && nowMs - justAddedAt < 10 * 60_000L
+            if (fresh) l.sortedByDescending { it.custId == justAdded } else l }
+    if (custSeg == "absent" && list.isNotEmpty()) col.text("Bought before, nothing for 14+ days — call or message them", 12.5f, color = C.MUTED).setPadding(dp(4), dp(2), 0, dp(6))
     if (list.isEmpty()) {
         col.emptyState(R.drawable.ic_people, if (all.isEmpty()) "Weli macmiil ma jiro" else "Lama helin",
             "Ku dar macmiil: number-ka data-da, xirmada uu rabo iyo numbarada uu lacagta ka soo diro (EVC, eDahab…).")
@@ -62,12 +84,17 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
     for (g in list) {
         val st = stats[g.key] ?: intArrayOf(0, 0, 0, 0)
         val tone = when { st[2] > 0 -> C.DANGER; st[1] > 0 -> C.WARNING; else -> C.PRIMARY }
+        val seg = segOf(g); val away = daysAway(g); val lf = life[g.key] ?: Triple(0, 0.0, 0L)
+        val isNewCard = g.custId.isNotBlank() && g.custId == justAdded && nowMs - justAddedAt < 10 * 60_000L
+        val tone2 = when { st[2] > 0 -> C.DANGER; seg == "absent" -> C.WARNING; seg == "active" -> C.SUCCESS; else -> C.PRIMARY }
         val c = col.card { editCustomer(g) }
+        if (isNewCard) (c.parent as? com.google.android.material.card.MaterialCardView)?.apply { strokeWidth = dp(2); strokeColor = C.PRIMARY }
         c.row().apply {
             addView(TextView(context).apply {
-                text = g.name.ifBlank { g.dataPhone }.trim().take(1).uppercase(); textSize = 17f; setTextColor(tone)
+                val num = Regex("^Customer (\\d+)$").find(g.name.trim())?.groupValues?.get(1)
+                text = num ?: g.name.ifBlank { g.dataPhone }.trim().take(1).uppercase(); textSize = if ((num?.length ?: 1) > 2) 14f else 17f; setTextColor(tone2)
                 setTypeface(typeface, android.graphics.Typeface.BOLD); gravity = android.view.Gravity.CENTER
-                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(alpha(tone, 30)) }
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(alpha(tone2, 30)) }
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
             val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -96,12 +123,50 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
             st[2] > 0 -> "${st[2]} failed" to C.DANGER
             st[1] > 0 -> "${st[1]} waiting" to C.WARNING
             g.status == "inactive" -> "Inactive" to C.MUTED
+            seg == "new" -> "✨ New" to C.PRIMARY
+            seg == "absent" -> "$away days" to C.WARNING
             else -> "Active" to C.SUCCESS
         }
         first.gravity = Gravity.TOP
         first.pill(pl, pc)
         // divider + stats line: 24 sent  1 waiting  0 failed        last: today 9:10
         c.addView(View(this).apply { setBackgroundColor(C.BORDER) }, LinearLayout.LayoutParams(MATCH, dp(1)).apply { topMargin = dp(12); bottomMargin = dp(10) })
+        if (seg == "new") {
+            c.text("No purchase yet — the next payment from this number is sent automatically", 12.5f, color = C.MUTED)
+            if (isNewCard) c.row().apply {
+                setPadding(0, dp(8), 0, 0)
+                fun mini(t: String, go: () -> Unit) = addView(TextView(context).apply {
+                    text = t; textSize = 12.5f; setTextColor(C.PRIMARY); setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding(dp(12), dp(7), dp(12), dp(7))
+                    background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(10f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
+                    setOnClickListener { go() }
+                }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8) })
+                mini("✎ Add name") { editCustomer(g) }; mini("＋ Pay number") { editCustomer(g) }
+            }
+            continue
+        }
+        if (seg == "absent") {
+            val sr2 = c.row()
+            sr2.addView(TextView(this).apply {
+                text = android.text.SpannableStringBuilder().apply {
+                    val a0 = length; append("${lf.first}"); setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), a0, length, 0); append(" bought · ")
+                    val b0 = length; append("$" + fmt(Math.round(lf.second * 100) / 100.0)); setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), b0, length, 0); append(" total")
+                }; textSize = 13f; setTextColor(C.MUTED) }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            sr2.text("last: " + android.text.format.DateFormat.format("d MMM", lf.third), 12.5f, color = C.MUTED)
+            c.row().apply {
+                setPadding(0, dp(8), 0, 0)
+                fun act(t: String, go: () -> Unit) = addView(TextView(context).apply {
+                    text = t; textSize = 12.5f; setTextColor(C.PRIMARY); setTypeface(typeface, android.graphics.Typeface.BOLD); gravity = android.view.Gravity.CENTER
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(10f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
+                    setOnClickListener { go() }
+                }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = dp(6) })
+                act("📞 Call") { try { startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + g.dataPhone))) } catch (_: Exception) {} }
+                act("💬 SMS") { try { startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + g.dataPhone))) } catch (_: Exception) {} }
+                act("➤ Send") { manualSend(prePhone = g.dataPhone) }
+            }
+            continue
+        }
         val sr = c.row()
         val ss = android.text.SpannableStringBuilder()
         listOf(st[0] to "sent", st[1] to "waiting", st[2] to "failed").forEach { (n, l) ->
@@ -142,21 +207,20 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     val prices = (g?.prices ?: emptyMap()).toMutableMap()
     fun eff(b: Xirmo) = prices[b.id]?.first ?: b.price
 
-    val f = FormSheet(this, if (g == null) "New customer" else "Edit customer", "3 quick steps", R.drawable.ic_people, C.PRIMARY2)
-    fun step(n: Int, t: String, hint: String = "") = f.body.row().apply {
-        setPadding(dp(2), dp(16), 0, dp(2))
-        addView(android.widget.TextView(context).apply {
-            text = "$n"; textSize = 11f; gravity = Gravity.CENTER; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD)
-            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(C.PRIMARY2) }
-        }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) })
+    val f = FormSheet(this, if (g == null) "New customer" else "Edit customer", "", R.drawable.ic_people, C.PRIMARY2)
+    @Suppress("UNUSED_PARAMETER") fun step(n: Int, t: String, hint: String = "") = f.body.row().apply {
+        setPadding(dp(2), dp(14), 0, dp(2))
         text(L(t).uppercase(), 12f, bold = true, color = C.MUTED).letterSpacing = 0.06f
         if (hint.isNotBlank()) text("  " + L(hint), 11.5f, color = C.MUTED)
     }
+    // name is automatic ("Customer N"); the shop can still type one
+    val autoName = nextCustomerName(db, prefs)
+    val name = f.field("Name", g?.name?.takeIf { it.isNotBlank() } ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, autoName, R.drawable.ic_people)
+    val nameBox = generateSequence(name as android.view.View) { it.parent as? android.view.View }.firstOrNull { it.parent === f.body }
+    nameBox?.let { f.body.removeView(it) }
 
-    // 1 — who
-    step(1, "Who")
-    val name = f.field("Name (optional)", g?.name ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, "Habiba Ali", R.drawable.ic_people)
-    val data = f.field("Data number — bundles go here", g?.dataPhone ?: "", InputType.TYPE_CLASS_PHONE, "71xxxxxxx", R.drawable.ic_send)
+    step(1, "Data number", "— bundles go here")
+    val data = f.field("Data number", g?.dataPhone ?: "", InputType.TYPE_CLASS_PHONE, "71xxxxxxx", R.drawable.ic_send)
     val opTag = f.info("", C.MUTED).apply { visibility = android.view.View.GONE; textSize = 12.5f }
     fun showOp() {
         val op = Operators.of(prefs, SmsParser.normalizePhone(prefs, data.text.toString()))
@@ -171,17 +235,18 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     showOp()
 
     // 2 — pays from (chips; the data number is always included)
-    step(2, "Pays from", "— the data number is included")
+    step(2, "Pays from")
     val pays = (g?.payPhones?.filter { it != g.dataPhone } ?: emptyList()).toMutableList()
     val payGroup = com.google.android.material.chip.ChipGroup(this).apply { chipSpacingHorizontal = dp(6) }
     f.body.addView(payGroup)
     fun renderPays() {
         payGroup.removeAllViews()
+        payGroup.addView(com.google.android.material.chip.Chip(this).apply { text = L("✓ Same number"); isClickable = false })
         pays.forEach { p -> payGroup.addView(com.google.android.material.chip.Chip(this).apply {
             text = "💵 $p" + (Operators.of(prefs, p)?.let { " · $it" } ?: ""); isCloseIconVisible = true
             setOnCloseIconClickListener { pays.remove(p); renderPays() } }) }
         payGroup.addView(com.google.android.material.chip.Chip(this).apply {
-            text = L("＋ Add number"); setTextColor(C.PRIMARY)
+            text = L("＋ other number"); setTextColor(C.PRIMARY)
             setOnClickListener {
                 val inp = android.widget.EditText(this@editCustomer).apply { inputType = InputType.TYPE_CLASS_PHONE; hint = L("615xxxxxx (EVC, eDahab…)") }
                 val box = LinearLayout(this@editCustomer).apply { setPadding(dp(22), dp(6), dp(22), 0); addView(inp, LinearLayout.LayoutParams(MATCH, WRAP)) }
@@ -196,7 +261,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     renderPays()
 
     // 3 — bundles per telecom, several (one per price)
-    step(3, "Bundles", "— tick one per price")
+    step(3, "Bundle for each amount")
     val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val sum = f.info("", C.SUCCESS)
@@ -303,16 +368,45 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
         inp.requestFocus()
     }
     render()
+    // the data number's operator picks the bundle tab by itself
+    data.addTextChangedListener(object : android.text.TextWatcher {
+        override fun afterTextChanged(e: android.text.Editable?) {
+            val op = Operators.of(prefs, SmsParser.normalizePhone(prefs, data.text.toString())) ?: return
+            val t2 = ops.firstOrNull { it.equals(op, true) } ?: return
+            if (t2 != tab) { tab = t2; render() }
+        }
+        override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+        override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+    })
+
+    // name row: "Name: Customer 32   ✎ Change" → opens the name field
+    val nmRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(12f); setColor(alpha(C.MUTED, 18)) }
+    }
+    f.body.addView(nmRow, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) })
+    val nmText = android.widget.TextView(this).apply { textSize = 14f; setTextColor(C.TEXT) }
+    nmRow.addView(nmText, LinearLayout.LayoutParams(0, WRAP, 1f))
+    nmRow.addView(android.widget.TextView(this).apply { text = L("✎ Change"); textSize = 14f; setTextColor(C.PRIMARY); setTypeface(typeface, android.graphics.Typeface.BOLD) })
+    fun drawNm() { nmText.text = android.text.SpannableStringBuilder(L("Name: ")).apply {
+        val a0 = length; append(name.text.toString().trim().ifBlank { g?.name?.ifBlank { null } ?: autoName }); setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), a0, length, 0) } }
+    drawNm()
+    nmRow.setOnClickListener {
+        nmRow.visibility = android.view.View.GONE
+        nameBox?.let { nb -> f.body.addView(nb, f.body.indexOfChild(nmRow) + 1) }
+        name.requestFocus()
+    }
 
     // more — status (collapsed)
     val stKeys = listOf("active", "inactive", "blocked")
     val stNames = listOf("✅ Active", "⏸ Inactive", "⛔ Blocked")
-    val more = f.body.text("More: status (${stNames[stKeys.indexOf(status).coerceAtLeast(0)]}) ›", 13.5f, bold = true, color = C.PRIMARY)
+    val more = f.body.text("More options: status (${stNames[stKeys.indexOf(status).coerceAtLeast(0)]}) ›", 13.5f, bold = true, color = C.PRIMARY)
     more.setPadding(dp(2), dp(14), 0, dp(4))
     more.setOnClickListener {
         MaterialAlertDialogBuilder(this).setTitle(L("Customer status"))
             .setSingleChoiceItems(stNames.map { L(it) }.toTypedArray(), stKeys.indexOf(status).coerceAtLeast(0)) { d, w ->
-                status = stKeys[w]; more.text = L("More: status (${stNames[w]}) ›"); d.dismiss() }.show()
+                status = stKeys[w]; more.text = L("More options: status (${stNames[w]}) ›"); d.dismiss() }.show()
     }
 
     f.actions("Save customer", R.drawable.ic_check, onPrimary = {
@@ -336,7 +430,8 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
             else -> {
                 val ids = sel.toList()
                 val id = g?.custId?.ifBlank { null } ?: UUID.randomUUID().toString().take(8)
-                val nm = name.text.toString().trim()
+                val nm = name.text.toString().trim().ifBlank { g?.name?.ifBlank { null } ?: autoName }
+                Regex("^Customer (\\d+)$").find(nm)?.groupValues?.get(1)?.toIntOrNull()?.let { if (it > prefs.custNo) prefs.custNo = it }
                 val keep = prices.filterKeys { it in ids }
                 db.saveCustomerGroup(g?.key, payers.map { Customer(it, dp0, nm, ids.firstOrNull(), id, status, ids, keep) })
                 queueCustomerOp(prefs, JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", dp0).put("status", status)
@@ -345,8 +440,12 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
                     .apply { if (g != null && g.custId.isBlank()) put("oldPayPhones", JSONArray(g.payPhones)) })
                 Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dp0" + (if (ids.isNotEmpty()) " (bundles ${ids.joinToString(",")})" else ""))
                 val moved = try { Incoming.recheckUnregistered(this) } catch (e: Exception) { 0 }
-                Toast.makeText(this, L(if (moved > 0) "Saved — $moved waiting payment(s) sent" else "✅ Saved"), Toast.LENGTH_SHORT).show()
+                if (g == null) { justAdded = id; justAddedAt = System.currentTimeMillis(); custSeg = "all"; custQuery = "" }
                 refresh()
+                val root = findViewById<android.view.View>(android.R.id.content)
+                com.google.android.material.snackbar.Snackbar.make(root, L("✓ Saved $nm") + if (moved > 0) L(" — $moved waiting payment(s) sent") else "", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+                    .apply { if (g == null) setAction(L("Add name")) { db.customerGroups().firstOrNull { it.custId == id }?.let { editCustomer(it) } } }
+                    .setAnchorView(findViewById(R.id.navWrap)).show()
                 true
             }
         }

@@ -413,6 +413,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("ghUrl", "") ?: ""
         set(v) = sp.edit().putString("ghUrl", v).apply()
 
+    /** Highest "Customer N" number used on this phone (names never repeat). */
+    var custNo: Int
+        get() = sp.getInt("custNo", 0)
+        set(v) = sp.edit().putInt("custNo", v).apply()
+
     /** Download + install new app versions by itself when the phone is quiet. */
     var autoUpdate: Boolean
         get() = sp.getBoolean("autoUpd", true)

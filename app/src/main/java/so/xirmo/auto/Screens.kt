@@ -1084,9 +1084,11 @@ fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Lo
     }
     val id = java.util.UUID.randomUUID().toString().take(8)
     val payers = listOf(payer, dataPhone).filter { it.length >= 7 }.distinct().filter { db.customerFor(it) == null }
-    db.saveCustomerGroup(null, payers.map { Customer(it, dataPhone, "", bundleId, id, "active") })
+    val nm = nextCustomerName(db, prefs)
+    Regex("(\\d+)$").find(nm)?.groupValues?.get(1)?.toIntOrNull()?.let { prefs.custNo = it }
+    db.saveCustomerGroup(null, payers.map { Customer(it, dataPhone, nm, bundleId, id, "active") })
     val arr = try { org.json.JSONArray(prefs.pendingCustomerOps) } catch (e: Exception) { org.json.JSONArray() }
-    arr.put(org.json.JSONObject().put("op", "save").put("id", id).put("name", "").put("dataPhone", dataPhone).put("status", "active")
+    arr.put(org.json.JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", dataPhone).put("status", "active")
         .put("bundleId", bundleId ?: "").put("bundleIds", org.json.JSONArray(listOfNotNull(bundleId))).put("payPhones", org.json.JSONArray(payers)))
     prefs.pendingCustomerOps = arr.toString()
     Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dataPhone (Waiting)")
