@@ -148,7 +148,7 @@ object AutoUpdate {
         val tap = PendingIntent.getActivity(ctx, 6202,
             Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE)
-        notify(ctx, "Xirmo Auto $ver is ready", "Allow \"Install unknown apps\" for Xirmo Auto once, so updates install by themselves.", tap)
+        notify(ctx, "Xirmo Data $ver is ready", "Allow \"Install unknown apps\" for Xirmo Data once, so updates install by themselves.", tap)
     }
 }
 
@@ -166,7 +166,7 @@ class UpdateReceiver : BroadcastReceiver() {
                         else i.getParcelableExtra(Intent.EXTRA_INTENT)) ?: return
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     val ver = i.getStringExtra("ver") ?: ""
-                    AutoUpdate.notify(ctx, "Xirmo Auto $ver is ready", "Tap to install the update.",
+                    AutoUpdate.notify(ctx, "Xirmo Data $ver is ready", "Tap to install the update.",
                         PendingIntent.getActivity(ctx, 6203, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                 }
                 PackageInstaller.STATUS_SUCCESS -> {}
@@ -176,7 +176,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 File(ctx.filesDir, "upd").listFiles()?.forEach { it.delete() }
                 try { Nightly.schedule(ctx) } catch (_: Throwable) {}
                 try { SyncManager.start(ctx) } catch (_: Throwable) {}
-                AutoUpdate.notify(ctx, "Xirmo Auto updated to ${Config.APP_VERSION}", "Automatic sending continues as before.",
+                AutoUpdate.notify(ctx, "Xirmo Data updated to ${Config.APP_VERSION}", "Automatic sending continues as before.",
                     PendingIntent.getActivity(ctx, 6204, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             }
         }

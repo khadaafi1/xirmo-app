@@ -78,13 +78,13 @@ class PermissionsActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle("USSD access")
             .setMessage(
-                "Xirmo Auto wuxuu isticmaalaa Accessibility si uu:\n\n" +
+                "Xirmo Data wuxuu isticmaalaa Accessibility si uu:\n\n" +
                     "• u akhriyo qoraalka popup-ka USSD-ga (tusaale \"Geli number\", \"Geli PIN\")\n" +
                     "• ugu jawaabo popup-kaas oo riixo \"Send\"\n\n" +
                     "Kaliya popup-ka USSD-ga ayuu akhriyaa, marka xirmo la dirayo. Ma akhriyo fariimahaaga, apps-ka kale iyo password-yada. " +
                     "Xogtaas meelna looma diro.\n\n" +
                     (if (Build.VERSION.SDK_INT >= 33) "Haddii \"Restricted setting\" kuu soo baxdo: marka hore riix \"Fur App info\", ⋮ (sare midig), kadib \"Allow restricted settings\".\n\n" else "") +
-                    "Settings: Accessibility, Xirmo Auto, Shid."
+                    "Settings: Accessibility, Xirmo Data, Shid."
             )
             .setPositiveButton("Fur Accessibility") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             .setNeutralButton("Fur App info") { _, _ ->

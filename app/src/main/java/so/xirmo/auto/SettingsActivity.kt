@@ -130,14 +130,9 @@ class SettingsActivity : AppCompatActivity() {
         val g2 = page.settingsGroup()
         g2.settingsRow(R.drawable.ic_people, C.SUCCESS, "Registered customers only", "Others go to Waiting", switch = p.onlyRegistered,
             onSwitch = { _, c -> p.onlyRegistered = c; SyncManager.syncSoon(this) })
-        g2.settingsRow(R.drawable.ic_lock, C.WARNING, "App lock", "Fingerprint or screen lock to open the app", switch = p.appLock,
+        g2.settingsRow(R.drawable.ic_lock, C.WARNING, "App lock", "Fingerprint, face or a 4-digit passcode", switch = p.appLock,
             onSwitch = { sw, c ->
                 if (!c) { p.appLock = false; return@settingsRow }
-                if (!AppLock.available(this)) {
-                    sw.isChecked = false
-                    Toast.makeText(this, L("Set up a fingerprint or screen lock on this phone first"), Toast.LENGTH_LONG).show()
-                    return@settingsRow
-                }
                 AppLock.confirmEnable(this) { ok -> p.appLock = ok; if (!ok) sw.isChecked = false
                     else Toast.makeText(this, L("App lock is on"), Toast.LENGTH_SHORT).show() }
             })

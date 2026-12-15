@@ -45,6 +45,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var swipe: SwipeRefreshLayout
     private lateinit var fab: ExtendedFloatingActionButton
     var historyFilter: String? = null
+    var dashMore = false
+    var custSeg = "all"
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -237,7 +239,7 @@ class MainActivity : AppCompatActivity() {
             nav.visibility = android.view.View.GONE
             findViewById<View>(R.id.navWrap).visibility = View.GONE
             fab.visibility = View.GONE
-            toolbar.title = "Xirmo Auto"
+            toolbar.title = "Xirmo Data"
             drawer.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
             lockScreen(prefs, lic)
             return
@@ -260,7 +262,7 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_bundles -> "Xirmooyinka"
             R.id.nav_billing -> "Billing"
             R.id.nav_customers -> "Macaamiisha"
-            else -> "Xirmo Auto"
+            else -> "Xirmo Data"
         })
         when (tab) {
             R.id.nav_waiting -> buildTxns(col, waiting = true)

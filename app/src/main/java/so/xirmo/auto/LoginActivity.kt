@@ -45,7 +45,7 @@ class LoginActivity : AppCompatActivity() {
         val top = head.row()
         top.icon(R.drawable.ic_sms, C.WHITE, 60)
         top.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        head.text("Xirmo Auto", 28f, bold = true, color = C.WHITE).setPadding(0, dp(14), 0, dp(2))
+        head.text("Xirmo Data", 28f, bold = true, color = C.WHITE).setPadding(0, dp(14), 0, dp(2))
         head.text("Log in with your phone number and password.", 15f, color = alpha(C.WHITE, 225))
         ViewCompat.setOnApplyWindowInsetsListener(scrollView) { _, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())

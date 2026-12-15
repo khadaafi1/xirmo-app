@@ -203,6 +203,11 @@ class Prefs(ctx: Context) {
         get() = secure.getString("token", "") ?: ""
         set(v) = secure.edit().putString("token", v).apply()
 
+    /** App unlock passcode (hash). */
+    var passcode: String
+        get() = secure.getString("passcode", "") ?: ""
+        set(v) = secure.edit().putString("passcode", v).apply()
+
     /** 1.8: the PHONE's own key — sending + sync continue while nobody is logged in. Only "Remove" in the portal stops it. */
     var deviceKey: String
         get() = secure.getString("deviceKey", "") ?: ""

@@ -2,22 +2,28 @@ package so.xirmo.auto
 
 import android.app.Activity
 import android.app.Application
+import android.content.Intent
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import java.security.MessageDigest
 
 /**
- * App lock: fingerprint / face / phone screen-lock (PIN, pattern) to open Xirmo Auto.
- * Locks on a cold start and after 60 s in the background. If the phone has no screen lock
- * at all the lock is skipped (never locks the dealer out of their own app).
+ * XIRMO DATA unlock: fingerprint / face first, a 4-digit passcode as backup (like a bank app).
+ * Locks on a cold start / after the grace time (app lock), or after the company's "lock when not used" policy.
+ * Sending never stops while the app is locked.
  */
 object AppLock {
     private const val GRACE_MS = 60_000L
@@ -26,13 +32,21 @@ object AppLock {
     private var installed = false
     private var overlay: View? = null
     private var prompting = false
+    private var entered = ""
+    private var wrong = 0
 
     const val AUTH = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
 
+    /** fingerprint / face / screen lock available */
     fun available(a: Activity): Boolean =
         BiometricManager.from(a).canAuthenticate(AUTH) == BiometricManager.BIOMETRIC_SUCCESS
+    private fun bio(a: Activity): Boolean =
+        BiometricManager.from(a).canAuthenticate(BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
 
-    /** Any activity of ours pausing/resuming counts as "in use" — moving between screens never locks. */
+    fun hash(ctx: android.content.Context, code: String): String =
+        MessageDigest.getInstance("SHA-256").digest(("xd|" + Prefs(ctx).deviceId + "|" + code).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
     fun install(app: Application) {
         if (installed) return
         installed = true
@@ -53,40 +67,51 @@ object AppLock {
     /** Called from MainActivity.onResume. false = the activity was closed (go to login). */
     fun check(a: AppCompatActivity): Boolean {
         val p = Prefs(a)
-        val forced = p.lockMinutes > 0 && p.deviceKey.isNotBlank()   // company policy (1.8+)
+        val forced = p.lockMinutes > 0 && p.deviceKey.isNotBlank()   // company policy
         if (!p.loggedIn || (!p.appLock && !forced)) { unlocked = true; hideOverlay(); return true }
         val now = System.currentTimeMillis()
-        if (forced) {
-            val limit = p.lockMinutes * 60_000L
-            if (overlay != null && !unlocked) { prompt(a); return true }                      // already locked
-            if (p.lastActive > 0 && now - p.lastActive < limit) { unlocked = true; return true } // used recently (also after a process restart)
-            if (!available(a)) {                                                                 // no fingerprint / screen lock → password
-                p.logout()
-                a.startActivity(android.content.Intent(a, LoginActivity::class.java)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))
-                a.finish(); return false
-            }
-            unlocked = false; showOverlay(a); prompt(a); return true
+        if (overlay != null && !unlocked) { autoBio(a); return true }                   // already locked
+        val limit = if (forced) p.lockMinutes * 60_000L else GRACE_MS
+        val last = if (forced) maxOf(p.lastActive, lastSeen) else lastSeen
+        if (unlocked && now - last < limit) return true
+        if (forced && !unlocked && p.lastActive > 0 && now - p.lastActive < limit) { unlocked = true; return true } // process restart
+        if (p.passcode.isBlank() && !available(a)) {
+            if (!forced) { unlocked = true; return true }      // nothing to unlock with → never lock the dealer out
+            toLogin(a); return false
         }
-        if (!available(a)) { unlocked = true; hideOverlay(); return true }
-        if (unlocked && now - lastSeen < GRACE_MS) return true
-        unlocked = false
-        showOverlay(a)
-        prompt(a)
+        unlocked = false; entered = ""; showOverlay(a); autoBio(a)
         return true
     }
 
-    /** Asks once to confirm before turning the lock on (so the dealer knows it works). */
-    fun confirmEnable(a: AppCompatActivity, done: (Boolean) -> Unit) {
-        if (!available(a)) { done(false); return }
-        auth(a, "Turn on app lock", { done(true) }, { done(false) })
+    private fun toLogin(a: Activity) {
+        Prefs(a).logout()
+        a.startActivity(Intent(a, LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        a.finish()
     }
 
-    private fun prompt(a: AppCompatActivity) {
-        if (prompting) return
-        auth(a, "Unlock Xirmo Auto", {
-            unlocked = true; lastSeen = System.currentTimeMillis(); Prefs(a).lastActive = lastSeen; hideOverlay()
-        }, { /* stays locked — overlay has an Unlock button */ })
+    /** Settings → App lock: create a 4-digit passcode (fingerprint / face then work too). */
+    fun confirmEnable(a: AppCompatActivity, done: (Boolean) -> Unit) {
+        setPasscode(a) { ok -> done(ok) }
+    }
+
+    /** Create / change the passcode: enter it twice. */
+    fun setPasscode(a: AppCompatActivity, done: (Boolean) -> Unit) {
+        var first = ""
+        entered = ""
+        showPad(a, "Create a passcode", "4 digits to open XIRMO DATA", allowCancel = true, onCancel = { hideOverlay(); done(false) }) { code, sub ->
+            if (first.isEmpty()) { first = code; sub("Enter it again to confirm"); false }
+            else if (first == code) { Prefs(a).passcode = hash(a, code); unlocked = true; lastSeen = System.currentTimeMillis(); hideOverlay(); done(true); true }
+            else { first = ""; sub("They didn't match — try again"); false }
+        }
+    }
+
+    private fun autoBio(a: AppCompatActivity) {
+        if (prompting || !(bio(a) || Prefs(a).passcode.isBlank() && available(a))) return
+        auth(a, "Unlock XIRMO DATA", { ok(a) }, { })
+    }
+
+    private fun ok(a: Activity) {
+        unlocked = true; wrong = 0; lastSeen = System.currentTimeMillis(); Prefs(a).lastActive = lastSeen; hideOverlay()
     }
 
     private fun auth(a: AppCompatActivity, title: String, ok: () -> Unit, fail: () -> Unit) {
@@ -96,42 +121,108 @@ object AppLock {
             override fun onAuthenticationError(code: Int, msg: CharSequence) { prompting = false; fail() }
         })
         try {
-            bp.authenticate(BiometricPrompt.PromptInfo.Builder()
-                .setTitle(title)
-                .setSubtitle("Fingerprint, face or your phone screen lock")
-                .setAllowedAuthenticators(AUTH)
-                .build())
-        } catch (e: Exception) { prompting = false; ok() } // never lock the user out because of a device quirk
+            val usePass = Prefs(a).passcode.isNotBlank() && bio(a)
+            val b = BiometricPrompt.PromptInfo.Builder().setTitle(title).setSubtitle("Touch the sensor or look at the phone")
+            if (usePass) b.setAllowedAuthenticators(BIOMETRIC_WEAK).setNegativeButtonText("Use passcode")
+            else b.setAllowedAuthenticators(AUTH)
+            bp.authenticate(b.build())
+        } catch (e: Exception) { prompting = false; fail() }
     }
 
+    // ---------------------------------------------------------------- UI
     private fun showOverlay(a: AppCompatActivity) {
-        if (overlay?.parent != null && overlay?.context == a) return
-        hideOverlay()
-        val box = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setPadding(a.dp(32), a.dp(32), a.dp(32), a.dp(32))
-            addView(android.widget.ImageView(a).apply {
-                setImageResource(R.drawable.ic_launcher_mono); setColorFilter(C.PRIMARY)
-            }, LinearLayout.LayoutParams(a.dp(72), a.dp(72)))
-            addView(android.widget.TextView(a).apply {
-                text = "Xirmo Auto is locked"; textSize = 20f; setTextColor(C.TEXT)
-                setTypeface(typeface, android.graphics.Typeface.BOLD); gravity = Gravity.CENTER
-                setPadding(0, a.dp(16), 0, a.dp(6))
-            })
-            addView(android.widget.TextView(a).apply {
-                text = "Automatic sending keeps running in the background."; textSize = 14f; setTextColor(C.MUTED); gravity = Gravity.CENTER
-            })
-            addView(com.google.android.material.button.MaterialButton(a).apply {
-                text = "Unlock"; setOnClickListener { prompt(a) }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = a.dp(24) })
+        val p = Prefs(a)
+        val first = p.userName.trim().split(" ").firstOrNull().orEmpty()
+        showPad(a, if (first.isNotBlank()) "Welcome back, $first" else "Welcome back", p.licenseName.ifBlank { "XIRMO DATA" },
+            allowCancel = false, onCancel = {}) { code, sub ->
+            if (p.passcode.isNotBlank() && hash(a, code) == p.passcode) { ok(a); true }
+            else if (p.passcode.isBlank()) { sub("No passcode yet — use fingerprint or log in"); false }
+            else {
+                wrong++
+                if (wrong >= 5) { wrong = 0; hideOverlay(); toLogin(a); true } else { sub("Wrong passcode (${5 - wrong} tries left)"); false }
+            }
         }
-        val v = FrameLayout(a).apply {
-            setBackgroundColor(C.BG); isClickable = true; isFocusable = true
-            addView(box, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun showPad(a: AppCompatActivity, title: String, subtitle: String, allowCancel: Boolean, onCancel: () -> Unit,
+                        onCode: (String, (String) -> Unit) -> Boolean) {
+        hideOverlay(); entered = ""
+        val p = Prefs(a)
+        val white = C.WHITE
+        val root = FrameLayout(a).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF1E40AF.toInt(), 0xFF2563EB.toInt(), 0xFF3B82F6.toInt()))
+            isClickable = true; isFocusable = true
         }
-        a.addContentView(v, FrameLayout.LayoutParams(-1, -1))
-        v.elevation = 100f
-        overlay = v
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(a.dp(28), a.dp(56), a.dp(28), a.dp(28)) }
+        root.addView(box, FrameLayout.LayoutParams(-1, -1))
+        // logo
+        box.addView(TextView(a).apply {
+            text = "X"; textSize = 30f; setTextColor(0xFF1D4ED8.toInt()); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            background = GradientDrawable().apply { cornerRadius = a.dp(22).toFloat(); setColor(white) }
+        }, LinearLayout.LayoutParams(a.dp(76), a.dp(76)))
+        box.addView(TextView(a).apply { text = title; textSize = 23f; setTextColor(white); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, a.dp(16), 0, 0) })
+        val sub = TextView(a).apply { text = subtitle; textSize = 14f; setTextColor(0xDDFFFFFF.toInt()); gravity = Gravity.CENTER; setPadding(0, a.dp(4), 0, 0) }
+        box.addView(sub)
+        // live status
+        if (!allowCancel && p.deviceKey.isNotBlank()) {
+            val n = try {
+                val c = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0) }
+                Db.get(a).countSince(Status.DONE, c.timeInMillis)
+            } catch (e: Exception) { 0 }
+            box.addView(TextView(a).apply {
+                text = (if (License.active(p)) "●  Still sending · $n bundles today" else "●  Not sending — open to see why"); textSize = 12.5f; setTextColor(white)
+                setPadding(a.dp(14), a.dp(8), a.dp(14), a.dp(8))
+                background = GradientDrawable().apply { cornerRadius = a.dp(14).toFloat(); setColor(0x26FFFFFF) }
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(16) })
+        }
+        // fingerprint
+        if (!allowCancel && (bio(a) || p.passcode.isBlank() && available(a))) {
+            box.addView(TextView(a).apply {
+                text = "☝"; textSize = 38f; gravity = Gravity.CENTER; setTextColor(white)
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x26FFFFFF) }
+                setOnClickListener { autoBio(a) }
+            }, LinearLayout.LayoutParams(a.dp(84), a.dp(84)).apply { topMargin = a.dp(26) })
+        }
+        // dots
+        val dots = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val dotViews = (0 until 4).map { View(a) }
+        dotViews.forEach { dots.addView(it, LinearLayout.LayoutParams(a.dp(14), a.dp(14)).apply { setMargins(a.dp(8), 0, a.dp(8), 0) }) }
+        fun paint() { dotViews.forEachIndexed { i, v -> v.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(a.dp(2), white); setColor(if (i < entered.length) white else 0) } } }
+        paint()
+        box.addView(dots, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(28) })
+        // keypad
+        val grid = GridLayout(a).apply { columnCount = 3 }
+        val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫")
+        keys.forEach { k ->
+            val t = TextView(a).apply {
+                text = k; textSize = 24f; setTextColor(white); gravity = Gravity.CENTER
+                if (k.isNotEmpty()) background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x1FFFFFFF) }
+                setOnClickListener {
+                    if (k.isEmpty()) return@setOnClickListener
+                    if (k == "⌫") { entered = entered.dropLast(1); paint(); return@setOnClickListener }
+                    if (entered.length >= 4) return@setOnClickListener
+                    entered += k; paint()
+                    if (entered.length == 4) {
+                        val code = entered
+                        root.postDelayed({
+                            val done = onCode(code) { msg -> sub.text = msg }
+                            if (!done) { entered = ""; paint() }
+                        }, 120)
+                    }
+                }
+            }
+            grid.addView(t, GridLayout.LayoutParams().apply { width = a.dp(68); height = a.dp(68); setMargins(a.dp(13), a.dp(7), a.dp(13), a.dp(7)) })
+        }
+        box.addView(grid, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(18) })
+        // bottom link
+        box.addView(TextView(a).apply {
+            text = if (allowCancel) "Cancel" else "Forgot passcode? Log in with password"
+            textSize = 13.5f; setTextColor(0xEEFFFFFF.toInt()); gravity = Gravity.CENTER; setPadding(0, a.dp(22), 0, a.dp(8))
+            setOnClickListener { if (allowCancel) onCancel() else { hideOverlay(); toLogin(a) } }
+        })
+        a.addContentView(root, FrameLayout.LayoutParams(-1, -1))
+        root.elevation = 100f
+        overlay = root
     }
 
     private fun hideOverlay() {

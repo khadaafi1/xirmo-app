@@ -47,6 +47,24 @@ fun statusStyle(s: String): Triple<Int, Int, String> = when (s) {
 
 // ===================== Dashboard =====================
 
+/** Long technical notes → one short line a dealer understands. */
+fun plainReason(note: String, amount: Double = 0.0): String {
+    val n = note.substringBefore("— Tallaabooyinka").substringBefore("\n\n— hore —").trim()
+    Regex("(\\d+) bundles have this price \\(\\$([0-9.]+)\\)").find(n)?.let { return "${it.groupValues[1]} bundles cost $${it.groupValues[2]} — choose one" }
+    if (n.contains("Customer not registered")) return "New customer — register & send"
+    Regex("Number (\\d+) is (\\w+) but the bundle is (\\w+)").find(n)?.let { return "Number is ${it.groupValues[2]}, bundle is ${it.groupValues[3]} — check" }
+    if (n.contains("App is locked")) return "App was locked — " + n.substringAfter("App is locked:").substringBefore(".").trim().ifBlank { "check internet / rental" }
+    if (n.contains("third-party") || n.contains("telecom company's system")) return "Telecom system didn't answer — check & resend"
+    if (n.contains("USSD service is off")) return "USSD service is off on the phone — Setup check"
+    Regex("No bundle costs \\$([0-9.]+)").find(n)?.let { return "No bundle costs $${it.groupValues[1]}" }
+    if (n.contains("Possible duplicate")) return "Possible duplicate — same bundle just sent"
+    if (n.contains("balance is low") || n.contains("Haraag")) return "SIM balance is low — top up"
+    if (n.contains("PIN")) return n.substringBefore("\n").take(70)
+    if (n.contains("blacklisted")) return "Blacklisted number — decide"
+    if (n.contains("limit")) return "Daily limit reached — check"
+    return n.substringBefore("\n").substringBefore(" • Paid from").take(80)
+}
+
 fun MainActivity.buildDashboard(col: LinearLayout) {
     val db = Db.get(this)
     val prefs = Prefs(this)
@@ -143,17 +161,52 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         contentDescription = "Daily goal"
     }, LinearLayout.LayoutParams(dp(64), dp(64)).apply { marginStart = dp(10) })
 
+    // status + SIM balances (from the company's SMS) as chips under the hero amount
+    run {
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
+        fun chip(s: String) = chips.addView(TextView(this).apply {
+            text = s; textSize = 11.5f; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD); maxLines = 1
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(0x33FFFFFF) }
+        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
+        chip(if (License.active(prefs)) "● Sending" else "● Locked")
+        Balance.list(prefs).take(2).forEach { (op, v, low) -> chip((if (low) "⚠ " else "") + "$op $v") }
+        hero.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
+    }
+
+    // --- Badhammo degdeg ah ---
+    val wn = db.count(Status.WAITING)
+    col.quickActions(listOf(
+        Triple(R.drawable.ic_send, "Send") { manualSend() },
+        Triple(R.drawable.ic_hourglass, if (wn > 0) "Waiting $wn" else "Waiting") { selectTab(R.id.nav_waiting) },
+        Triple(R.drawable.ic_people, "Customers") { selectTab(R.id.nav_customers) },
+        Triple(R.drawable.ic_tag, "Bundles") { selectTab(R.id.nav_bundles) }
+    ))
+
+    // --- Recent activity ---
+    run {
+        val recent = db.txns(null, 6)
+        if (recent.isNotEmpty()) {
+            val hdr = col.row().apply { setPadding(dp(4), dp(10), dp(4), dp(8)) }
+            hdr.text("Recent activity", 16f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            hdr.text("See all ›", 13f, bold = true, color = C.PRIMARY).setOnClickListener { selectTab(R.id.nav_history) }
+            val names = db.bundles().associateBy({ it.id }, { it.name })
+            recent.forEach { t -> val c = col.card(); txnRow(c, t, names, showNote = t.status == Status.WAITING) { if (t.status == Status.WAITING) decide(t) else details(t, names) } }
+        }
+    }
+
     // --- Automatic: ON / OFF (guud + shirkad kasta) + haraag dhammaaday ---
     if (prefs.deviceRole != "receive") balanceCards(col)
     if (prefs.deviceRole != "receive") autoControl(col)
 
-    // --- Badhammo degdeg ah ---
-    col.quickActions(listOf(
-        Triple(R.drawable.ic_send, "Dir xirmo") { manualSend() },
-        Triple(R.drawable.ic_hourglass, "Waiting") { selectTab(R.id.nav_waiting) },
-        Triple(R.drawable.ic_tag, "Xirmo cusub") { editBundle(null) },
-        Triple(R.drawable.ic_people, "Macmiil") { editCustomer(null) }
-    ))
+    // --- More: today's numbers, per operator, reconciliation (collapsed by default) ---
+    val more = col.card { dashMore = !dashMore; refresh() }
+    more.row().apply {
+        icon(R.drawable.ic_trending, C.PRIMARY, 36)
+        text(if (dashMore) "Hide today's details" else "Today's details — numbers, operators, balance check", 14f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        text(if (dashMore) "▲" else "▼", 14f, bold = true, color = C.PRIMARY)
+    }
+    if (!dashMore) return
 
     // --- Tirakoobka maanta (kaararka midabada leh) ---
     run {
@@ -386,7 +439,7 @@ fun MainActivity.txnRow(
     mid.text(t.phone.ifBlank { "(number ma jiro)" }, 15f, bold = true)
     val bundle = t.bundleId?.let { names[it] } ?: "Xirmo lama dooran"
     mid.text("$bundle  •  ${DateFormat.format("dd/MM HH:mm", t.created)}", 12f, color = C.MUTED)
-    if (showNote && t.note.isNotBlank()) mid.text(BundleInfo.mask(Prefs(this), t.note), 12f, color = color).apply {
+    if (showNote && t.note.isNotBlank()) mid.text(if (t.status == Status.WAITING) plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount) else BundleInfo.mask(Prefs(this), t.note), 12.5f, bold = t.status == Status.WAITING, color = color).apply {
         maxLines = 2; ellipsize = TextUtils.TruncateAt.END
     }
 
@@ -488,7 +541,10 @@ fun MainActivity.decide(t: Txn) {
     val retry = t.attempts > 0 || t.note.contains("Fashil") || t.note.contains("lama hubin") || t.note.contains("Jawaabta:")
     val f = FormSheet(this, "Lacag la helay", "Ka timid $payer  •  ${DateFormat.format("dd/MM HH:mm", t.created)}",
         R.drawable.ic_money, C.WARNING, badge = "$" + fmt(t.amount))
-    if (t.note.isNotBlank()) f.info(BundleInfo.mask(Prefs(this), t.note.substringBefore("— Tallaabooyinka").trim()), C.WARNING, bold = true)
+    if (t.note.isNotBlank()) {
+        f.info("Why it's waiting: " + plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount), C.WARNING, bold = true)
+        f.info(BundleInfo.mask(Prefs(this), t.note.substringBefore("— Tallaabooyinka").trim()), C.MUTED)
+    }
     if (retry) f.info("⚠️ Hore ayaa loo isku dayay${if (t.attempts > 0) " (${t.attempts + 1} jeer)" else ""}. Marka hore macmiilka ama fariinta shirkadda ka hubi in xirmadu aysan bixin.", C.DANGER, bold = true)
     if (t.sms.isNotBlank()) f.info("💬 " + t.sms, C.MUTED)
     // Haddii lacag-bixiyaha hadda la diiwaangeliyay → number-ka datadiisa iyo xirmadiisa ayaa hore loo doortaa
@@ -500,8 +556,10 @@ fun MainActivity.decide(t: Txn) {
     val preId = t.bundleId ?: cust?.bundleId?.takeIf { id -> bundles.any { it.id == id && kotlin.math.abs(it.price - t.amount) < 0.001 } }
     val pick = f.bundlePicker(bundles, bundles.indexOfFirst { it.id == preId }, allowAuto = false)
     val known = db.customerFor(SmsParser.normalizePhone(prefs, payer)) != null
-    val reg = if (!known) f.body.check("👤 Diiwaan geli macmiilkan (number-kan + xirmadan) — mar dambe automatic", true) else null
-    f.actions(if (retry) "Dir mar kale" else "Dir xirmada", R.drawable.ic_send, onPrimary = {
+    val hasAtPrice = cust?.allBundles?.any { id -> db.bundle(id)?.let { kotlin.math.abs(cust.priceOf(it) - t.amount) < 0.001 } == true } == true
+    val reg = if (!known) f.body.check("👤 Register customer — $${fmt(t.amount)} → this bundle, automatically next time", true)
+        else if (!hasAtPrice) f.body.check("💾 Remember for this customer: $${fmt(t.amount)} → this bundle, always", true) else null
+    f.actions(if (retry) "Send again" else if (reg != null) "Register & send" else "Send bundle", R.drawable.ic_send, onPrimary = {
         val num = SmsParser.normalizePhone(prefs, phone.text.toString())
         val b = bundles.getOrNull(pick())
         when {

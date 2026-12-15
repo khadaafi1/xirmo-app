@@ -43,7 +43,7 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-        <receiver android:name=".XirmoWidget" android:exported="false" android:label="Xirmo Auto">
+        <receiver android:name=".XirmoWidget" android:exported="false" android:label="XIRMO DATA">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

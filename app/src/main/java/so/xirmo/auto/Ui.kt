@@ -72,10 +72,10 @@ object C {
             BG = 0xFF0B1220.toInt(); ROSE = 0xFF16223D.toInt(); ACCENT = 0xFF60A5FA.toInt()
         } else {
             // "Light nadiif": white cards on a soft grey-blue, navy brand, darker text for daylight
-            PRIMARY = 0xFF1E3A8A.toInt(); PRIMARY2 = 0xFF1D4ED8.toInt(); SUCCESS = 0xFF059669.toInt(); WARNING = 0xFFD97706.toInt()
+            PRIMARY = 0xFF2563EB.toInt(); PRIMARY2 = 0xFF1D4ED8.toInt(); SUCCESS = 0xFF059669.toInt(); WARNING = 0xFFD97706.toInt()
             DANGER = 0xFFDC2626.toInt(); INFO = 0xFF1D4ED8.toInt(); PURPLE = 0xFF9333EA.toInt()
             TEXT = 0xFF0F172A.toInt(); MUTED = 0xFF5B6B82.toInt(); BORDER = 0xFFE3E8F2.toInt(); CARD = 0xFFFFFFFF.toInt()
-            BG = 0xFFF4F6FB.toInt(); ROSE = 0xFFEAF1FF.toInt(); ACCENT = 0xFF1D4ED8.toInt()
+            BG = 0xFFF4F7FD.toInt(); ROSE = 0xFFEAF1FF.toInt(); ACCENT = 0xFF2563EB.toInt()
         }
     }
 }

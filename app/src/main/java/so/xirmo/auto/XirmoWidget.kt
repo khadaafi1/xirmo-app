@@ -40,7 +40,7 @@ class XirmoWidget : AppWidgetProvider() {
             val v = RemoteViews(ctx.packageName, R.layout.widget_xirmo)
             if (!p.loggedIn) {
                 v.setTextViewText(R.id.w_sales, "—")
-                v.setTextViewText(R.id.w_line, "Sign in to Xirmo Auto")
+                v.setTextViewText(R.id.w_line, "Sign in to Xirmo Data")
                 v.setTextViewText(R.id.w_bal, "")
             } else {
                 val (sum, n) = db.doneBetween(dayStart(0), Long.MAX_VALUE)

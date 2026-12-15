@@ -120,7 +120,7 @@ object Updater {
         val url = latestUrl(p)
         val ver = latestVersion(p)
         if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(act, L("Ogolow \"Install unknown apps\" Xirmo Auto, kadib mar kale riix Cusboonaysii"), Toast.LENGTH_LONG).show()
+            Toast.makeText(act, L("Ogolow \"Install unknown apps\" Xirmo Data, kadib mar kale riix Cusboonaysii"), Toast.LENGTH_LONG).show()
             act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}")))
             return
         }
@@ -128,7 +128,7 @@ object Updater {
         if (file.exists()) file.delete()
         val dm = act.getSystemService(DownloadManager::class.java)
         val id = dm.enqueue(DownloadManager.Request(Uri.parse(url))
-            .setTitle("Xirmo Auto $ver")
+            .setTitle("Xirmo Data $ver")
             .setDescription("Update-ka app-ka")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setDestinationInExternalFilesDir(act, null, "XirmoAuto-update.apk"))

@@ -14,7 +14,7 @@
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:minHeight="64dp"
         android:background="@color/bg"
-        app:title="Xirmo Auto"
+        app:title="Xirmo Data"
         app:titleTextAppearance="@style/TextAppearance.Material3.HeadlineSmall"
         app:titleTextColor="@color/on_bg" />
 

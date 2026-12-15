@@ -5,6 +5,7 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONArray
@@ -21,30 +22,54 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
     val all = db.customerGroups()
     val names = db.bundles().associate { it.id to it }
 
-    col.button("Ku dar macmiil", R.drawable.ic_add) { editCustomer(null) }
-    val q = col.input("Raadi (magac ama number)", custQuery, InputType.TYPE_CLASS_TEXT)
+    col.button("Add customer", R.drawable.ic_add) { editCustomer(null) }
+    val q = col.input("Search name or number…", custQuery, InputType.TYPE_CLASS_TEXT)
     q.setOnEditorActionListener { v, _, _ -> custQuery = v.text.toString().trim(); refresh(); true }
-    col.text("", 4f)
+
+    // last 30 days per customer: sent / waiting / problem (rejected, refunded or a failed try)
+    val since = System.currentTimeMillis() - 30L * 86_400_000L
+    val recent = db.txns(null, 3000).filter { it.created >= since }
+    fun statsOf(g: CustomerGroup): IntArray {
+        val nums = (g.payPhones + g.dataPhone).toSet()
+        val mine = recent.filter { it.phone in nums || it.payer in nums }
+        return intArrayOf(mine.count { it.status == Status.DONE }, mine.count { it.status == Status.WAITING },
+            mine.count { it.status == Status.REJECTED || it.status == Status.REFUNDED || (it.status == Status.WAITING && it.attempts > 0) }, 0)
+    }
+    val stats = all.associate { it.key to statsOf(it) }
+    val lastAt = all.associate { g -> val nums = (g.payPhones + g.dataPhone).toSet(); g.key to (recent.filter { it.phone in nums || it.payer in nums }.maxOfOrNull { it.created } ?: 0L) }
+    val segs = listOf("all" to "All ${all.size}", "served" to "✓ Served ${all.count { (stats[it.key]?.get(0) ?: 0) > 0 }}",
+        "waiting" to "⏳ Waiting ${all.count { (stats[it.key]?.get(1) ?: 0) > 0 }}", "problem" to "! Problem ${all.count { (stats[it.key]?.get(2) ?: 0) > 0 }}")
+    val group = com.google.android.material.chip.ChipGroup(this).apply { isSingleLine = true; isSingleSelection = true }
+    segs.forEach { (k, l) -> group.addView(com.google.android.material.chip.Chip(this).apply {
+        text = l; isCheckable = true; isChecked = custSeg == k; setOnClickListener { custSeg = k; refresh() } }) }
+    col.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(group) })
 
     val qq = custQuery.filter { it.isLetterOrDigit() }.lowercase()
-    val list = if (qq.isEmpty()) all else all.filter { g ->
+    val list = (if (qq.isEmpty()) all else all.filter { g ->
         g.name.lowercase().contains(qq) || g.dataPhone.contains(qq) || g.payPhones.any { it.contains(qq) }
-    }
+    }).filter { g -> val s = stats[g.key] ?: intArrayOf(0, 0, 0, 0)
+        when (custSeg) { "served" -> s[0] > 0; "waiting" -> s[1] > 0; "problem" -> s[2] > 0; else -> true } }
     if (list.isEmpty()) {
         col.emptyState(R.drawable.ic_people, if (all.isEmpty()) "Weli macmiil ma jiro" else "Lama helin",
             "Ku dar macmiil: number-ka data-da, xirmada uu rabo iyo numbarada uu lacagta ka soo diro (EVC, eDahab…).")
-    } else col.text("${list.size} macmiil", 13f, color = C.MUTED)
+    }
 
     for (g in list) {
+        val st = stats[g.key] ?: intArrayOf(0, 0, 0, 0)
+        val tone = when { st[2] > 0 -> C.DANGER; st[1] > 0 -> C.WARNING; else -> C.PRIMARY }
         val c = col.card { editCustomer(g) }
         c.row().apply {
-            icon(R.drawable.ic_people, C.PRIMARY, 46)
+            addView(TextView(context).apply {
+                text = g.name.ifBlank { g.dataPhone }.trim().take(1).uppercase(); textSize = 17f; setTextColor(tone)
+                setTypeface(typeface, android.graphics.Typeface.BOLD); gravity = android.view.Gravity.CENTER
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(alpha(tone, 30)) }
+            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
             val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
-            t.text(g.name.ifBlank { "Macmiil" }, 16f, bold = true)
-            t.text("📶 Data: ${g.dataPhone}" + (Operators.of(Prefs(context), g.dataPhone)?.let { " ($it)" } ?: ""), 13f)
+            t.text(g.name.ifBlank { "Customer" }, 16f, bold = true)
             val pays = g.payPhones.filter { it != g.dataPhone }
-            if (pays.isNotEmpty()) t.text("💵 Lacag: ${pays.joinToString(", ")}", 12f, color = C.MUTED)
+            t.text((if (pays.isNotEmpty()) "Pays ${pays.joinToString(", ")} → data ${g.dataPhone}" else "Pays & gets data on ${g.dataPhone}") +
+                (Operators.of(Prefs(context), g.dataPhone)?.let { " ($it)" } ?: ""), 12.5f, color = C.MUTED)
             val bs = g.bundleIds.mapNotNull { names[it] }.sortedBy { g.priceOf(it) }
             if (g.prices.isNotEmpty()) t.pill("🏷 Discount", C.SUCCESS)
             if (bs.isNotEmpty()) {
@@ -58,9 +83,12 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
                 t.addView(wrap)
             } else t.text("Bundle by amount", 12f, color = C.MUTED)
             when (g.status) {
-                "blocked" -> t.pill("⛔ La xannibay", C.DANGER)
-                "inactive" -> t.pill("⏸ Dansan", C.MUTED)
+                "blocked" -> t.pill("⛔ Blocked", C.DANGER)
+                "inactive" -> t.pill("⏸ Inactive", C.MUTED)
             }
+            val la = lastAt[g.key] ?: 0L
+            t.text("${st[0]} sent  •  ${st[1]} waiting  •  ${st[2]} problem" + (if (la > 0) "  •  last ${android.text.format.DateFormat.format("dd/MM HH:mm", la)}" else "") + "  (30 days)",
+                11.5f, color = if (st[2] > 0) C.DANGER else C.MUTED).setPadding(0, dp(6), 0, 0)
         }
     }
 
