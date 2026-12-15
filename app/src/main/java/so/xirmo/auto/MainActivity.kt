@@ -217,6 +217,7 @@ class MainActivity : AppCompatActivity() {
     /** PIN la'aan (app cusub / dib-u-rakibid) → isla markiiba weydii, si dealer-ku uusan Settings u raadin. */
     private fun askPinIfMissing() {
         val p = Prefs(this)
+        if (BuildConfig.DEBUG && getSharedPreferences("demo", MODE_PRIVATE).getBoolean("seeded", false)) return   // screenshots: no PIN sheet
         if (pinAsked || !p.loggedIn || p.deviceRole == "receive" || p.userRole == "superadmin" || !p.setupDone) return
         if (SimHelper.missingPins(this, p).isEmpty()) return
         pinAsked = true

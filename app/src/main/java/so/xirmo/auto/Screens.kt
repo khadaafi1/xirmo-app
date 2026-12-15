@@ -36,7 +36,7 @@ fun dayName(t: Long): String =
 fun statusStyle(s: String): Triple<Int, Int, String> = when (s) {
     Status.DONE -> Triple(R.drawable.ic_check, C.SUCCESS, "Sent")
     Status.WAITING -> Triple(R.drawable.ic_hourglass, C.WARNING, "Choose")
-    Status.QUEUED -> Triple(R.drawable.ic_queue, C.INFO, "Safka")
+    Status.QUEUED -> Triple(R.drawable.ic_queue, C.INFO, "Queue")
     Status.SENDING -> Triple(R.drawable.ic_send, C.INFO, "Dirid…")
     Status.REJECTED -> Triple(R.drawable.ic_error, C.DANGER, "Not sent")
     Status.FORWARD -> Triple(R.drawable.ic_send, C.PURPLE, "La gudbiyay")
@@ -539,9 +539,9 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
 
     if (!waiting) {
         val filters = listOf(
-            null to "Dhammaan", Status.DONE to "La diray", Status.WAITING to "Sugaya",
-            Status.QUEUED to "Safka", Status.FORWARD to "La gudbiyay", Status.REFUNDED to "Lacag la celiyay",
-            Status.REJECTED to "La celiyay"
+            null to "All", Status.DONE to "Sent", Status.WAITING to "Waiting",
+            Status.QUEUED to "Queue", Status.FORWARD to "Forwarded", Status.REFUNDED to "Refunded",
+            Status.REJECTED to "Not sent"
         )
         val group = ChipGroup(this).apply { isSingleLine = true; isSingleSelection = true }
         filters.forEach { (st, label) ->
@@ -576,7 +576,7 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
         }
         info.button("Nadiifi waiting list-ka", R.drawable.ic_check, outlined = true) { clearWaitingDialog(list) }
     } else {
-        col.text("${list.size} dhaqdhaqaaq", 13f, color = C.MUTED).setPadding(dp(4), dp(10), 0, dp(6))
+        col.text("${list.size} payments", 13f, color = C.MUTED).setPadding(dp(4), dp(10), 0, dp(6))
     }
 
     for (t in list) {
