@@ -64,9 +64,14 @@ object AutoUpdate {
                 val f = apkFor(app, ver)
                 if (!(f.exists() && f.length() > 100_000)) { cleanup(app, keep = null); download(Updater.latestUrl(p), f) }
                 if (!valid(app, f)) { f.delete(); return@execute }
+                // the phone refused a silent install of this version (Play Protect / Auto Blocker) → only the "Tap to update" notification
+                if (AutoUpdate.st(app).getString("updBlocked", "") == ver) { if (System.currentTimeMillis() - AutoUpdate.st(app).getLong("updAsked", 0L) > 12 * 3600_000L) askUser(app, f, ver); return@execute }
                 if (quietSince != 0L && System.currentTimeMillis() - quietSince >= QUIET_MS && idle(app)) install(app, f, ver)
             } catch (e: Throwable) {
-                try { Crash.log(app, "update", e) } catch (_: Throwable) {}
+                // no internet / server not reachable for a moment → just try again later, don't report it
+                val net = e is java.net.UnknownHostException || e is java.net.SocketException || e is java.net.SocketTimeoutException ||
+                    e is javax.net.ssl.SSLException || e is java.io.InterruptedIOException
+                if (!net) try { Crash.log(app, "update", e) } catch (_: Throwable) {}
             } finally { busy = false }
         }
     }
@@ -130,6 +135,21 @@ object AutoUpdate {
         }
     }
 
+    fun st(ctx: Context): android.content.SharedPreferences = ctx.applicationContext.getSharedPreferences("upd", Context.MODE_PRIVATE)
+
+    /** Silent install was refused: the normal Android installer screen, opened from a notification. */
+    fun askUser(ctx: Context, f: File? = null, ver: String = "") {
+        val v = ver.ifBlank { st(ctx).getString("updBlocked", "") ?: "" }
+        val apk = f ?: apkFor(ctx, v)
+        if (!apk.exists()) return
+        st(ctx).edit().putLong("updAsked", System.currentTimeMillis()).apply()
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", apk)
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        notify(ctx, "Xirmo Data $v is ready — tap to update", "This phone does not allow updates by themselves. Tap, then Install (if asked: Install anyway).",
+            PendingIntent.getActivity(ctx, 6205, view, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+    }
+
     private fun channel(ctx: Context) = ctx.getSystemService(NotificationManager::class.java)
         .createNotificationChannel(NotificationChannel(CH, "App updates", NotificationManager.IMPORTANCE_DEFAULT))
 
@@ -170,7 +190,14 @@ class UpdateReceiver : BroadcastReceiver() {
                         PendingIntent.getActivity(ctx, 6203, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                 }
                 PackageInstaller.STATUS_SUCCESS -> {}
-                else -> try { Crash.log(ctx, "update", Exception("install: " + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))) } catch (_: Throwable) {}
+                PackageInstaller.STATUS_FAILURE_ABORTED -> {}
+                else -> {
+                    val ver = i.getStringExtra("ver") ?: ""
+                    val first = AutoUpdate.st(ctx).getString("updBlocked", "") != ver
+                    AutoUpdate.st(ctx).edit().putString("updBlocked", ver).apply()
+                    if (first) try { Crash.log(ctx, "update", Exception("install refused by the phone (" + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) + ") — asking the user to tap Install")) } catch (_: Throwable) {}
+                    try { AutoUpdate.askUser(ctx, null, ver) } catch (_: Throwable) {}
+                }
             }
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 File(ctx.filesDir, "upd").listFiles()?.forEach { it.delete() }
