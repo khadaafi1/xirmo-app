@@ -6,6 +6,8 @@ import android.text.format.DateFormat
 import android.view.Gravity
 import android.widget.TextView
 import android.view.View
+import android.view.ViewGroup
+import android.widget.Toast
 import android.text.InputType
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -252,6 +254,69 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             tile.icon(a[0] as Int, color, 46).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 }
             tile.text(a[1] as String, 13f, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0); maxLines = 1 }
             if ((a[3] as String).isNotEmpty()) tile.text(a[3] as String, 13f, bold = true, color = color).gravity = Gravity.CENTER
+        }
+    }
+
+    // --- Sending now (live USSD steps) ---
+    QueueManager.current?.takeIf { it.kind == "send" }?.let { job ->
+        val t = db.txn(job.txnId)
+        val c = col.card()
+        (c.parent as? com.google.android.material.card.MaterialCardView)?.apply { strokeWidth = dp(2); strokeColor = C.PRIMARY }
+        c.row().apply {
+            addView(TextView(context).apply { text = "📡"; textSize = 17f; gravity = Gravity.CENTER
+                background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(alpha(C.PRIMARY, 28)) } },
+                LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(12) })
+            val tc = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            addView(tc, LinearLayout.LayoutParams(0, WRAP, 1f))
+            tc.text("Sending now", 15.5f, bold = true)
+            tc.text(listOfNotNull(t?.phone?.let { p -> if (p.length == 9) p.chunked(3).joinToString(" ") else p },
+                t?.bundleId?.let { db.bundle(it)?.name }).joinToString(" · ").ifBlank { job.title }, 13f, color = C.MUTED).maxLines = 1
+            t?.let { text("$" + fmt(it.amount), 15f, bold = true, color = C.PRIMARY) }
+        }
+        val labels = listOf("Dial") + (if (job.silent || job.plan.isEmpty()) listOf("Reply") else job.plan.map { r ->
+            when { job.mask(r) != r -> "PIN"; r.count { it.isDigit() } >= 7 -> "Number"; r.contains('.') || r.contains('*') -> "Amount"; else -> "Menu" } }) + "Done"
+        val doneN = (1 + (job.plan.size - job.replies.size)).coerceIn(1, labels.size - 1)
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = labels.size - 1; progress = doneN; progressTintList = android.content.res.ColorStateList.valueOf(C.PRIMARY)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(C.BORDER)
+        }
+        c.addView(bar, LinearLayout.LayoutParams(MATCH, dp(10)).apply { topMargin = dp(10) })
+        val sr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        c.addView(sr)
+        labels.forEachIndexed { i, l -> sr.addView(TextView(this).apply {
+            text = (if (i < doneN) "✓ " else if (i == doneN) "● " else "") + l; textSize = 11f; gravity = Gravity.CENTER
+            setTextColor(if (i == doneN) C.PRIMARY else C.MUTED); if (i == doneN) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, WRAP, 1f)) }
+        val q = db.count(Status.QUEUED)
+        c.text((if (q > 0) "$q more in line · about ${q * 20} seconds" else "Nothing else in line") + " · ${(System.currentTimeMillis() - job.startedAt) / 1000}s", 12f, color = C.MUTED).setPadding(0, dp(6), 0, 0)
+    }
+
+    // --- Last 7 days ---
+    run {
+        val days = (6 downTo 0).map { i -> db.doneBetween(dayStart(-i), dayStart(-i + 1)) }
+        val prev = db.doneBetween(dayStart(-13), dayStart(-6)).first
+        val now7 = days.sumOf { it.first }
+        if (now7 > 0 || prev > 0) {
+            val c = col.card()
+            c.row().apply {
+                text("Last 7 days", 15f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+                if (prev > 0) { val g = Math.round((now7 - prev) / prev * 100).toInt()
+                    text((if (g >= 0) "▲ " else "▼ ") + kotlin.math.abs(g) + "%", 13f, bold = true, color = if (g >= 0) C.SUCCESS else C.DANGER) }
+                else text("$" + fmt(Math.round(now7 * 100) / 100.0), 13f, bold = true, color = C.PRIMARY)
+            }
+            val mx = maxOf(0.01, days.maxOf { it.first })
+            val bars = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+            c.addView(bars, LinearLayout.LayoutParams(MATCH, dp(70)).apply { topMargin = dp(8) })
+            val lab = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            c.addView(lab)
+            days.forEachIndexed { i, d ->
+                bars.addView(View(this).apply { background = GradientDrawable().apply {
+                    cornerRadii = floatArrayOf(dp(6f), dp(6f), dp(6f), dp(6f), 0f, 0f, 0f, 0f); setColor(if (i == 6) C.PRIMARY else alpha(C.PRIMARY, 70)) } },
+                    LinearLayout.LayoutParams(0, maxOf(dp(4), (dp(70) * d.first / mx).toInt()), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+                lab.addView(TextView(this).apply {
+                    text = if (i == 6) "Today" else android.text.format.DateFormat.format("EEE", dayStart(-(6 - i))).toString().take(1)
+                    textSize = 10.5f; setTextColor(C.MUTED); gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            }
         }
     }
 
@@ -574,14 +639,134 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
             text("${list.size} lacag ayaa sugaya go'aankaaga  •  $${fmt(total)}", 14f, bold = true)
                 .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         }
-        info.button("Nadiifi waiting list-ka", R.drawable.ic_check, outlined = true) { clearWaitingDialog(list) }
+        info.row().apply {
+            setPadding(0, dp(8), 0, 0)
+            fun chipBtn(t: String, on: Boolean, go: () -> Unit) = addView(TextView(context).apply {
+                text = t; textSize = 13f; setTypeface(typeface, android.graphics.Typeface.BOLD); gravity = Gravity.CENTER
+                setTextColor(if (on) C.WHITE else C.TEXT); setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(if (on) C.PRIMARY else C.CARD); setStroke(dp(1), C.BORDER) }
+                setOnClickListener { go() }
+            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8) })
+            chipBtn(if (waitSelect) "✕ Done selecting" else "☑ Select", waitSelect) { waitSelect = !waitSelect; waitPicked.clear(); refresh() }
+            if (waitSelect) chipBtn("All", false) { waitPicked.clear(); waitPicked.addAll(list.map { it.id }); refresh() }
+            else chipBtn("Clear list", false) { clearWaitingDialog(list) }
+        }
+        if (!waitSelect) col.text("← swipe left to reject  ·  swipe right to send →", 12f, color = C.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(8)) }
+        if (waitSelect && waitPicked.isNotEmpty()) {
+            val picked = list.filter { it.id in waitPicked }
+            val sb = col.card(bg = alpha(C.PRIMARY, 18), stroke = false)
+            sb.row().apply {
+                text("${picked.size} selected · $" + fmt(Math.round(picked.sumOf { it.amount } * 100) / 100.0), 14.5f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+                text("Reject", 14f, bold = true, color = C.DANGER).apply { setPadding(dp(10), dp(6), dp(10), dp(6)); setOnClickListener { waitReject(picked) } }
+                text("Send", 14f, bold = true, color = C.WHITE).apply { setPadding(dp(14), dp(8), dp(14), dp(8))
+                    background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(C.PRIMARY) }; setOnClickListener { waitSend(picked) } }
+            }
+        }
     } else {
         col.text("${list.size} payments", 13f, color = C.MUTED).setPadding(dp(4), dp(10), 0, dp(6))
     }
 
     for (t in list) {
         val c = col.card()
+        if (waiting && waitSelect) {
+            val on = t.id in waitPicked
+            (c.parent as? com.google.android.material.card.MaterialCardView)?.apply { strokeWidth = dp(if (on) 2 else 0); strokeColor = C.PRIMARY }
+            txnRow(c, t, names, showNote = true) { if (on) waitPicked.remove(t.id) else waitPicked.add(t.id); refresh() }
+            continue
+        }
         txnRow(c, t, names, showNote = true) { if (t.status == Status.WAITING) decide(t) else details(t, names) }
+        if (waiting) swipeable(c.parent as View, t)
+    }
+}
+
+/** Which bundle + number a waiting payment would go to without asking (null = the dealer has to choose). */
+fun MainActivity.autoChoice(t: Txn): Pair<Xirmo, String>? {
+    val db = Db.get(this); val prefs = Prefs(this)
+    val payer = t.payer.ifBlank { t.phone }
+    val cust = db.customerFor(SmsParser.normalizePhone(prefs, payer))
+    val all = db.bundles(true)
+    val b = t.bundleId?.let { id -> all.firstOrNull { it.id == id } }
+        ?: cust?.allBundles?.mapNotNull { id -> all.firstOrNull { it.id == id } }?.firstOrNull { kotlin.math.abs(cust.priceOf(it) - t.amount) < 0.001 }
+        ?: return null
+    val num = cust?.dataPhone ?: t.phone.ifBlank { payer }
+    return if (num.length >= 7) b to num else null
+}
+
+fun MainActivity.waitSend(list: List<Txn>) {
+    val db = Db.get(this); val prefs = Prefs(this)
+    val ok = list.mapNotNull { t -> autoChoice(t)?.let { t to it } }
+    val retry = ok.count { it.first.attempts > 0 || failedSend(it.first) }
+    val go = {
+        ok.forEach { (t, c) -> if (t.attempts > 0) db.bumpAttempts(t.id)
+            db.update(t.id, Status.sendStatus(prefs), "Dealer ayaa ansixiyay (swipe)", c.first.id, c.second)
+            Audit.log(prefs, "dir", "${t.payer.ifBlank { t.phone }} $${fmt(t.amount)} → ${c.second} (${c.first.name})") }
+        val skipped = list.size - ok.size
+        Toast.makeText(this, L("${ok.size} sent to the queue") + if (skipped > 0) L(" · $skipped need a bundle choice — open them") else "", Toast.LENGTH_LONG).show()
+        waitPicked.clear(); waitSelect = false; SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
+    }
+    if (ok.isEmpty()) { Toast.makeText(this, L("Open each one and choose the bundle"), Toast.LENGTH_LONG).show(); if (list.size == 1) decide(list[0]); return }
+    if (retry > 0) MaterialAlertDialogBuilder(this).setTitle(L("Send again?"))
+        .setMessage(L("$retry of these were tried before. Make sure the bundle did not arrive — otherwise the customer gets two."))
+        .setPositiveButton(L("Send")) { _, _ -> go() }.setNegativeButton(L("Cancel"), null).show()
+    else go()
+}
+
+fun MainActivity.waitReject(list: List<Txn>) {
+    val db = Db.get(this); val prefs = Prefs(this)
+    MaterialAlertDialogBuilder(this).setTitle(L(if (list.size == 1) "Reject this payment?" else "Reject ${list.size} payments?"))
+        .setMessage(L("No bundle is sent and the money is not returned automatically."))
+        .setPositiveButton(L("Reject")) { _, _ ->
+            list.forEach { t -> db.update(t.id, Status.REJECTED, "Dealer ayaa celiyay"); Audit.log(prefs, "celi", "${t.payer.ifBlank { t.phone }} $${fmt(t.amount)}"); Notif.cancelPayment(this, t.id) }
+            waitPicked.clear(); waitSelect = false; SyncManager.syncSoon(this); refresh()
+        }.setNegativeButton(L("Cancel"), null).show()
+}
+
+/** Swipe a waiting card: right = send (when the bundle is known), left = reject. A tap still opens it. */
+@android.annotation.SuppressLint("ClickableViewAccessibility")
+fun MainActivity.swipeable(card: View, t: Txn) {
+    val parent = card.parent as? LinearLayout ?: return
+    val idx = parent.indexOfChild(card)
+    val lp = card.layoutParams
+    parent.removeView(card)
+    val frame = android.widget.FrameLayout(this)
+    val auto = autoChoice(t) != null
+    fun side(txt: String, col: Int, g: Int) = TextView(this).apply {
+        text = txt; textSize = 15f; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD)
+        gravity = g or Gravity.CENTER_VERTICAL; setPadding(dp(22), 0, dp(22), 0)
+        background = GradientDrawable().apply { cornerRadius = dp(28f); setColor(col) }; visibility = View.INVISIBLE
+    }
+    val left = side(if (auto) "✓ Send" else "Choose ›", if (auto) C.SUCCESS else C.PRIMARY, Gravity.START)
+    val right = side("Reject ✕", C.DANGER, Gravity.END)
+    frame.addView(left, android.widget.FrameLayout.LayoutParams(MATCH, MATCH)); frame.addView(right, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
+    (card.layoutParams as? LinearLayout.LayoutParams)?.let { card.layoutParams = android.widget.FrameLayout.LayoutParams(MATCH, WRAP) }
+    frame.addView(card)
+    parent.addView(frame, idx, lp)
+    val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+    var x0 = 0f; var dragging = false
+    // the row inside the card is the clickable view → it gets the touches
+    val target = ((card as? ViewGroup)?.getChildAt(0) as? ViewGroup)?.getChildAt(0) ?: card
+    target.setOnTouchListener { v, e ->
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { x0 = e.rawX; dragging = false; false }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dx = e.rawX - x0
+                if (!dragging && kotlin.math.abs(dx) > slop * 2) { dragging = true; v.parent?.requestDisallowInterceptTouchEvent(true); v.isPressed = false; v.cancelLongPress() }
+                if (dragging) { card.translationX = dx; left.visibility = if (dx > 0) View.VISIBLE else View.INVISIBLE; right.visibility = if (dx < 0) View.VISIBLE else View.INVISIBLE }
+                dragging
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                if (!dragging) false else {
+                    val dx = e.rawX - x0; val w = card.width.coerceAtLeast(1)
+                    card.animate().translationX(0f).setDuration(160).withEndAction { left.visibility = View.INVISIBLE; right.visibility = View.INVISIBLE }.start()
+                    if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                        if (dx > w * 0.35f) { v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); if (auto) waitSend(listOf(t)) else decide(t) }
+                        else if (dx < -w * 0.35f) { v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); waitReject(listOf(t)) }
+                    }
+                    dragging = false; true
+                }
+            }
+            else -> false
+        }
     }
 }
 

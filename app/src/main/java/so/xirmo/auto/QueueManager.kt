@@ -33,6 +33,9 @@ object QueueManager {
         val title: String = ""
     ) {
         @Volatile var cancelled = false
+        /** The planned replies (for the "Sending now" progress on Home) and when the send started. */
+        val plan: List<String> = replies.toList()
+        val startedAt = System.currentTimeMillis()
         /** Tallaabo kasta oo USSD ah (popup + jawaab) — PIN-ka waa la qariyaa. */
         val log = StringBuilder()
         fun mask(s: String) = if (pin.length >= 3) s.replace(pin, "••••") else s
@@ -44,6 +47,14 @@ object QueueManager {
 
     @Volatile var current: Job? = null
         private set
+
+    /** DEBUG screenshots only: pretend a bundle is being sent (step 3 of 5). */
+    fun demoJob(ctx: Context) {
+        if (!BuildConfig.DEBUG || current != null) return
+        val t = Db.get(ctx).txns(Status.DONE, 1).firstOrNull() ?: return
+        current = Job(t.id, ArrayDeque(listOf("1", "2", t.phone, "1234")), emptyList(), "1234", "send", "Amtel", false, "demo")
+            .also { it.replies.removeFirst(); it.replies.removeFirst() }
+    }
 
     @Volatile var serviceAlive = false
 

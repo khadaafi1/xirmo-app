@@ -50,6 +50,9 @@ class MainActivity : AppCompatActivity() {
     /** Customer saved a moment ago → shown first and highlighted. */
     var justAdded = ""
     var demoShow: String? = null
+    /** Waiting list: select several → send / reject together. */
+    var waitSelect = false
+    val waitPicked = mutableSetOf<Long>()
     var justAddedAt = 0L
 
     private val handler = Handler(Looper.getMainLooper())
@@ -201,6 +204,7 @@ class MainActivity : AppCompatActivity() {
         XirmoWidget.update(this)
         demoShow?.let { d -> demoShow = null
             handler.postDelayed({
+                if (d == "home") { QueueManager.demoJob(this); refresh() }
                 when (d) {
                     "waiting" -> selectTab(R.id.nav_waiting)
                     "customers" -> selectTab(R.id.nav_customers)
@@ -209,6 +213,8 @@ class MainActivity : AppCompatActivity() {
                     "pay" -> Db.get(this).txns(Status.WAITING, 5).lastOrNull()?.let { decide(it) }
                     "add" -> { selectTab(R.id.nav_customers); editCustomer(null) }
                     "send" -> manualSend()
+                    "profile" -> Db.get(this).customerGroups().firstOrNull { it.name == "Mustaf Ali" }?.let { showCustomer(it) }
+                    "select" -> { waitSelect = true; Db.get(this).txns(Status.WAITING, 5).take(2).forEach { waitPicked.add(it.id) }; selectTab(R.id.nav_waiting) }
                 }
             }, 600) }
     }

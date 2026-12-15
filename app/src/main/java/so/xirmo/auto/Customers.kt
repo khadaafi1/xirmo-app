@@ -87,7 +87,7 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
         val seg = segOf(g); val away = daysAway(g); val lf = life[g.key] ?: Triple(0, 0.0, 0L)
         val isNewCard = g.custId.isNotBlank() && g.custId == justAdded && nowMs - justAddedAt < 10 * 60_000L
         val tone2 = when { st[2] > 0 -> C.DANGER; seg == "absent" -> C.WARNING; seg == "active" -> C.SUCCESS; else -> C.PRIMARY }
-        val c = col.card { editCustomer(g) }
+        val c = col.card { showCustomer(g) }
         if (isNewCard) (c.parent as? com.google.android.material.card.MaterialCardView)?.apply { strokeWidth = dp(2); strokeColor = C.PRIMARY }
         c.row().apply {
             addView(TextView(context).apply {
