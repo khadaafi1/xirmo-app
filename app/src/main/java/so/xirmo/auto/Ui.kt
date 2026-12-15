@@ -77,6 +77,19 @@ object C {
             TEXT = 0xFF0F172A.toInt(); MUTED = 0xFF5B6B82.toInt(); BORDER = 0xFFE3E8F2.toInt(); CARD = 0xFFFFFFFF.toInt()
             BG = 0xFFF4F7FD.toInt(); ROSE = 0xFFEAF1FF.toInt(); ACCENT = 0xFF2563EB.toInt()
         }
+        // the owner's color from the portal (Settings → Color)
+        BRAND = try { Prefs(ctx).brandColor.takeIf { Regex("^#[0-9A-Fa-f]{6}$").matches(it) }?.let { android.graphics.Color.parseColor(it) } } catch (_: Exception) { null }
+        BRAND?.let { b ->
+            if (dark) { PRIMARY = shade(b, 0.35f); PRIMARY2 = b; INFO = shade(b, 0.35f); ACCENT = shade(b, 0.35f) }
+            else { PRIMARY = b; PRIMARY2 = shade(b, -0.18f); INFO = shade(b, -0.18f); ACCENT = b; ROSE = shade(b, 0.9f) }
+        }
+    }
+    var BRAND: Int? = null
+    /** Main color light (f > 0, towards white) or dark (f < 0, towards black). */
+    fun shade(c: Int, f: Float): Int = if (f >= 0) ColorUtils.blendARGB(c, 0xFFFFFFFF.toInt(), f) else ColorUtils.blendARGB(c, 0xFF000000.toInt(), -f)
+    /** Hero gradient: the brand color (or the standard blue). */
+    fun heroColors(): IntArray = BRAND?.let { intArrayOf(shade(it, 0.1f), shade(it, -0.3f)) } ?: intArrayOf(0xFF2F6BF0.toInt(), 0xFF1D3FB8.toInt())
+    fun dummy() {
     }
 }
 
@@ -354,7 +367,7 @@ fun LinearLayout.heroCard(): LinearLayout {
     val inner = card(bg = android.graphics.Color.TRANSPARENT)
     // Midab go'an (light + dark) si qoraalka cad had iyo jeer u muuqdo
     inner.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-        if (C.dark) intArrayOf(0xFF1E3A8A.toInt(), 0xFF1D4ED8.toInt()) else intArrayOf(0xFF1E3A8A.toInt(), 0xFF2563EB.toInt())).apply {
+        C.BRAND?.let { C.heroColors() } ?: (if (C.dark) intArrayOf(0xFF1E3A8A.toInt(), 0xFF1D4ED8.toInt()) else intArrayOf(0xFF1E3A8A.toInt(), 0xFF2563EB.toInt()))).apply {
         cornerRadius = context.dp(24f)
     }
     inner.setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(14))

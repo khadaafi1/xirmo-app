@@ -27,7 +27,7 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     val head = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(22), insetTop + dp(22), dp(22), dp(22))
-        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF1E3A8A.toInt(), if (C.dark) 0xFF1D4ED8.toInt() else 0xFF2563EB.toInt())).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, C.BRAND?.let { C.heroColors() } ?: intArrayOf(0xFF1E3A8A.toInt(), if (C.dark) 0xFF1D4ED8.toInt() else 0xFF2563EB.toInt())).apply {
             cornerRadii = floatArrayOf(0f, 0f, dp(28f), dp(28f), dp(28f), dp(28f), 0f, 0f)
         }
     }

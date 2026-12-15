@@ -150,14 +150,14 @@ object AppLock {
         val p = Prefs(a)
         val white = C.WHITE
         val root = FrameLayout(a).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF1E40AF.toInt(), 0xFF2563EB.toInt(), 0xFF3B82F6.toInt()))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, (C.BRAND?.let { intArrayOf(C.shade(it, -0.3f), it, C.shade(it, 0.15f)) } ?: intArrayOf(0xFF1E40AF.toInt(), 0xFF2563EB.toInt(), 0xFF3B82F6.toInt())))
             isClickable = true; isFocusable = true
         }
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(a.dp(28), a.dp(56), a.dp(28), a.dp(28)) }
         root.addView(box, FrameLayout.LayoutParams(-1, -1))
         // logo
         box.addView(TextView(a).apply {
-            text = "X"; textSize = 30f; setTextColor(0xFF1D4ED8.toInt()); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            text = "X"; textSize = 30f; setTextColor(C.BRAND?.let { C.shade(it, -0.18f) } ?: 0xFF1D4ED8.toInt()); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
             background = GradientDrawable().apply { cornerRadius = a.dp(22).toFloat(); setColor(white) }
         }, LinearLayout.LayoutParams(a.dp(76), a.dp(76)))
         box.addView(TextView(a).apply { text = title; textSize = 23f; setTextColor(white); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, a.dp(16), 0, 0) })

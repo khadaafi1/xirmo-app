@@ -202,6 +202,7 @@ object SyncManager {
         res.optJSONObject("update")?.let { u ->
             prefs.updateVersion = u.optString("version", ""); prefs.updateUrl = u.optString("url", "")
         }
+        if (res.has("brandColor")) res.optString("brandColor").let { bc -> if (bc != prefs.brandColor) { prefs.brandColor = bc; main.post { try { C.init(app) } catch (_: Throwable) {} } } }
         res.optJSONArray("operators")?.let { arr ->
             val s = (0 until arr.length()).joinToString(";") { i ->
                 val o = arr.getJSONObject(i)

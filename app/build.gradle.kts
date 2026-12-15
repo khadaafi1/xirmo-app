@@ -11,8 +11,8 @@ android {
         applicationId = "so.xirmo.auto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 107
-        versionName = "2.1.2"
+        versionCode = 108
+        versionName = "2.2.0"
     }
     buildTypes {
         release {

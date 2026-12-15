@@ -77,6 +77,10 @@ class LoginActivity : AppCompatActivity() {
                 .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         }
         wrap.text("Taleefan ID: ${prefs.deviceId.take(8)}", 11f, color = C.MUTED).gravity = Gravity.CENTER
+        wrap.text("Rental receiver (Xirmo) ›", 12.5f, bold = true, color = C.MUTED).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(4))
+            setOnClickListener { RentalActivity.linkDialog(this@LoginActivity) }
+        }
         wrap.text("Developed by ${Config.DEVELOPER}", 11.5f, bold = true, color = C.PRIMARY).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
             setOnClickListener { try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Config.DEVELOPER_URL))) } catch (e: Exception) {} }

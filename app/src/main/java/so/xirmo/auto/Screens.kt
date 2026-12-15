@@ -167,7 +167,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     val hero = col.heroCard()
     hero.setPadding(dp(18), dp(16), dp(16), dp(16))
     hero.background = android.graphics.drawable.LayerDrawable(arrayOf(
-        GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF2F6BF0.toInt(), 0xFF1D3FB8.toInt())).apply { cornerRadius = dp(26f) },
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, C.heroColors()).apply { cornerRadius = dp(26f) },
         GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x16FFFFFF) })).apply {
         setLayerSize(1, dp(190), dp(190)); setLayerGravity(1, Gravity.TOP or Gravity.END)
         setLayerInsetTop(1, -dp(50)); setLayerInsetEnd(1, -dp(40))
@@ -234,7 +234,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, dp(6)) }
         col.addView(r)
         listOf(
-            arrayOf<Any>(R.drawable.ic_send, "Send", 0xFF2563EB.toInt(), "", { manualSend() }),
+            arrayOf<Any>(R.drawable.ic_send, "Send", C.PRIMARY, "", { manualSend() }),
             arrayOf<Any>(R.drawable.ic_hourglass, "Waiting", 0xFFD97706.toInt(), if (wn > 0) "$wn" else "", { selectTab(R.id.nav_waiting) }),
             arrayOf<Any>(R.drawable.ic_people, "Customers", 0xFF059669.toInt(), "", { selectTab(R.id.nav_customers) }),
             arrayOf<Any>(R.drawable.ic_tag, "Bundles", 0xFF7C3AED.toInt(), "", { selectTab(R.id.nav_bundles) })

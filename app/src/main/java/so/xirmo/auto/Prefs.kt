@@ -413,6 +413,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("ghUrl", "") ?: ""
         set(v) = sp.edit().putString("ghUrl", v).apply()
 
+    /** Owner's color from the portal ("" = standard blue). */
+    var brandColor: String
+        get() = sp.getString("brandColor", "") ?: ""
+        set(v) = sp.edit().putString("brandColor", v).apply()
+
     /** Highest "Customer N" number used on this phone (names never repeat). */
     var custNo: Int
         get() = sp.getInt("custNo", 0)
