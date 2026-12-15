@@ -158,7 +158,7 @@ class Prefs(ctx: Context) {
 
     /** Kaliya macaamiisha diiwaan gashan (oo firfircoon) ayaa automatic loo diraa; kuwa kale → Waiting */
     var onlyRegistered: Boolean
-        get() = sp.getBoolean("onlyReg", true)
+        get() = sp.getBoolean("onlyReg", false)
         set(v) = sp.edit().putBoolean("onlyReg", v).apply()
 
     /** Haraaga wallet-ka (EVC/MyCash…) ee SMS-ka lacagta ugu dambeeyay: JSON {sender: {v, t}} */
