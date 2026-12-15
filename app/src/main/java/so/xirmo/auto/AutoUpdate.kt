@@ -45,6 +45,7 @@ object AutoUpdate {
     /** Sync-loop hook (every ~30 s). Cheap when there is nothing to do. */
     fun tick(ctx: Context) {
         val app = ctx.applicationContext
+        if (BuildConfig.RENTAL) return
         val p = Prefs(app)
         if (!p.autoUpdate || busy) return
         val now = System.currentTimeMillis()

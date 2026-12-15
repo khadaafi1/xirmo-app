@@ -33,7 +33,7 @@ object Rental {
 
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences("rental", Context.MODE_PRIVATE)
     fun key(ctx: Context): String = sp(ctx).getString("key", "") ?: ""
-    fun active(ctx: Context) = key(ctx).isNotBlank()
+    fun active(ctx: Context) = BuildConfig.RENTAL && key(ctx).isNotBlank()
     fun url(ctx: Context): String = sp(ctx).getString("url", "")?.ifBlank { null } ?: Config.PORTAL_URL
     fun last(ctx: Context): JSONObject = try { JSONObject(sp(ctx).getString("last", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
     fun pending(ctx: Context): JSONArray = try { JSONArray(sp(ctx).getString("pending", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
@@ -120,10 +120,10 @@ class RentalActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         C.init(this)
-        if (!Rental.active(this)) { startActivity(Intent(this, MainActivity::class.java)); finish(); return }
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(36), dp(16), dp(24)) }
         setContentView(ScrollView(this).apply { setBackgroundColor(C.BG); addView(col) })
         window.statusBarColor = C.BG
+        if (!Rental.active(this)) { drawLink(); return }
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
         if (checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -132,7 +132,47 @@ class RentalActivity : AppCompatActivity() {
         draw()
     }
 
-    override fun onResume() { super.onResume(); if (::col.isInitialized) Rental.flush(this) { draw() } }
+    override fun onResume() { super.onResume(); if (::col.isInitialized && Rental.active(this)) Rental.flush(this) { draw() } }
+
+    /** First start: link this phone with the code from the portal. */
+    private fun drawLink() {
+        col.removeAllViews()
+        col.setPadding(dp(20), dp(48), dp(20), dp(24))
+        col.addView(TextView(this).apply {
+            text = "X"; textSize = 34f; setTextColor(GREEN); gravity = Gravity.CENTER; setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = GradientDrawable().apply { cornerRadius = dp(22f); setColor(C.WHITE); setStroke(dp(2), alpha(GREEN, 60)) }
+        }, LinearLayout.LayoutParams(dp(76), dp(76)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        col.text("XIRMO Rental", 26f, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) }
+        col.text("Companies pay rent to this SIM → they open by themselves.", 14.5f, color = C.MUTED).gravity = Gravity.CENTER
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = GradientDrawable().apply { cornerRadius = dp(20f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
+        }
+        col.addView(box, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(26) })
+        box.text("LINK CODE", 12f, bold = true, color = C.MUTED).letterSpacing = 0.06f
+        val e = EditText(this).apply {
+            hint = "e.g. BBFFA3485A4B"; textSize = 20f; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = 0.08f
+        }
+        box.addView(e, LinearLayout.LayoutParams(MATCH, WRAP))
+        box.text("Portal → Billing → Rental payments → Link the receiver phone → Make a link code", 12.5f, color = C.MUTED).setPadding(0, dp(6), 0, 0)
+        val err = box.text("", 13f, bold = true, color = C.DANGER)
+        val btn = TextView(this).apply {
+            text = "Link this phone"; textSize = 16f; setTextColor(C.WHITE); gravity = Gravity.CENTER; setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(15), 0, dp(15)); background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(GREEN, GREEN2)).apply { cornerRadius = dp(16f) }
+        }
+        box.addView(btn, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+        btn.setOnClickListener {
+            val code = e.text.toString().trim()
+            if (code.length < 8) { err.text = "Type the code from the portal"; return@setOnClickListener }
+            btn.isEnabled = false; btn.text = "Linking…"; err.text = ""
+            Rental.link(this, code) { msg ->
+                btn.isEnabled = true; btn.text = "Link this phone"
+                if (msg != null) err.text = msg else { col.setPadding(dp(16), dp(36), dp(16), dp(24)); Rental.loop(this); draw() }
+            }
+        }
+        col.card(bg = alpha(GREEN, 18), stroke = false).text("🛡 Only for the XIRMO DATA owner. This app reads payment SMS (EVC Plus, Zaad, eDahab, Sahal, MyCash, Premier…) and sends no bundles.\n\nAfter linking: Settings → Apps → XIRMO Rental → Battery → Unrestricted.", 12.5f, color = C.TEXT)
+    }
 
     private fun draw() {
         col.removeAllViews()
@@ -141,7 +181,7 @@ class RentalActivity : AppCompatActivity() {
         val head = col.row().apply { setPadding(dp(4), 0, dp(4), dp(10)) }
         val ht = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         head.addView(ht, LinearLayout.LayoutParams(0, WRAP, 1f))
-        ht.text("XIRMO DATA", 12.5f, color = C.MUTED)
+        ht.text("XIRMO Rental", 12.5f, color = C.MUTED)
         ht.text("Rental receiver", 21f, bold = true)
         head.addView(TextView(this).apply {
             text = "⚙️"; textSize = 18f; gravity = Gravity.CENTER
@@ -210,7 +250,7 @@ class RentalActivity : AppCompatActivity() {
                     0 -> Rental.flush(this) { err -> if (err != null) toast(err); draw() }
                     1 -> startActivity(Intent(this, AdvancedSettingsActivity::class.java))
                     2 -> MaterialAlertDialogBuilder(this).setTitle("Unlink this phone?").setMessage("Rent SMS will no longer open companies until you link a phone again.")
-                        .setPositiveButton("Unlink") { _, _ -> Rental.unlink(this); startActivity(Intent(this, LoginActivity::class.java)); finish() }
+                        .setPositiveButton("Unlink") { _, _ -> Rental.unlink(this); drawLink() }
                         .setNegativeButton("Cancel", null).show()
                 }
             }.show()

@@ -19,7 +19,7 @@ class SmsReceiver : BroadcastReceiver() {
         val pr = goAsync()
         WORKER.execute {
             try {
-                if (Rental.active(app)) { items.forEach { (addr, body) -> try { Rental.onSms(app, addr, body) } catch (e: Exception) { Crash.log(app, "rent", e) } }; return@execute }
+                if (BuildConfig.RENTAL) { if (Rental.active(app)) items.forEach { (addr, body) -> try { Rental.onSms(app, addr, body) } catch (e: Exception) { Crash.log(app, "rent", e) } }; return@execute }
                 val simName = if (subId >= 0) SimHelper.nameOfSub(app, subId) else ""
                 items.forEach { (addr, body) -> try { Incoming.handle(app, addr, body, simName) } catch (e: Exception) { Crash.log(app, "sms", e) } }
             } finally { pr.finish() }

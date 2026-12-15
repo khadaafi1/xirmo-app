@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- XIRMO Rental: only reads rent SMS — no USSD service, no widget -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <service android:name=".UssdService" tools:node="remove" />
+        <receiver android:name=".XirmoWidget" tools:node="remove" />
+    </application>
+</manifest>
