@@ -304,6 +304,28 @@ object QueueManager {
                     job.log.append("↪ Popup (Accessibility) ayaa lagu celinayaa\n")
                     try { dial(ctx, code, operator, simIdx) }
                     catch (e: Exception) { finish(ctx, false, "Lama garaacin: ${e.message}") }
+                } else if (job.kind == "send" && Prefs(ctx).ussdMode == "auto" && serviceAlive) {
+                    // -1: the operator may still have sent the bundle (busy network at night, lost reply).
+                    // Wait up to 60 s for its confirmation SMS → Sent. No SMS → try once more with the popup (handles menus).
+                    job.log.append("⏳ Waiting 60 s for the operator's SMS before trying the popup\n")
+                    timeoutTask?.let { main.removeCallbacks(it) }
+                    val ph = try { Db.get(ctx).txn(job.txnId)?.phone.orEmpty() } catch (_: Exception) { "" }
+                    val t0 = System.currentTimeMillis()
+                    fun check() {
+                        if (current !== job) return
+                        if (ph.isNotBlank() && Incoming.confirmedRecently(ph, 90_000L)) {
+                            job.log.append("✅ Operator SMS confirmed it\n"); finish(ctx, true, "Confirmed by the operator's SMS"); return
+                        }
+                        if (System.currentTimeMillis() - t0 < 60_000L) { main.postDelayed({ check() }, 5_000L); return }
+                        if (Balance.inCall(ctx)) { main.postDelayed({ check() }, 5_000L); return }
+                        job.silent = false
+                        job.log.append("↪ No SMS — trying the popup (Accessibility)\n")
+                        try { dial(ctx, code, operator, simIdx) }
+                        catch (e: Exception) { finish(ctx, false, "Lama garaacin: ${e.message}"); return }
+                        timeoutTask = Runnable { finish(ctx, false, "Waqtigii wuu dhamaaday — jawaab USSD lama helin") }
+                            .also { main.postDelayed(it, Prefs(ctx).timeoutSec * 1000L) }
+                    }
+                    main.postDelayed({ check() }, 5_000L)
                 } else {
                     finish(ctx, false, "USSD qarsoon wuu fashilmay ($why). Haddii xirmadu u baahan tahay menu tallaabo-tallaabo ah, Settings → Habka USSD → Popup dooro.")
                 }
