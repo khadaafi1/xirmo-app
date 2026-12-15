@@ -222,7 +222,9 @@ object Incoming {
             return Decision(b, dataPhone, Status.WAITING, join("⚠️ Today's total for this number is over $${fmt(prefs.dailyMaxAmount)} (limit) — check", custNote))
         if (b == null) return Decision(null, dataPhone, Status.WAITING,
             join("No bundle costs $${fmt(amount)}" + (dataOp?.let { " ($it)" } ?: ""), custNote))
-        if (b.operator.isNotBlank() && dataOp != null && !Operators.same(b.operator, dataOp)) {
+        // a bundle the admin set for THIS customer is trusted (e.g. a MyCash/NationLink bundle for an Amtel number);
+        // only bundles picked by the amount alone are checked against the number's operator
+        if (own == null && b.operator.isNotBlank() && dataOp != null && !Operators.same(b.operator, dataOp)) {
             return Decision(b, dataPhone, Status.WAITING, join(
                 "Number $dataPhone is $dataOp but the bundle is ${b.operator}. The customer's ${b.operator} number is unknown — " +
                     "add it in Customers, or the customer can SMS from their ${b.operator} number: REG $payer", custNote))
