@@ -7,6 +7,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: write
+
 jobs:
   screens:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[screens]')
@@ -37,3 +40,9 @@ jobs:
         with:
           name: screens
           path: shots/*.png
+      # also to the "screens" branch (plain git — easy to fetch anywhere)
+      - name: Push screenshots to branch "screens"
+        run: |
+          cd shots && git init -q && git checkout -q -b screens && git add . \
+            && git -c user.name="ci" -c user.email="ci@users.noreply.github.com" commit -qm "screens ${{ github.sha }}" \
+            && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screens
