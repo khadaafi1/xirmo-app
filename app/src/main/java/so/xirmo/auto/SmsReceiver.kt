@@ -187,8 +187,8 @@ object Incoming {
         val pref = own ?: last
         val cands = if (pref != null) listOf(pref) else cands0
         val b = pref ?: cands.firstOrNull()
-        val custNote = (cust?.let { "Paid from $payer → data: $dataPhone (${it.name.ifBlank { "saved customer" }})" } ?: "") +
-            (if (own != null) " • their bundle at $${fmt(amount)}: ${own.name}" else if (last != null) " • same as last time: ${last.name}" else "")).trim().removePrefix("• ").let { it }
+        val custNote = ((cust?.let { "Paid from $payer → data: $dataPhone (${it.name.ifBlank { "saved customer" }})" } ?: "") +
+            (if (own != null) " • their bundle at $${fmt(amount)}: ${own.name}" else if (last != null) " • same as last time: ${last.name}" else "")).trim().removePrefix("• ")
         fun join(vararg s: String) = s.filter { it.isNotBlank() }.joinToString(" • ")
 
         if (!licensed) {
