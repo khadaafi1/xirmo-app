@@ -49,6 +49,7 @@ fun statusStyle(s: String): Triple<Int, Int, String> = when (s) {
 
 /** Long technical notes → one short line a dealer understands. */
 fun plainReason(note: String, amount: Double = 0.0): String {
+    telecomReply(note).takeIf { it.isNotBlank() }?.let { return "Not sent: " + it.take(70) }
     val n = note.substringBefore("— Tallaabooyinka").substringBefore("\n\n— hore —").trim()
     Regex("(\\d+) bundles have this price \\(\\$([0-9.]+)\\)").find(n)?.let { return "${it.groupValues[1]} bundles cost $${it.groupValues[2]} — choose one" }
     if (n.contains("Customer not registered")) return "New customer — register & send"
@@ -64,6 +65,14 @@ fun plainReason(note: String, amount: Double = 0.0): String {
     if (n.contains("limit")) return "Daily limit reached — check"
     return n.substringBefore("\n").substringBefore(" • Paid from").take(80)
 }
+
+/** Waiting because the telecom answered with an error (not just a choice to make). */
+fun failedSend(t: Txn): Boolean = t.status == Status.WAITING && (t.note.contains("Jawaabta:") || t.note.startsWith("Fashil") || t.attempts > 0)
+
+/** The telecom's own reply, e.g. "No subscriber found". */
+fun telecomReply(note: String): String =
+    note.substringAfter("Jawaabta:", "").ifBlank { note.substringAfter("akhri jawaabta:", "") }
+        .substringBefore("— Tallaabooyinka").trim().lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
 
 fun MainActivity.buildDashboard(col: LinearLayout) {
     val db = Db.get(this)
@@ -494,7 +503,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
 fun MainActivity.txnRow(
     parent: LinearLayout, t: Txn, names: Map<Long, String>, showNote: Boolean, onClick: () -> Unit
 ) {
-    val (ic, color, label) = statusStyle(t.status)
+    val (ic, color, label) = if (failedSend(t)) Triple(R.drawable.ic_error, C.DANGER, "Not sent") else statusStyle(t.status)
     val r = parent.row()
     r.setPadding(0, dp(6), 0, dp(6))
     r.setOnClickListener { onClick() }

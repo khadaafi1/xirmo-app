@@ -72,13 +72,17 @@ fun MainActivity.decide(t: Txn) {
     amt.text("from ${spaced(payer)} · " + (cust?.let { it.name.ifBlank { "registered" } } ?: "not registered yet"), 13.5f, color = C.MUTED).gravity = Gravity.CENTER
 
     // why it's waiting
+    val failed = failedSend(t)
+    val tone = if (failed) 0xFFDC2626.toInt() else 0xFFF59E0B.toInt()
     val why = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14))
-        background = box(alpha(0xFFF59E0B.toInt(), 22), alpha(0xFFF59E0B.toInt(), 110)) }
+        background = box(alpha(tone, 22), alpha(tone, 110)) }
     col.addView(why, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
-    val brown = if (C.dark) 0xFFFBBF24.toInt() else 0xFF92400E.toInt()
-    why.text("Why it's waiting", 15f, bold = true, color = brown)
+    val brown = if (failed) (if (C.dark) 0xFFF87171.toInt() else 0xFFB91C1C.toInt()) else if (C.dark) 0xFFFBBF24.toInt() else 0xFF92400E.toInt()
+    why.text(if (failed) "✕ Not sent — the telecom replied with an error" else "Why it's waiting", 15f, bold = true, color = brown)
+    if (failed) telecomReply(t.note).takeIf { it.isNotBlank() }?.let { why.text("“$it”", 16f, bold = true, color = brown).setPadding(0, dp(6), 0, 0) }
+    if (failed) UssdErrors.explain(telecomReply(t.note))?.let { why.text(it.text, 13.5f, color = brown).setPadding(0, dp(4), 0, 0) }
     val reason = plainReason(BundleInfo.mask(prefs, t.note), t.amount)
-    why.text(reason + (if (match.size > 1) ". Pick the one this customer wants — next time it's sent automatically." else "."), 14f, color = brown).setPadding(0, dp(4), 0, 0)
+    if (!failed) why.text(reason + (if (match.size > 1) ". Pick the one this customer wants — next time it's sent automatically." else "."), 14f, color = brown).setPadding(0, dp(4), 0, 0)
     if (retry) why.text("⚠ Tried before${if (t.attempts > 0) " (${t.attempts + 1}×)" else ""} — check with the customer that it didn't arrive.", 13f, bold = true, color = C.DANGER).setPadding(0, dp(6), 0, 0)
     why.text("Details ›", 13f, bold = true, color = brown).apply { setPadding(0, dp(8), 0, 0)
         setOnClickListener {

@@ -22,7 +22,7 @@ object UssdErrors {
             "💰 Haraagaagu kuma filna — ku shub SIM-ka, kadib dib u dir." to true),
         Triple("mmi", Regex("(?i)(invalid mmi|connection problem|mmi code|unknown application|ussd code.{0,10}(invalid|unknown))"),
             "📵 Taleefanka ayaa diiday koodhka USSD — koodhku waa khaldan yahay (* … #), ama SIM-ka shabakad ma leh / SIM khaldan ayaa la doortay." to true),
-        Triple("number", Regex("(?i)((number|lambar|nambar|msisdn|subscriber).{0,30}(khald|qald|invalid|wrong|ma jiro|not exist|not found|not valid|unknown)|invalid (number|msisdn|recipient))"),
+        Triple("number", Regex("(?i)((number|lambar|nambar|msisdn|subscriber|account|customer|user|macmiil).{0,30}(khald|qald|invalid|wrong|ma jiro|not exist|not found|not valid|unknown|does ?n.?t exist|not registered|ma diiwaan)|invalid (number|msisdn|recipient)|\\bno (such )?(subscriber|account|customer|user|number)|lama helin|ma jiro)"),
             "📞 Number-ka macmiilka waa khaldan yahay ama shirkaddan ma aha." to true),
         Triple("limit", Regex("(?i)(limit|xad|exceed)"),
             "📈 Xadka (limit) ayaa la gaaray — shirkadda ayaa diiday." to true),
@@ -32,6 +32,8 @@ object UssdErrors {
             "⏱ Jawaab lama helin — Accessibility ma shidan yahay? Popup-ka ma la xiray? Hubi in xirmadu aysan bixin ka hor intaadan dib u dirin." to false),
         Triple("error", Regex("(?i)\\b(error|qalad|ghalad|fashil|failed|unsuccessful|lama guulaysan|ma guulaysan)\\b"),
             "❌ The telecom replied with an error — the bundle was NOT sent. Read the reply, fix it, then Send again." to true),
+        Triple("refused", Regex("(?i)\\b(sorry|unable|cannot|can'?t|not allowed|denied|rejected|declined|not possible|ma suurtagal|lama oggola|waa la diiday|raali ahow)\\b"),
+            "❌ The telecom refused the request — the bundle was NOT sent. Read the reply, fix it, then Send again." to true),
         Triple("unexpected", Regex("(?i)su'aal aan la filayn"),
             "❓ USSD-gu wuxuu weydiiyay su'aal aan la filayn — Jawaabaha xirmada hubi (menu-ga ayaa ka duwan)." to true)
     )
