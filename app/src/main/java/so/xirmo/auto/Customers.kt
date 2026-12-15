@@ -22,7 +22,6 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
     val all = db.customerGroups()
     val names = db.bundles().associate { it.id to it }
 
-    col.button("Add customer", R.drawable.ic_add) { editCustomer(null) }
     val q = col.input("Search name or number…", custQuery, InputType.TYPE_CLASS_TEXT)
     q.setOnEditorActionListener { v, _, _ -> custQuery = v.text.toString().trim(); refresh(); true }
 

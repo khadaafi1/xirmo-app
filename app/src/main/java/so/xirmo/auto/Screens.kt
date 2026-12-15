@@ -34,11 +34,11 @@ fun dayName(t: Long): String =
 
 /** (icon, midab, magac gaaban) ee status kasta */
 fun statusStyle(s: String): Triple<Int, Int, String> = when (s) {
-    Status.DONE -> Triple(R.drawable.ic_check, C.SUCCESS, "La diray")
-    Status.WAITING -> Triple(R.drawable.ic_hourglass, C.WARNING, "Sugaya")
+    Status.DONE -> Triple(R.drawable.ic_check, C.SUCCESS, "Sent")
+    Status.WAITING -> Triple(R.drawable.ic_hourglass, C.WARNING, "Choose")
     Status.QUEUED -> Triple(R.drawable.ic_queue, C.INFO, "Safka")
     Status.SENDING -> Triple(R.drawable.ic_send, C.INFO, "Dirid…")
-    Status.REJECTED -> Triple(R.drawable.ic_error, C.DANGER, "La celiyay")
+    Status.REJECTED -> Triple(R.drawable.ic_error, C.DANGER, "Not sent")
     Status.FORWARD -> Triple(R.drawable.ic_send, C.PURPLE, "La gudbiyay")
     Status.REFUND_QUEUED, Status.REFUNDING -> Triple(R.drawable.ic_history, C.PURPLE, "Celin…")
     Status.REFUNDED -> Triple(R.drawable.ic_money, C.INFO, "Lacag la celiyay")
@@ -131,15 +131,15 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     // --- Iibka maanta ---
     // Hero (nashqad C): salaan yar + lacagta maanta + faahfaahin bidix, goobada hadafka midig
     val hero = col.heroCard()
-    hero.setPadding(dp(14), dp(12), dp(12), dp(12))
+    hero.setPadding(dp(18), dp(16), dp(16), dp(16))
+    hero.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF2563EB.toInt(), 0xFF1E40AF.toInt())).apply { cornerRadius = dp(24f) }
     val hr = hero.row()
     val left2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     hr.addView(left2, LinearLayout.LayoutParams(0, WRAP, 1f))
-    left2.text("$greetLine 👋".replace("! 👋", " 👋"), 12.5f, color = alpha(C.WHITE, 215)).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+    left2.text("Today's sales", 13f, color = alpha(C.WHITE, 215))
     val amtRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
     left2.addView(amtRow)
-    amtRow.text("$" + "%.2f".format(todaySum), 26f, bold = true, color = C.WHITE).apply { letterSpacing = -0.02f; includeFontPadding = false; countUp("$" + "%.2f".format(todaySum), "hero:today") }
-    amtRow.text("today", 12f, bold = true, color = alpha(C.WHITE, 200)).setPadding(dp(6), 0, 0, dp(3))
+    amtRow.text("$" + "%.2f".format(todaySum), 36f, bold = true, color = C.WHITE).apply { letterSpacing = -0.02f; includeFontPadding = false; setPadding(0, dp(4), 0, dp(4)); countUp("$" + "%.2f".format(todaySum), "hero:today") }
     val info = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, 0) }
     left2.addView(info)
     info.text("$todayCount bundle${if (todayCount == 1) "" else "s"}  •  Profit $${fmt(db.profitBetween(today, Long.MAX_VALUE))}", 11.5f, color = alpha(C.WHITE, 215)).maxLines = 1
@@ -152,9 +152,9 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             background = GradientDrawable().apply { cornerRadius = dp(8f); setColor(if (up) 0x5510B981 else 0x55EF4444) }
         }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
     }
-    // Goobada hadafka (riix → deji hadafka)
+    // Goobada hadafka (riix → deji hadafka) — only when a goal is set
     val goal = prefs.dailyGoal.toDouble()
-    hr.addView(GoalRing(this).apply {
+    if (goal > 0) hr.addView(GoalRing(this).apply {
         pct = if (goal > 0) (todaySum / goal).toFloat() else -1f
         caption = if (goal > 0) "of $${fmt(goal)} goal" else ""
         isClickable = true; pressAnim(0.94f); setOnClickListener { setGoalDialog() }
@@ -170,7 +170,13 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(0x33FFFFFF) }
         }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
         chip(if (License.active(prefs)) "● Sending" else "● Locked")
-        Balance.list(prefs).take(2).forEach { (op, v, low) -> chip((if (low) "⚠ " else "") + "$op $v") }
+        val ops = (Balance.checks(prefs).map { it.operator } + SimHelper.sims(this).map { it.carrier }.filter { it.isNotBlank() })
+            .distinctBy { it.lowercase().filter { ch -> ch in 'a'..'z' } }
+        val vals = Balance.list(prefs).associateBy { it.first.lowercase() }
+        ops.take(3).forEach { op -> val v = vals[op.lowercase()]
+            val nm = op.substringBefore(" |").substringBefore("|").trim().lowercase().replaceFirstChar { it.uppercase() }
+            chip((if (v?.third == true) "⚠ " else "") + nm + " " + (v?.second?.takeIf { it.isNotBlank() } ?: "—")) }
+        chips.setOnClickListener { Balance.forceAll(this); android.widget.Toast.makeText(this, L("Checking balances…"), android.widget.Toast.LENGTH_SHORT).show() }
         hero.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
     }
 
@@ -185,19 +191,20 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
 
     // --- Recent activity ---
     run {
-        val recent = db.txns(null, 6)
-        if (recent.isNotEmpty()) {
-            val hdr = col.row().apply { setPadding(dp(4), dp(10), dp(4), dp(8)) }
-            hdr.text("Recent activity", 16f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-            hdr.text("See all ›", 13f, bold = true, color = C.PRIMARY).setOnClickListener { selectTab(R.id.nav_history) }
+        val recent = db.txns(null, 5)
+        val hdr = col.row().apply { setPadding(dp(4), dp(10), dp(4), dp(8)) }
+        hdr.text("Recent activity", 17f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        hdr.text("See all", 13.5f, bold = true, color = C.PRIMARY).setOnClickListener { selectTab(R.id.nav_history) }
+        if (recent.isEmpty()) col.card(stroke = false).text("No payments yet. Each payment shows here: green = sent, amber = choose, red = not sent.", 13f, color = C.MUTED)
+        run {
             val names = db.bundles().associateBy({ it.id }, { it.name })
-            recent.forEach { t -> val c = col.card(); txnRow(c, t, names, showNote = t.status == Status.WAITING) { if (t.status == Status.WAITING) decide(t) else details(t, names) } }
+            recent.forEach { t -> val c = col.card(); txnRow(c, t, names, showNote = false) { if (t.status == Status.WAITING) decide(t) else details(t, names) } }
         }
     }
 
-    // --- Automatic: ON / OFF (guud + shirkad kasta) + haraag dhammaaday ---
-    if (prefs.deviceRole != "receive") balanceCards(col)
-    if (prefs.deviceRole != "receive") autoControl(col)
+    // Automatic OFF or a SIM out of balance → show the control on Home; otherwise it lives in the details
+    val autoUp = prefs.deviceRole != "receive" && (!prefs.autoEnabled || Balance.lowOps(prefs).isNotEmpty())
+    if (autoUp) autoControl(col)
 
     // --- More: today's numbers, per operator, reconciliation (collapsed by default) ---
     val more = col.card { dashMore = !dashMore; refresh() }
@@ -207,6 +214,8 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         text(if (dashMore) "▲" else "▼", 14f, bold = true, color = C.PRIMARY)
     }
     if (!dashMore) return
+    if (prefs.deviceRole != "receive") balanceCards(col)
+    if (prefs.deviceRole != "receive" && !autoUp) autoControl(col)
 
     // --- Tirakoobka maanta (kaararka midabada leh) ---
     run {
@@ -436,9 +445,11 @@ fun MainActivity.txnRow(
 
     val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     r.addView(mid, LinearLayout.LayoutParams(0, WRAP, 1f))
-    mid.text(t.phone.ifBlank { "(number ma jiro)" }, 15f, bold = true)
-    val bundle = t.bundleId?.let { names[it] } ?: "Xirmo lama dooran"
-    mid.text("$bundle  •  ${DateFormat.format("dd/MM HH:mm", t.created)}", 12f, color = C.MUTED)
+    mid.text(t.phone.ifBlank { "(no number)" }, 15.5f, bold = true)
+    val bundle = t.bundleId?.let { names[it] } ?: "No bundle chosen"
+    val ago = android.text.format.DateUtils.getRelativeTimeSpanString(t.created, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS, android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE)
+    mid.text(if (!showNote && (t.status == Status.WAITING || t.status == Status.REJECTED) && t.note.isNotBlank()) plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount)
+        else "$bundle  •  $ago", 12.5f, color = C.MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     if (showNote && t.note.isNotBlank()) mid.text(if (t.status == Status.WAITING) plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount) else BundleInfo.mask(Prefs(this), t.note), 12.5f, bold = t.status == Status.WAITING, color = color).apply {
         maxLines = 2; ellipsize = TextUtils.TruncateAt.END
     }

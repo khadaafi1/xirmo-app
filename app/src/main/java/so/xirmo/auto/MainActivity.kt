@@ -129,7 +129,13 @@ class MainActivity : AppCompatActivity() {
             true
         }
         for (i in 0 until nav.menu.size()) nav.menu.getItem(i).let { it.title = L(it.title.toString()) }
-        nav.setOnItemSelectedListener { if (it.itemId == R.id.nav_center) false else { tab = it.itemId; refresh(); true } }
+        nav.setOnItemSelectedListener {
+            when (it.itemId) {
+                R.id.nav_center -> false
+                R.id.nav_more -> { buildDrawer(drawerPanel); drawer.openDrawer(androidx.core.view.GravityCompat.START); false }
+                else -> { tab = it.itemId; refresh(); true }
+            }
+        }
         findViewById<View>(R.id.centerFab).setOnClickListener {
             it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); manualSend()
         }
@@ -158,7 +164,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun selectTab(id: Int) {
-        if (id == R.id.nav_history || id == R.id.nav_billing) { // Taariikh / Billing: bar-ka hoose kuma jirto
+        if (id == R.id.nav_history || id == R.id.nav_billing || id == R.id.nav_bundles) { // not in the bottom bar
             nav.menu.setGroupCheckable(0, true, false)
             for (i in 0 until nav.menu.size()) nav.menu.getItem(i).isChecked = false
             nav.menu.setGroupCheckable(0, true, true)
@@ -248,6 +254,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.navWrap).visibility = View.VISIBLE
         drawer.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
         fab.visibility = View.GONE // "Dir xirmo" → badhanka dhexe ee bar-ka hoose
+        if (tab == R.id.nav_customers) {
+            fab.text = L("Add customer"); fab.icon = ContextCompat.getDrawable(this, R.drawable.ic_add)
+            fab.setOnClickListener { editCustomer(null) }; fab.visibility = View.VISIBLE
+            (fab.layoutParams as FrameLayout.LayoutParams).bottomMargin = dp(96)
+        }
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -261,9 +272,16 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_history -> "Taariikhda"
             R.id.nav_bundles -> "Xirmooyinka"
             R.id.nav_billing -> "Billing"
-            R.id.nav_customers -> "Macaamiisha"
-            else -> "Xirmo Data"
+            R.id.nav_customers -> "Customers"
+            else -> ""
         })
+        toolbar.subtitle = null
+        if (tab == R.id.nav_dashboard) {
+            val p = Prefs(this)
+            val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            toolbar.subtitle = (when (h) { in 4..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }) + " 👋"
+            toolbar.title = listOf(p.userName.ifBlank { "Dealer" }.substringBefore(' '), p.licenseName).filter { it.isNotBlank() }.joinToString(" · ")
+        }
         when (tab) {
             R.id.nav_waiting -> buildTxns(col, waiting = true)
             R.id.nav_history -> buildTxns(col, waiting = false)
@@ -279,6 +297,16 @@ class MainActivity : AppCompatActivity() {
             number = waiting
         }
         sv.post { sv.scrollTo(0, keepY) }
+        // 2.0: offer the new unlock (fingerprint / face / passcode) once
+        val sp = getSharedPreferences("ui2", MODE_PRIVATE)
+        if (!prefs.appLock && !sp.getBoolean("lockOffer", false)) {
+            sp.edit().putBoolean("lockOffer", true).apply()
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(L("Protect XIRMO DATA"))
+                .setMessage(L("Open the app with your fingerprint, face or a 4-digit passcode — like a bank app."))
+                .setPositiveButton(L("Turn on")) { _, _ -> AppLock.confirmEnable(this) { ok -> if (ok) { prefs.appLock = true; refresh() } } }
+                .setNegativeButton(L("Not now"), null).show()
+        }
     }
 
     private fun lockScreen(prefs: Prefs, s: License.State) {

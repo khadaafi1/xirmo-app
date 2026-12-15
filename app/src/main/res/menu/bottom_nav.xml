@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:id="@+id/nav_dashboard" android:icon="@drawable/ic_dashboard" android:title="Dashboard" />
+    <item android:id="@+id/nav_dashboard" android:icon="@drawable/ic_home" android:title="Home" />
     <item android:id="@+id/nav_waiting" android:icon="@drawable/ic_hourglass" android:title="Waiting" />
-    <item android:id="@+id/nav_center" android:icon="@drawable/ic_blank" android:title="Dir" android:enabled="false" />
-    <item android:id="@+id/nav_bundles" android:icon="@drawable/ic_tag" android:title="Xirmooyin" />
-    <item android:id="@+id/nav_customers" android:icon="@drawable/ic_people" android:title="Macaamiil" />
+    <item android:id="@+id/nav_center" android:icon="@drawable/ic_blank" android:title="Send" android:enabled="false" />
+    <item android:id="@+id/nav_customers" android:icon="@drawable/ic_people" android:title="Customers" />
+    <item android:id="@+id/nav_more" android:icon="@drawable/ic_menu" android:title="More" />
 </menu>
