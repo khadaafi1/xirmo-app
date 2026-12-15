@@ -218,6 +218,10 @@ class Prefs(ctx: Context) {
     var lastActive: Long
         get() = sp.getLong("lastActive", 0L)
         set(v) = sp.edit().putLong("lastActive", v).apply()
+    /** Last time the portal answered at all (even with an error) — proves the phone is online, so it isn't locked for "no internet". */
+    var lastContact: Long
+        get() = sp.getLong("lastContact", 0L)
+        set(v) = sp.edit().putLong("lastContact", v).apply()
     /** Set when the admin removed this phone in the portal. */
     var removedMsg: String
         get() = sp.getString("removedMsg", "") ?: ""

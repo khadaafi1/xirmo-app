@@ -21,7 +21,9 @@ object License {
         val lastCheck = maxOf(p.lastSyncOk, p.loginAt)
         if (lastCheck > 0 && now < lastCheck - 10 * 60_000L) return State.CLOCK
         if (now + p.serverOffset >= p.licenseExpires) return State.EXPIRED
-        if (now - lastCheck > p.graceHours * 3_600_000L) return State.OFFLINE
+        // any answer from the portal counts as "online": a portal-side error must never lock a working phone
+        val alive = maxOf(lastCheck, p.lastContact)
+        if (now - alive > maxOf(p.graceHours, 24) * 3_600_000L) return State.OFFLINE
         return State.OK
     }
 

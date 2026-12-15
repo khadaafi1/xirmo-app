@@ -43,7 +43,10 @@ object Balance {
             val last = o?.optLong("checked", 0L) ?: 0L
             val sends = o?.optInt("sends", 0) ?: 0
             val soon = o?.optLong("soon", 0L) ?: 0L
-            now - last > EVERY_MS || sends >= EVERY_SENDS || (soon > 0 && now >= soon)
+            val sms = o?.optLong("smsAt", 0L) ?: 0L
+            // the company's own SMS told us the balance in the last 24 h → no USSD check (unless "Check now" was pressed)
+            if (last > 0 && now - sms < 24 * 3600_000L) false
+            else now - last > EVERY_MS || sends >= EVERY_SENDS || (soon > 0 && now >= soon)
         }
     }
 
@@ -70,13 +73,21 @@ object Balance {
 
     /** Balance only when the text says so (haraag / balance) — never the amount just sent. */
     private val STRICT = Regex("(?i)(haraag\\w*|hadhaa\\w*|balance|bal\\b)[^0-9]{0,30}([0-9]+(?:[.,][0-9]+)?)")
-    fun parseStrict(msg: String): Double? = STRICT.find(msg)?.groupValues?.getOrNull(2)?.replace(",", ".")?.toDoubleOrNull()
+    /** "…Available balance: $+48.47 … Current balance: $+48.47" → 48.47 (Current first, never an account number). */
+    private val CURRENT = Regex("(?i)current\\s+balance[^0-9\\-]{0,12}(-?[0-9]+(?:[.,][0-9]+)?)")
+    private val AVAILABLE = Regex("(?i)available\\s+balance[^0-9\\-]{0,12}(-?[0-9]+(?:[.,][0-9]+)?)")
+    private fun money(s: String?): Double? = s?.replace(",", ".")?.toDoubleOrNull()?.takeIf { it > -100000 && it < 100000 }
+    fun parseStrict(msg: String): Double? =
+        money(CURRENT.find(msg)?.groupValues?.get(1)) ?: money(AVAILABLE.find(msg)?.groupValues?.get(1))
+            ?: STRICT.findAll(msg).mapNotNull { money(it.groupValues[2]) }.firstOrNull()
+    fun isStatement(msg: String) = CURRENT.containsMatchIn(msg) || AVAILABLE.containsMatchIn(msg)
 
     /** Company SMS after a send (e.g. Amtel "…haraagaagu waa $16.18") → record that company's balance at once. */
     fun fromSms(ctx: Context, op: String, body: String) {
         val p = Prefs(ctx)
         if (op.isBlank() || checks(p).none { it.operator.equals(op, true) } || parseStrict(body) == null) return
         record(ctx, op, body); markChecked(p, op)
+        edit(p, op) { it.put("smsAt", System.currentTimeMillis()) }
     }
 
     /** Hubin degdeg ah (badhanka "Hubi haraaga"). */
@@ -90,7 +101,8 @@ object Balance {
     private val DOLLAR = Regex("\\$\\s?([0-9]+(?:[.,][0-9]+)?)")
 
     fun parse(msg: String): Double? {
-        val m = KEYWORD.find(msg)?.groupValues?.getOrNull(2) ?: DOLLAR.find(msg)?.groupValues?.getOrNull(1)
+        parseStrict(msg)?.let { if (isStatement(msg)) return it }
+        val m = KEYWORD.findAll(msg).firstOrNull { money(it.groupValues[2]) != null }?.groupValues?.getOrNull(2) ?: DOLLAR.find(msg)?.groupValues?.getOrNull(1)
         return m?.replace(",", ".")?.toDoubleOrNull()
     }
 

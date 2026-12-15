@@ -95,7 +95,7 @@ object Incoming {
     private fun simBalance(ctx: Context, prefs: Prefs, address: String, body: String, simName: String) {
         val a = address.trim()
         val official = a.any { it.isLetter() } || a.filter { it.isDigit() }.length in 1..6 || SmsParser.senderTrusted(prefs, a)
-        if (!official || !SENT.containsMatchIn(body) || Balance.parseStrict(body) == null) return
+        if (!official || !(SENT.containsMatchIn(body) || Balance.isStatement(body)) || Balance.parseStrict(body) == null) return
         val slot = Regex("SIM (\\d+)").find(simName)?.groupValues?.get(1)?.toIntOrNull()?.minus(1) ?: return
         Balance.checks(prefs).map { it.operator }.firstOrNull { op -> SimHelper.simFor(ctx, op)?.slot == slot }
             ?.let { op -> try { Balance.fromSms(ctx, op, body) } catch (_: Exception) {} }
@@ -180,14 +180,26 @@ object Incoming {
         // Xirmada macmiilka (haddii lacagtu la mid tahay qiimaheeda) → iyada; haddii kale lacagta ayaa go'aamisa
         // the customer's bundle for THIS amount (a customer can have several, one per price)
         // (their special price counts: $9 → Bulaal Bille $10 for this customer only)
-        val pref = cust?.allBundles?.mapNotNull { db.bundle(it) }?.firstOrNull { it.active && kotlin.math.abs(cust.priceOf(it) - amount) < 0.001 }
-        val cands = if (pref != null) listOf(pref) else db.bundlesByPrice(amount, dataOp)
+        val own = cust?.allBundles?.mapNotNull { db.bundle(it) }?.firstOrNull { it.active && kotlin.math.abs(cust.priceOf(it) - amount) < 0.001 }
+        val cands0 = db.bundlesByPrice(amount, dataOp)
+        // several bundles at this price and none set for the customer → the bundle this number got last time for this amount
+        val last = if (own == null && cands0.size > 1) db.lastBundleFor(dataPhone, amount)?.let { id -> cands0.firstOrNull { it.id == id } } else null
+        val pref = own ?: last
+        val cands = if (pref != null) listOf(pref) else cands0
         val b = pref ?: cands.firstOrNull()
-        val custNote = cust?.let { "Paid from $payer → data: $dataPhone (${it.name.ifBlank { "saved customer" }})" +
-            (if (pref != null) " • their bundle: ${pref.name}" else "") } ?: ""
+        val custNote = (cust?.let { "Paid from $payer → data: $dataPhone (${it.name.ifBlank { "saved customer" }})" } ?: "") +
+            (if (own != null) " • their bundle at $${fmt(amount)}: ${own.name}" else if (last != null) " • same as last time: ${last.name}" else "")).trim().removePrefix("• ").let { it }
         fun join(vararg s: String) = s.filter { it.isNotBlank() }.joinToString(" • ")
 
-        if (!licensed) return Decision(b, dataPhone, Status.WAITING, join("App is locked (rental or internet) — not sent", custNote))
+        if (!licensed) {
+            val why = when (License.state(prefs)) {
+                License.State.EXPIRED -> if (prefs.removedMsg.isNotBlank()) "this phone was removed in the portal" else "the Xirmo rental has expired — pay in Billing"
+                License.State.OFFLINE -> "the phone could not reach the portal for over ${maxOf(prefs.graceHours, 24)} h — check internet"
+                License.State.CLOCK -> "the phone's date/time is wrong — turn on automatic time"
+                else -> "locked"
+            }
+            return Decision(b, dataPhone, Status.WAITING, join("App is locked: $why. It is sent automatically when the app opens again (within 6 h)", custNote))
+        }
         // Macmiilka: diiwaan gashan + firfircoon oo keliya ayaa automatic loo diraa
         if (cust == null && prefs.onlyRegistered)
             return Decision(b, dataPhone, Status.WAITING, "👤 Customer not registered ($payer) — send manually or add them in Customers")
@@ -239,6 +251,26 @@ object Incoming {
         if (note.contains("Tallaabooyinka USSD") || note.contains("— hore —")) return false
         return note.contains("👤") || note.contains("is unknown — add it in Customers") ||
             note.contains("bundles have this price") || note.contains("No bundle costs")
+    }
+
+    /** The app was locked (rental / internet) and is open again: send the payments that arrived meanwhile (last 6 hours). */
+    fun recheckLocked(ctx: Context): Int {
+        val prefs = Prefs(ctx)
+        if (!License.active(prefs)) return 0
+        val db = Db.get(ctx)
+        val since = System.currentTimeMillis() - 6 * 3600_000L
+        var moved = 0
+        for (t in db.txns(Status.WAITING, 200)) {
+            if (t.created < since || !t.note.contains("App is locked")) continue
+            if (t.note.contains("Tallaabooyinka USSD") || t.note.contains("— hore —")) continue
+            val payer = t.payer.ifBlank { t.phone }
+            if (payer.isBlank()) continue
+            val d = decide(ctx, prefs, db, payer, t.amount)
+            db.update(t.id, d.status, "Unlocked — ${d.note}".trimEnd(' ', '—'), d.bundle?.id, d.dataPhone)
+            if (d.status != Status.WAITING) { Notif.cancelPayment(ctx, t.id); moved++ }
+        }
+        if (moved > 0) { QueueManager.kick(ctx); SyncManager.syncSoon(ctx) }
+        return moved
     }
 
     fun recheckUnregistered(ctx: Context): Int {

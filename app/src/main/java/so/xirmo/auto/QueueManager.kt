@@ -49,6 +49,7 @@ object QueueManager {
 
     private val main = Handler(Looper.getMainLooper())
     private var timeoutTask: Runnable? = null
+    private var lastA11yWarn = 0L
 
     fun kick(ctx: Context) {
         val app = ctx.applicationContext
@@ -65,6 +66,8 @@ object QueueManager {
         if (prefs.deviceRole == "receive") return
         if (prefs.pinBlocked) return // PIN khaldan → ha isku dayin mar kale (akoonka ayaa xirmi kara)
 
+        // a call on the phone (often the customer calling the shop's SIM) cuts USSD → wait, don't fail the payment
+        if (Balance.inCall(ctx)) { main.postDelayed({ kickInternal(ctx) }, 15_000); return }
         val db = Db.get(ctx)
         db.resetStuckSending() // job ma socdo, markaas SENDING kasta wuu istaagay
         // Lacag celin (refund) ayaa mudnaanta leh — macmiilku lacagtiisa ha helo
@@ -111,7 +114,15 @@ object QueueManager {
         val replies = ArrayDeque(b.replies.split("|").map { it.trim() }.filter { it.isNotEmpty() }.map(::fill))
 
         val silent = useSilent(prefs, replies)
-        if (!silent && !serviceAlive) return // Popup ayuu u baahan yahay, Accessibility-na ma shidna — sug
+        if (!silent && !serviceAlive) {
+            // The bundle needs the USSD popup, but Android switched off the app's "USSD service" (often at night).
+            // Don't leave the payment stuck in the queue: wait 3 minutes for it to come back, then Waiting with the reason.
+            if (System.currentTimeMillis() - t.created > 3 * 60_000L)
+                return toWaiting("🔧 USSD service is off on this phone (Android turned it off). Open Xirmo → Setup check → Fix \"USSD service\", then Send again.")
+            if (System.currentTimeMillis() - lastA11yWarn > 10 * 60_000L) { lastA11yWarn = System.currentTimeMillis(); Notif.waiting(ctx, "USSD service is off — open Xirmo → Setup check") }
+            main.postDelayed({ kickInternal(ctx) }, 30_000)
+            return
+        }
         db.update(t.id, Status.SENDING, "")
         current = Job(t.id, replies, prefs.successList(), pin, "send", b.operator, silent,
             "${b.name} · $${fmt(t.amount)} → ${t.phone}")
@@ -242,6 +253,13 @@ object QueueManager {
                 db.update(job.txnId, Status.DONE, msg + steps)
                 val cost = try { db.txn(job.txnId)?.bundleId?.let { db.bundle(it) }?.cost ?: 0.0 } catch (_: Exception) { 0.0 }
                 Balance.afterSend(app, job.operator, message, cost)
+            } else if ((why == null || why.kind in setOf("service", "timeout", "thirdparty", "mmi")) && Balance.inCall(app) &&
+                db.txn(job.txnId)?.note?.contains("↻ Retried") != true) {
+                // a phone call interrupted the USSD → try once more after the call (the duplicate guard still applies)
+                db.update(job.txnId, Status.QUEUED, "↻ Retried automatically: a phone call interrupted the USSD\n\n— hore —\n$msg$steps")
+                SyncManager.syncSoon(app)
+                main.postDelayed({ kickInternal(app) }, 20_000)
+                return@post
             } else {
                 // Si aan labo jeer loo dirin, automatic dib ugama dirno — dealer-ka ayaa hubinaya
                 db.update(job.txnId, Status.WAITING, (why?.let { "${it.text}\n\nJawaabta: " } ?: "Fashil ama lama hubo — akhri jawaabta:\n") + "$msg$steps")

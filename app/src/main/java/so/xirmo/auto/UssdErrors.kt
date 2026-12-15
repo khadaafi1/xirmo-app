@@ -11,6 +11,8 @@ object UssdErrors {
     private val rules: List<Triple<String, Regex, Pair<String, Boolean>>> = listOf(
         Triple("cancel", Regex("Dealer ayaa joojiyay"),
             "⛔ Waa la joojiyay (Jooji) — hubi in xirmadu aysan bixin ka hor intaadan dib u dirin." to false),
+        Triple("thirdparty", Regex("(?i)(third[- ]?party|times? out|return(s|ed)? an error|request (has )?failed|transaction (has )?failed|operation (has )?failed|could not be (processed|completed))"),
+            "🔌 The telecom company's system did not answer (third-party error). The bundle was NOT confirmed — check with the customer, then Send again." to true),
         Triple("pin", Regex("(?i)(pin|lambarka sirta|furaha|password).{0,40}(khald|qald|wrong|incorrect|invalid|sax ma aha|ma saxna|not correct)|" +
             "(khald|qald|wrong|incorrect|invalid).{0,20}(pin|password)"),
             "🔑 PIN-ka waa khaldan yahay — Settings-ka app-ka ku sax PIN-ka. Dirista waa la joojiyay si akoonku u xirmin." to true),

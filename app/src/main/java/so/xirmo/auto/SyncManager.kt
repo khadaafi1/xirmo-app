@@ -120,6 +120,8 @@ object SyncManager {
         }
 
         val res = Api.post(prefs.serverUrl, req)
+        if (res.has("ok")) prefs.lastContact = System.currentTimeMillis()
+        val wasLocked = !License.active(prefs)
         val sentCount = try { JSONArray(sentOps).length() } catch (e: Exception) { 0 }
         val sentBCount = try { JSONArray(sentBOps).length() } catch (e: Exception) { 0 }
         if (!res.optBoolean("ok")) {
@@ -138,9 +140,9 @@ object SyncManager {
                 return
             }
             if (res.optString("error") == "auth") {
-                val hadKey = prefs.deviceKey.isNotBlank()
-                prefs.logout(); prefs.deviceKey = ""
-                if (hadKey) { prefs.licenseBlocked = true; prefs.licenseMsg = "Log in again to keep this phone sending." }
+                // the person (or the phone key) must log in again. Don't lock now: the phone keeps sending until the
+                // normal offline limit, which gives the admin time to log in.
+                prefs.logout(); prefs.deviceKey = ""; prefs.lastContact = 0L
                 Notif.loginNeeded(app)
             }
             prefs.lastSyncError = res.optString("message", "Portal-ku wuu diiday")
@@ -152,6 +154,7 @@ object SyncManager {
         prefs.removedMsg = ""
         res.optJSONObject("policy")?.let { prefs.lockMinutes = it.optInt("lockMinutes", prefs.lockMinutes) }
         if (res.has("session") && !res.optBoolean("session") && prefs.loggedIn) prefs.logout()   // the person's session ended; the phone continues
+        if (wasLocked && License.active(prefs)) try { Incoming.recheckLocked(app) } catch (e: Exception) { }   // payments that arrived while locked → send now
         if (txns.isNotEmpty()) prefs.lastPushAt = txns.last().updated
         prefs.bundlesUploaded = true
         prefs.pendingAcks = ""

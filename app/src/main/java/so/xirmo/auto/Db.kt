@@ -253,6 +253,12 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         readableDatabase.rawQuery("SELECT COUNT(*) FROM txns WHERE phone=? AND created>=? AND status<>? AND amount>0",
             arrayOf(phone, since.toString(), Status.REJECTED)).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
+    /** The bundle this number last RECEIVED for exactly this amount (last 90 days) — "same as last time". */
+    fun lastBundleFor(phone: String, amount: Double): Long? =
+        readableDatabase.rawQuery("SELECT bundle_id FROM txns WHERE phone=? AND status=? AND bundle_id IS NOT NULL AND ABS(amount-?)<0.001 AND created>=? ORDER BY updated DESC LIMIT 1",
+            arrayOf(phone, Status.DONE, amount.toString(), (System.currentTimeMillis() - 90L * 86_400_000L).toString()))
+            .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+
     fun sumFrom(phone: String, since: Long): Double =
         readableDatabase.rawQuery("SELECT COALESCE(SUM(amount),0) FROM txns WHERE phone=? AND created>=? AND status<>?",
             arrayOf(phone, since.toString(), Status.REJECTED)).use { c -> if (c.moveToFirst()) c.getDouble(0) else 0.0 }
