@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plus Jakarta Sans (SIL Open Font License 1.1) — the same font as the designs -->
+<font-family xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <font android:fontStyle="normal" android:fontWeight="400" android:font="@font/jakarta_regular" app:fontStyle="normal" app:fontWeight="400" app:font="@font/jakarta_regular" />
+    <font android:fontStyle="normal" android:fontWeight="500" android:font="@font/jakarta_medium" app:fontStyle="normal" app:fontWeight="500" app:font="@font/jakarta_medium" />
+    <font android:fontStyle="normal" android:fontWeight="700" android:font="@font/jakarta_bold" app:fontStyle="normal" app:fontWeight="700" app:font="@font/jakarta_bold" />
+    <font android:fontStyle="normal" android:fontWeight="800" android:font="@font/jakarta_extrabold" app:fontStyle="normal" app:fontWeight="800" app:font="@font/jakarta_extrabold" />
+</font-family>

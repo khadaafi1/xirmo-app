@@ -77,6 +77,7 @@ object C {
             TEXT = 0xFF0F172A.toInt(); MUTED = 0xFF5B6B82.toInt(); BORDER = 0xFFE3E8F2.toInt(); CARD = 0xFFFFFFFF.toInt()
             BG = 0xFFF4F7FD.toInt(); ROSE = 0xFFEAF1FF.toInt(); ACCENT = 0xFF2563EB.toInt()
         }
+        try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.jakarta)?.let { boldFace = Typeface.create(it, Typeface.BOLD) } } catch (_: Exception) {}
         // the owner's color from the portal (Settings → Color)
         BRAND = try { Prefs(ctx).brandColor.takeIf { Regex("^#[0-9A-Fa-f]{6}$").matches(it) }?.let { android.graphics.Color.parseColor(it) } } catch (_: Exception) { null }
         BRAND?.let { b ->
@@ -85,6 +86,8 @@ object C {
         }
     }
     var BRAND: Int? = null
+    /** Plus Jakarta Sans bold (falls back to the system bold). */
+    var boldFace: Typeface = Typeface.DEFAULT_BOLD
     /** Main color light (f > 0, towards white) or dark (f < 0, towards black). */
     fun shade(c: Int, f: Float): Int = if (f >= 0) ColorUtils.blendARGB(c, 0xFFFFFFFF.toInt(), f) else ColorUtils.blendARGB(c, 0xFF000000.toInt(), -f)
     /** Hero gradient: the brand color (or the standard blue). */
@@ -329,7 +332,7 @@ class BarChartView(
         textAlign = Paint.Align.CENTER
         textSize = ctx.dp(11f)
         color = C.TEXT
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = C.boldFace
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -505,7 +508,7 @@ class GoalRing(ctx: Context) : View(ctx) {
     var caption = ""
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x40FFFFFF; strokeCap = Paint.Cap.ROUND }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFFFFFFF.toInt(); strokeCap = Paint.Cap.ROUND }
-    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textAlign = Paint.Align.CENTER; typeface = C.boldFace }
     private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD9FFFFFF.toInt(); textAlign = Paint.Align.CENTER }
     private val box = RectF()
     override fun onDraw(canvas: Canvas) {

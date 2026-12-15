@@ -157,10 +157,10 @@ object AppLock {
         root.addView(box, FrameLayout.LayoutParams(-1, -1))
         // logo
         box.addView(TextView(a).apply {
-            text = "X"; textSize = 30f; setTextColor(C.BRAND?.let { C.shade(it, -0.18f) } ?: 0xFF1D4ED8.toInt()); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            text = "X"; textSize = 30f; setTextColor(C.BRAND?.let { C.shade(it, -0.18f) } ?: 0xFF1D4ED8.toInt()); typeface = C.boldFace; gravity = Gravity.CENTER
             background = GradientDrawable().apply { cornerRadius = a.dp(22).toFloat(); setColor(white) }
         }, LinearLayout.LayoutParams(a.dp(76), a.dp(76)))
-        box.addView(TextView(a).apply { text = title; textSize = 23f; setTextColor(white); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, a.dp(16), 0, 0) })
+        box.addView(TextView(a).apply { text = title; textSize = 23f; setTextColor(white); typeface = C.boldFace; gravity = Gravity.CENTER; setPadding(0, a.dp(16), 0, 0) })
         val sub = TextView(a).apply { text = subtitle; textSize = 14f; setTextColor(0xDDFFFFFF.toInt()); gravity = Gravity.CENTER; setPadding(0, a.dp(4), 0, 0) }
         box.addView(sub)
         // live status

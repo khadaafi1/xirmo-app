@@ -49,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     var custSeg = "all"
     /** Customer saved a moment ago → shown first and highlighted. */
     var justAdded = ""
+    var demoShow: String? = null
     var justAddedAt = 0L
 
     private val handler = Handler(Looper.getMainLooper())
@@ -66,6 +67,7 @@ class MainActivity : AppCompatActivity() {
         enableEdgeToEdge()                    // edge-to-edge: app-ku wuxuu buuxiyaa shaashadda oo dhan
         C.init(this)
         if (BuildConfig.RENTAL) { startActivity(Intent(this, RentalActivity::class.java)); finish(); return }
+        if (BuildConfig.DEBUG) intent?.getStringExtra("demo")?.let { Demo.seed(this); demoShow = it }
         if (!Prefs(this).loggedIn) {
             startActivity(Intent(this, LoginActivity::class.java))
             finish()
@@ -197,6 +199,18 @@ class MainActivity : AppCompatActivity() {
         askPinIfMissing()
         if (!AppLock.check(this)) return
         XirmoWidget.update(this)
+        demoShow?.let { d -> demoShow = null
+            handler.postDelayed({
+                when (d) {
+                    "waiting" -> selectTab(R.id.nav_waiting)
+                    "customers" -> selectTab(R.id.nav_customers)
+                    "history" -> selectTab(R.id.nav_history)
+                    "bundles" -> selectTab(R.id.nav_bundles)
+                    "pay" -> Db.get(this).txns(Status.WAITING, 5).lastOrNull()?.let { decide(it) }
+                    "add" -> { selectTab(R.id.nav_customers); editCustomer(null) }
+                    "send" -> manualSend()
+                }
+            }, 600) }
     }
 
     private var pinAsked = false
