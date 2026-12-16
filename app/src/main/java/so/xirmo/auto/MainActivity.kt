@@ -182,7 +182,7 @@ class MainActivity : AppCompatActivity() {
         val wrap = findViewById<FrameLayout>(R.id.navWrap)
         val bar = tileBar ?: LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(8), dp(6), dp(10)); elevation = dp(12f)
+            setPadding(dp(6), dp(8), dp(6), dp(14)); elevation = dp(12f)
         }.also { b -> tileBar = b; wrap.addView(b, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)) }
         bar.background = android.graphics.drawable.LayerDrawable(arrayOf(
             android.graphics.drawable.ColorDrawable(C.BORDER), android.graphics.drawable.ColorDrawable(C.CARD))).apply { setLayerInset(1, 0, dp(1), 0, 0) }
@@ -221,7 +221,8 @@ class MainActivity : AppCompatActivity() {
             cell.addView(TextView(this).apply {
                 text = L(it.label); textSize = 12.5f; typeface = C.boldFace; gravity = android.view.Gravity.CENTER; maxLines = 1
                 setTextColor(if (on) (if (C.dark) C.shade(it.color, 0.35f) else it.color) else C.TEXT); setPadding(0, dp(4), 0, 0)
-            })
+                androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 9, if (Prefs(context).bigText) 16 else 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(if (Prefs(this).bigText) 26 else 22)))
             cell.setOnClickListener { v ->
                 v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
                 when (it.id) {
