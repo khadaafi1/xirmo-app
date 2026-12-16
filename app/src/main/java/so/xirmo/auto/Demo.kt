@@ -17,6 +17,10 @@ object Demo {
         p.licenseExpires = System.currentTimeMillis() + 300L * 86_400_000L
         p.loginAt = System.currentTimeMillis(); p.lastSyncOk = System.currentTimeMillis(); p.lastContact = System.currentTimeMillis()
         p.setupDone = true; p.autoEnabled = true
+        val now = System.currentTimeMillis()
+        p.balanceChecks = "[{\"operator\":\"Hormuud\",\"ussd\":\"*888#\",\"replies\":\"\",\"low\":5},{\"operator\":\"Amtel\",\"ussd\":\"*888#\",\"replies\":\"\",\"low\":5}]"
+        p.balances = "{\"hormuud\":{\"value\":84.2,\"time\":${now - 300_000},\"checked\":$now},\"amtel\":{\"value\":1.1,\"low\":true,\"time\":${now - 900_000},\"checked\":$now}}"
+        p.wallets = "{\"EVC Plus\":{\"v\":312.5,\"t\":${now - 1_800_000}},\"Zaad\":{\"v\":41,\"t\":${now - 7_000_000}}}"
         ctx.getSharedPreferences("ui2", Context.MODE_PRIVATE).edit().putBoolean("lockOffer", true).apply()
         val db = Db.get(ctx)
         db.replaceBundles(listOf(

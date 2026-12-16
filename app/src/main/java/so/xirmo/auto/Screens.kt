@@ -222,9 +222,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         val ops = (Balance.checks(prefs).map { it.operator } + SimHelper.sims(this).map { it.carrier }.filter { it.isNotBlank() })
             .distinctBy { it.lowercase().filter { ch -> ch in 'a'..'z' } }
         val vals = Balance.list(prefs).associateBy { it.first.lowercase() }
-        ops.take(3).forEach { op -> val v = vals[op.lowercase()]
-            val nm = op.substringBefore(" |").substringBefore("|").trim().lowercase().replaceFirstChar { it.uppercase() }
-            chip((if (v?.third == true) "⚠ " else "") + nm + " " + (v?.second?.takeIf { it.isNotBlank() } ?: "—")) }
+        // balances now have their own cards right below (2.5)
         chips.setPadding(0, dp(14), 0, 0)
         chips.setOnClickListener { Balance.forceAll(this); android.widget.Toast.makeText(this, L("Checking balances…"), android.widget.Toast.LENGTH_SHORT).show() }
         hero.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
@@ -232,29 +230,53 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
 
     // --- Badhammo degdeg ah ---
     val wn = db.count(Status.WAITING)
+    // --- 2.5: balance first (SIM for bundles + money wallets), then what needs you, then today's numbers ---
+    if (prefs.deviceRole != "receive") homeBalance(col)
     run {
-        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, dp(6)) }
+        val waitList = db.txns(Status.WAITING, 300)
+        val failed = waitList.filter { failedSend(it) }
+        val choose = waitList.filter { !failedSend(it) }
+        fun needCard(title: String, sub: String, color: Int, btn: String, go: () -> Unit) {
+            val c = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(12), dp(12), dp(12))
+                background = GradientDrawable().apply { cornerRadius = dp(18f); setColor(alpha(color, if (C.dark) 36 else 20)); setStroke(dp(1.5f).toInt(), alpha(color, 150)) }
+                isClickable = true; pressAnim(0.98f); setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); go() }
+            }
+            col.addView(c, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            c.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+            t.text(title, 15f, bold = true)
+            t.text(sub, 12.5f, color = if (C.dark) C.shade(color, 0.4f) else C.shade(color, -0.35f)).maxLines = 2
+            c.addView(TextView(this).apply { text = L(btn); textSize = 13.5f; setTextColor(C.WHITE); typeface = C.boldFace; setPadding(dp(14), dp(8), dp(14), dp(8))
+                background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(color) } })
+        }
+        if (choose.isNotEmpty()) needCard("${choose.size} payment${if (choose.size == 1) "" else "s"} need you · $" + fmt(Math.round(choose.sumOf { it.amount } * 100) / 100.0),
+            "Choose a bundle or reject", 0xFFD97706.toInt(), "Open") { if (choose.size == 1) decide(choose[0]) else selectTab(R.id.nav_waiting) }
+        if (failed.isNotEmpty()) needCard("${failed.size} send${if (failed.size == 1) "" else "s"} failed", failed.first().let { (if (it.phone.length == 9) it.phone.chunked(3).joinToString(" ") else it.phone) + " · " + plainReason(it.note, it.amount) },
+            C.DANGER, "Check") { if (failed.size == 1) decide(failed[0]) else selectTab(R.id.nav_waiting) }
+        // today's numbers — tap one to open its list
+        val todays = db.txns(null, 600).filter { it.created >= today }
+        val sentN = todays.count { it.status == Status.DONE }
+        val custN = todays.filter { it.status == Status.DONE }.map { it.payer.ifBlank { it.phone } }.distinct().size
+        col.text("TODAY", 11.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f; setPadding(dp(4), dp(16), 0, dp(7)) }
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         col.addView(r)
         listOf(
-            arrayOf<Any>(R.drawable.ic_send, "Send", C.PRIMARY, "", { manualSend() }),
-            arrayOf<Any>(R.drawable.ic_hourglass, "Waiting", 0xFFD97706.toInt(), if (wn > 0) "$wn" else "", { selectTab(R.id.nav_waiting) }),
-            arrayOf<Any>(R.drawable.ic_people, "Customers", 0xFF059669.toInt(), "", { selectTab(R.id.nav_customers) }),
-            arrayOf<Any>(R.drawable.ic_tag, "Bundles", 0xFF7C3AED.toInt(), "", { selectTab(R.id.nav_bundles) })
-        ).forEachIndexed { i, a ->
-            val color = a[2] as Int
-            @Suppress("UNCHECKED_CAST") val act = a[4] as () -> Unit
+            Triple("$sentN", "Sent", 0xFF059669.toInt()) to { historyFilter = Status.DONE; selectTab(R.id.nav_history) },
+            Triple("$wn", "Waiting", 0xFFD97706.toInt()) to { selectTab(R.id.nav_waiting) },
+            Triple("${failed.size}", "Failed", C.DANGER) to { selectTab(R.id.nav_waiting) },
+            Triple("$custN", "Customers", 0xFF7C3AED.toInt()) to { selectTab(R.id.nav_customers) }
+        ).forEachIndexed { i, (m, go) ->
             val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(4), dp(14), dp(4), dp(12)); minimumHeight = dp(104)
-                background = GradientDrawable().apply { cornerRadius = dp(20f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
-                isClickable = true; pressAnim(0.94f)
-                setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); act() }
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(4), dp(10), dp(4), dp(10))
+                background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
+                isClickable = true; pressAnim(0.95f); setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); go() }
             }
             r.addView(tile, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i > 0) marginStart = dp(8) })
-            tile.icon(a[0] as Int, color, 46).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 }
-            tile.text(a[1] as String, 13f, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0); maxLines = 1 }
-            if ((a[3] as String).isNotEmpty()) tile.text(a[3] as String, 13f, bold = true, color = color).gravity = Gravity.CENTER
+            tile.text(m.first, 21f, bold = true, color = if (C.dark) C.shade(m.third, 0.35f) else m.third).gravity = Gravity.CENTER
+            tile.text(m.second, 11.5f, bold = true, color = C.MUTED).apply { gravity = Gravity.CENTER; maxLines = 1 }
         }
+        col.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(6)))
     }
 
     // --- Sending now (live USSD steps) ---
@@ -345,7 +367,6 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         text(if (dashMore) "▲" else "▼", 14f, bold = true, color = C.PRIMARY)
     }
     if (!dashMore) return
-    if (prefs.deviceRole != "receive") balanceCards(col)
     if (prefs.deviceRole != "receive" && !autoUp) autoControl(col)
 
     // --- Tirakoobka maanta (kaararka midabada leh) ---
@@ -1342,6 +1363,59 @@ fun MainActivity.setGoalDialog() {
 
 /** Kaar cad oo xariiq midab leh dhinaca bidix (haraaga, taleefannada). */
 /** Haraaga SIM kasta — card gradient ah (midabka shirkadda), 2 column. Riix → hubi haraaga. */
+/** Home (2.5): SIM balances for bundles + money wallets (from the last payment SMS), 2 per row. Tap → check now. */
+fun MainActivity.homeBalance(col: LinearLayout) {
+    val prefs = Prefs(this)
+    val sims = SimHelper.sims(this)
+    val ops = (Balance.checks(prefs).map { it.operator } + sims.map { it.carrier }.filter { it.isNotBlank() })
+        .distinctBy { it.lowercase().filter { ch -> ch in 'a'..'z' } }
+    val w = try { org.json.JSONObject(prefs.wallets) } catch (e: Exception) { org.json.JSONObject() }
+    data class B(val title: String, val sub: String, val value: String, val foot: String, val color: Int, val low: Boolean, val wallet: Boolean)
+    val items = mutableListOf<B>()
+    ops.forEach { op ->
+        val low = Balance.isLow(prefs, op); val has = Balance.checks(prefs).any { it.operator.equals(op, true) }
+        val sim = SimHelper.simFor(this, op); val t = Balance.time(prefs, op)
+        items.add(B(op.substringBefore("|").trim().replaceFirstChar { it.uppercase() }, sim?.let { "SIM ${it.slot + 1}" } ?: "No SIM here",
+            Balance.valueText(prefs, op), when { low -> "⚠ Low — top up"; !has -> "Balance check not set"; t > 0 -> "Checked " + agoText(System.currentTimeMillis() - t); else -> "Not checked yet" },
+            if (low) C.DANGER else OpLogo.color(prefs, op), low, false))
+    }
+    w.keys().forEach { k -> val o = w.optJSONObject(k) ?: return@forEach
+        items.add(B(k.replaceFirstChar { it.uppercase() }, "wallet", "$" + fmt(o.optDouble("v")), "From SMS · " + DateFormat.format("HH:mm", o.optLong("t")),
+            0xFF2563EB.toInt(), false, true)) }
+    if (items.isEmpty()) return
+    val hh = col.row().apply { setPadding(dp(4), dp(16), 0, dp(8)) }
+    hh.text("BALANCE", 11.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f }.layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+    if (ops.isNotEmpty()) hh.text("↻ Check now", 13f, bold = true, color = C.PRIMARY).setOnClickListener {
+        Balance.forceAll(this); android.widget.Toast.makeText(this, L("Checking balances…"), android.widget.Toast.LENGTH_SHORT).show() }
+    items.chunked(2).forEach { pair ->
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(9) } }
+        col.addView(r)
+        pair.forEachIndexed { i, b ->
+            val outer = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; clipToOutline = true; isClickable = true; pressAnim(0.97f)
+                background = GradientDrawable().apply { cornerRadius = dp(18f); setColor(if (b.low) alpha(C.DANGER, if (C.dark) 40 else 18) else C.CARD); setStroke(dp(1), if (b.low) alpha(C.DANGER, 140) else C.BORDER) }
+                setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                    if (!b.wallet) { Balance.forceAll(this@homeBalance); android.widget.Toast.makeText(this@homeBalance, L("Checking balances…"), android.widget.Toast.LENGTH_SHORT).show() }
+                    else android.widget.Toast.makeText(this@homeBalance, L("Wallet balance comes from the last payment SMS"), android.widget.Toast.LENGTH_SHORT).show() }
+            }
+            outer.addView(View(this).apply { setBackgroundColor(b.color) }, LinearLayout.LayoutParams(dp(5), MATCH))
+            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), dp(11), dp(10), dp(11)) }
+            outer.addView(card, LinearLayout.LayoutParams(0, WRAP, 1f))
+            r.addView(outer, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i == 1) marginStart = dp(9) })
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            card.addView(top)
+            top.addView(TextView(this).apply {
+                text = b.title.filter { it.isLetter() }.take(2).uppercase(); textSize = 10.5f; gravity = Gravity.CENTER; typeface = C.boldFace; setTextColor(C.WHITE)
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(b.color) }
+            }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(7) })
+            top.text(b.title + " · " + b.sub, 12.5f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+            card.text(b.value, 22f, bold = true, color = if (b.low) C.DANGER else C.TEXT).apply { setPadding(0, dp(7), 0, 0); maxLines = 1 }
+            card.text(b.foot, 11f, bold = b.low, color = if (b.low) C.DANGER else C.MUTED).maxLines = 1
+        }
+        if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(9) })
+    }
+}
+
 fun MainActivity.balanceCards(col: LinearLayout) {
     val prefs = Prefs(this)
     val sims = SimHelper.sims(this)

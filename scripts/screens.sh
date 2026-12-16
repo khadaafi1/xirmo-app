@@ -6,7 +6,7 @@ APK=$(ls app/build/outputs/apk/company/debug/*.apk | head -1)
 PKG=so.xirmo.auto
 adb install -r -g "$APK"
 for perm in POST_NOTIFICATIONS RECEIVE_SMS READ_SMS READ_PHONE_STATE CALL_PHONE; do adb shell pm grant $PKG android.permission.$perm 2>/dev/null; done
-for s in home waiting select pay customers profile add send history bundles setup; do
+for s in home waiting select pay customers profile add send history bundles; do
   adb shell am force-stop $PKG
   adb shell am start -W -n $PKG/.MainActivity --es demo $s
   sleep 7
