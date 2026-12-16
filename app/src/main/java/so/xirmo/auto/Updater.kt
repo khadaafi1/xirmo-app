@@ -124,25 +124,24 @@ object Updater {
             act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}")))
             return
         }
-        val file = File(act.getExternalFilesDir(null), "XirmoAuto-update.apk")
-        if (file.exists()) file.delete()
-        val dm = act.getSystemService(DownloadManager::class.java)
-        val id = dm.enqueue(DownloadManager.Request(Uri.parse(url))
-            .setTitle("Xirmo Data $ver")
-            .setDescription("Update-ka app-ka")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            .setDestinationInExternalFilesDir(act, null, "XirmoAuto-update.apk"))
-        Toast.makeText(act, L("Waa la soo dejinayaa…"), Toast.LENGTH_SHORT).show()
-
+        // one tap: download inside the app (progress), then Android's "Update" sheet — not a fresh install
         val app = act.applicationContext
-        val rx = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) {
-                if (i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return
-                try { app.unregisterReceiver(this) } catch (_: Exception) {}
-                install(app, file)
+        val bar = android.widget.ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
+        val msg = android.widget.TextView(act).apply { text = L("Downloading $ver… your data stays."); setPadding(0, 0, 0, 16) }
+        val box = android.widget.LinearLayout(act).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(60, 30, 60, 10); addView(msg); addView(bar) }
+        val dlg = com.google.android.material.dialog.MaterialAlertDialogBuilder(act).setTitle("Xirmo Data $ver").setView(box).setCancelable(false).show()
+        Thread {
+            val res = try {
+                val f = AutoUpdate.apkFor(app, ver)
+                if (!(f.exists() && f.length() > 100_000)) AutoUpdate.download(url, f)
+                if (!AutoUpdate.valid(app, f)) { f.delete(); "The downloaded file is not a newer XIRMO DATA" } else { AutoUpdate.installNow(app, f, ver); null }
+            } catch (e: Exception) { e.message ?: "internet" }
+            act.runOnUiThread {
+                try { dlg.dismiss() } catch (_: Exception) {}
+                if (res != null) Toast.makeText(act, L("Update failed: $res — try again"), Toast.LENGTH_LONG).show()
+                else Toast.makeText(act, L("Installing $ver… tap Update if Android asks"), Toast.LENGTH_LONG).show()
             }
-        }
-        ContextCompat.registerReceiver(app, rx, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_EXPORTED)
+        }.start()
     }
 
     private fun install(ctx: Context, file: File) {

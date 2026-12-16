@@ -40,7 +40,7 @@ object AutoUpdate {
     @Volatile private var quietSince = 0L
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "upd").apply { mkdirs() }
-    private fun apkFor(ctx: Context, ver: String) = File(dir(ctx), "XirmoAuto-" + ver.replace(Regex("[^0-9A-Za-z.\\-]"), "") + ".apk")
+    fun apkFor(ctx: Context, ver: String) = File(dir(ctx), "XirmoAuto-" + ver.replace(Regex("[^0-9A-Za-z.\\-]"), "") + ".apk")
 
     /** Sync-loop hook (every ~30 s). Cheap when there is nothing to do. */
     fun tick(ctx: Context) {
@@ -83,7 +83,7 @@ object AutoUpdate {
             Db.get(ctx).let { it.nextQueued() == null && it.countSince(Status.REFUND_QUEUED, 0L) == 0 }
     } catch (_: Exception) { false }
 
-    private fun download(url: String, f: File) {
+    fun download(url: String, f: File) {
         val part = File(f.path + ".part"); part.delete()
         var u = URL(url); var c: HttpURLConnection
         var hops = 0
@@ -105,7 +105,7 @@ object AutoUpdate {
     }
 
     /** Same app, newer build. (Android itself also refuses an APK signed with another key.) */
-    private fun valid(ctx: Context, f: File): Boolean = try {
+    fun valid(ctx: Context, f: File): Boolean = try {
         val info = ctx.packageManager.getPackageArchiveInfo(f.path, 0)
         @Suppress("DEPRECATION")
         val code = if (Build.VERSION.SDK_INT >= 28) info?.longVersionCode ?: 0L else (info?.versionCode ?: 0).toLong()
@@ -115,6 +115,13 @@ object AutoUpdate {
     private fun cleanup(ctx: Context, keep: File?) {
         dir(ctx).listFiles()?.forEach { if (it != keep) it.delete() }
     }
+
+    /** The app is on screen → Android's "Update?" sheet can be shown straight away instead of a notification. */
+    @Volatile var onScreen = false
+
+    /** "Update now" from the app: same session install as the automatic one, so this app becomes the installer
+     *  and the next updates install by themselves (Android 12+). The first time Android may ask once: Update. */
+    fun installNow(ctx: Context, f: File, ver: String) = install(ctx.applicationContext, f, ver)
 
     private fun install(ctx: Context, f: File, ver: String) {
         if (Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
@@ -187,7 +194,9 @@ class UpdateReceiver : BroadcastReceiver() {
                         else i.getParcelableExtra(Intent.EXTRA_INTENT)) ?: return
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     val ver = i.getStringExtra("ver") ?: ""
-                    AutoUpdate.notify(ctx, "Xirmo Data $ver is ready", "Tap to install the update.",
+                    // app on screen → show Android's one-tap "Update" sheet now; otherwise a notification
+                    if (AutoUpdate.onScreen) try { ctx.startActivity(confirm); return } catch (_: Exception) {}
+                    AutoUpdate.notify(ctx, "Xirmo Data $ver is ready", "Tap, then Update. Your data stays.",
                         PendingIntent.getActivity(ctx, 6203, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                 }
                 PackageInstaller.STATUS_SUCCESS -> {}

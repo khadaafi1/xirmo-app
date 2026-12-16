@@ -250,6 +250,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        AutoUpdate.onScreen = true
         Prefs(this).bigText.let { bt -> if (bigAt == null) bigAt = bt else if (bigAt != bt) { bigAt = bt; recreate(); return } }
         if (createdLang.isNotEmpty() && createdLang != Prefs(this).lang) { C.init(this); recreate(); return }
         createdLang = Prefs(this).lang
@@ -318,6 +319,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        AutoUpdate.onScreen = false
         handler.removeCallbacks(ticker)
     }
 
