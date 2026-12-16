@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -175,6 +176,64 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var tileBar: LinearLayout? = null
+    /** Bottom bar (2.5): a coloured tile per tab, bold dark labels — easy to read and to tell apart. */
+    private fun drawTileNav(waiting: Int) {
+        val wrap = findViewById<FrameLayout>(R.id.navWrap)
+        val bar = tileBar ?: LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(8), dp(6), dp(10)); elevation = dp(12f)
+        }.also { b -> tileBar = b; wrap.addView(b, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)) }
+        bar.background = android.graphics.drawable.LayerDrawable(arrayOf(
+            android.graphics.drawable.ColorDrawable(C.BORDER), android.graphics.drawable.ColorDrawable(C.CARD))).apply { setLayerInset(1, 0, dp(1), 0, 0) }
+        bar.removeAllViews()
+        data class T(val id: Int, val icon: Int, val label: String, val color: Int)
+        val items = listOf(
+            T(R.id.nav_dashboard, R.drawable.ic_home, "Home", C.PRIMARY2),
+            T(R.id.nav_waiting, R.drawable.ic_hourglass, "Waiting", 0xFFD97706.toInt()),
+            T(0, R.drawable.ic_send, "Send", C.PRIMARY2),
+            T(R.id.nav_customers, R.drawable.ic_people, "Customers", 0xFF059669.toInt()),
+            T(R.id.nav_more, R.drawable.ic_menu, "More", 0xFF7C3AED.toInt()))
+        for (it in items) {
+            val send = it.id == 0
+            val on = it.id == tab
+            val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL; isClickable = true
+                background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(alpha(it.color, 40)), null, null) }
+            bar.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val tileBox = FrameLayout(this)
+            cell.addView(tileBox, LinearLayout.LayoutParams(dp(if (send) 56 else 50), dp(if (send) 44 else 38)))
+            val tile = android.widget.ImageView(this).apply {
+                setImageResource(it.icon); scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(if (send) 10 else 9), dp(if (send) 10 else 8), dp(if (send) 10 else 9), dp(if (send) 10 else 8))
+                imageTintList = android.content.res.ColorStateList.valueOf(if (send || on) C.WHITE else (if (C.dark) C.shade(it.color, 0.35f) else it.color))
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(if (send) 15f else 13f)
+                    if (send) { orientation = android.graphics.drawable.GradientDrawable.Orientation.TL_BR; colors = intArrayOf(C.PRIMARY2, C.shade(C.PRIMARY2, -0.28f)) }
+                    else setColor(if (on) it.color else alpha(it.color, if (C.dark) 60 else 32)) }
+                if (send) elevation = dp(6f)
+            }
+            tileBox.addView(tile, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            if (it.id == R.id.nav_waiting && waiting > 0) tileBox.addView(TextView(this).apply {
+                text = if (waiting > 99) "99+" else waiting.toString(); textSize = 10.5f; setTextColor(C.WHITE); typeface = C.boldFace
+                gravity = android.view.Gravity.CENTER; setPadding(dp(5), 0, dp(5), 0); minWidth = dp(20)
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(10f); setColor(C.DANGER); setStroke(dp(2), C.CARD) }
+            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(20), android.view.Gravity.TOP or android.view.Gravity.END).apply { topMargin = -dp(6); marginEnd = -dp(8) })
+            tileBox.clipChildren = false; cell.clipChildren = false
+            cell.addView(TextView(this).apply {
+                text = L(it.label); textSize = 12.5f; typeface = C.boldFace; gravity = android.view.Gravity.CENTER; maxLines = 1
+                setTextColor(if (on) (if (C.dark) C.shade(it.color, 0.35f) else it.color) else C.TEXT); setPadding(0, dp(4), 0, 0)
+            })
+            cell.setOnClickListener { v ->
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                when (it.id) {
+                    0 -> manualSend()
+                    R.id.nav_more -> { buildDrawer(drawerPanel); drawer.openDrawer(androidx.core.view.GravityCompat.START) }
+                    else -> selectTab(it.id)
+                }
+            }
+        }
+        bar.clipChildren = false; wrap.clipChildren = false
+    }
+
     fun selectTab(id: Int) {
         if (id == R.id.nav_history || id == R.id.nav_billing || id == R.id.nav_bundles) { // not in the bottom bar
             nav.menu.setGroupCheckable(0, true, false)
@@ -282,14 +341,15 @@ class MainActivity : AppCompatActivity() {
             lockScreen(prefs, lic)
             return
         }
-        nav.visibility = android.view.View.VISIBLE
+        nav.visibility = android.view.View.GONE
+        findViewById<View>(R.id.centerRing).visibility = View.GONE
         findViewById<View>(R.id.navWrap).visibility = View.VISIBLE
         drawer.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
         fab.visibility = View.GONE // "Dir xirmo" → badhanka dhexe ee bar-ka hoose
         if (tab == R.id.nav_customers) {
             fab.text = L("Add customer"); fab.icon = ContextCompat.getDrawable(this, R.drawable.ic_add)
             fab.setOnClickListener { editCustomer(null) }; fab.visibility = View.VISIBLE
-            (fab.layoutParams as FrameLayout.LayoutParams).bottomMargin = dp(96)
+            (fab.layoutParams as FrameLayout.LayoutParams).bottomMargin = dp(20)
         }
 
         val col = LinearLayout(this).apply {
@@ -324,6 +384,7 @@ class MainActivity : AppCompatActivity() {
             isVisible = waiting > 0
             number = waiting
         }
+        drawTileNav(waiting)
         sv.post { sv.scrollTo(0, keepY) }
         // 2.0: offer the new unlock (fingerprint / face / passcode) once
         val sp = getSharedPreferences("ui2", MODE_PRIVATE)
