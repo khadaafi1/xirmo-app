@@ -286,7 +286,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
         }
         listBox.removeAllViews()
         val taken = sel.mapNotNull { id -> bundles.firstOrNull { it.id == id } }.associateBy { "%.2f".format(eff(it)) }
-        bundles.filter { it.operator.ifBlank { "Other" } == tab }.sortedWith(compareBy({ it.price }, { it.name.lowercase() })).forEach { b ->
+        BundleSort.sort(bundles.filter { it.operator.ifBlank { "Other" } == tab }).forEach { b ->
             val on = b.id in sel
             val other = taken["%.2f".format(eff(b))]?.takeIf { it.id != b.id }
             val r = LinearLayout(this).apply {

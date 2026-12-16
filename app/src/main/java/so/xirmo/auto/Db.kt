@@ -298,7 +298,7 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         ).use { c ->
             val out = ArrayList<Xirmo>()
             while (c.moveToNext()) out.add(c.toXirmo())
-            return out
+            return BundleSort.sortPerOperator(out)
         }
     }
 

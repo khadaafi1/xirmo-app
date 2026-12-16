@@ -130,8 +130,18 @@ fun MainActivity.buildBundles2(col: LinearLayout) {
         hdr.text("  " + op.ifBlank { "Xirmo" } + "  ·  ${items.size}", 15f, bold = true)
         val card = col.card(stroke = true)
         card.setPadding(dp(14), dp(4), dp(14), dp(4))
+        val fams = items.groupBy { BundleSort.family(it.name) }
+        val showFam = fams.size > 1
         items.forEachIndexed { i, b ->
             val m = meta[b.id]
+            val fk = BundleSort.family(b.name)
+            if (showFam && (i == 0 || BundleSort.family(items[i - 1].name) != fk)) {
+                val fh = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(if (i == 0) 8 else 12), 0, 0) }
+                card.addView(fh)
+                fh.addView(TextView(this).apply { text = BundleSort.label(fams[fk].orEmpty()); textSize = 11.5f; letterSpacing = 0.06f
+                    setTextColor(C.PRIMARY); typeface = C.boldFace }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                fh.addView(TextView(this).apply { text = "${fams[fk]?.size ?: 0}"; textSize = 11.5f; setTextColor(C.MUTED); typeface = C.boldFace })
+            }
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(10)) }
             card.addView(r)
             r.opBadge(b.operator.ifBlank { "Xirmo" }, 34)
@@ -159,7 +169,7 @@ fun MainActivity.buildBundles2(col: LinearLayout) {
                 setOnClickListener { isChecked = b.active; toggleBundle(b) }
             })
             if (admin && m?.master != true) r.setOnClickListener { editBundle(b) }
-            if (i < items.size - 1) card.addView(View(this).apply { setBackgroundColor(C.BORDER) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
+            if (i < items.size - 1 && BundleSort.family(items[i + 1].name) == fk) card.addView(View(this).apply { setBackgroundColor(C.BORDER) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
         }
     }
     col.text("🔒 Catalog bundles: the price and USSD are set by Xirmo. Switch a bundle off to stop selling it for a while.", 12f, color = C.MUTED)

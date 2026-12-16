@@ -161,7 +161,7 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
      * allowAuto=false → i = bundles[i], -1 = lama dooran.
      */
     fun bundlePicker(bundles: List<Xirmo>, selected: Int, allowAuto: Boolean): () -> Int {
-        val sorted = bundles.withIndex().sortedWith(compareBy({ it.value.price }, { it.value.name.lowercase() }))
+        val sorted = BundleSort.sortBy(bundles.withIndex().toList(), { it.value.name }, { it.value.price })
         var cur = selected                      // index in the chips() sense
         val off = if (allowAuto) 1 else 0
         var open = false; var q = ""; var kind = -1; var op = ""

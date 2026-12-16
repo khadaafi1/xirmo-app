@@ -120,7 +120,7 @@ fun MainActivity.decide(t: Txn) {
     }
     fun drawList() {
         list.removeAllViews()
-        val shown = if (showAll) all.sortedWith(compareBy({ !near(it) }, { priceFor(it) })) else match
+        val shown = if (showAll) all.filter { near(it) }.let { BundleSort.sort(it) { b -> priceFor(b) } } + BundleSort.sort(all.filter { !near(it) }) { b -> priceFor(b) } else BundleSort.sort(match) { b -> priceFor(b) }
         shown.forEach { b ->
             val on = sel?.id == b.id
             val r = LinearLayout(this).apply {
