@@ -75,7 +75,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()                    // edge-to-edge: app-ku wuxuu buuxiyaa shaashadda oo dhan
         C.init(this)
-        if (BuildConfig.RENTAL) { startActivity(Intent(this, RentalActivity::class.java)); finish(); return }
+        if (BuildConfig.RENTAL) { startActivity(Intent(this, RentalActivity::class.java).apply { intent?.getStringExtra("demo")?.let { putExtra("demo", it) } }); finish(); return }
         if (BuildConfig.DEBUG) intent?.getStringExtra("demo")?.let { Demo.seed(this); demoShow = it }
         if (!Prefs(this).loggedIn) {
             startActivity(Intent(this, LoginActivity::class.java))

@@ -34,6 +34,22 @@ object Rental {
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences("rental", Context.MODE_PRIVATE)
     fun key(ctx: Context): String = sp(ctx).getString("key", "") ?: ""
     fun active(ctx: Context) = BuildConfig.RENTAL && key(ctx).isNotBlank()
+
+    /** Debug screenshots only: sample rent so the screens can be photographed. */
+    fun demoSeed(ctx: Context) {
+        val now = System.currentTimeMillis(); val d = 86_400_000L
+        fun r(st: String, name: String, id: String, payer: String, op: String, ago: Long, amt: Double, months: Int = 1, why: String = "") = JSONObject()
+            .put("status", st).put("tenantName", name).put("tenantId", id).put("payer", payer).put("op", op).put("created", now - ago)
+            .put("amount", amt).put("months", months).put("until", now - ago + months * 30 * d).put("why", why)
+        val latest = JSONArray().put(r("applied", "Hodan Telecom", "T104", "615223344", "EVC", 40 * 60_000L, 30.0))
+            .put(r("check", "", "", "617889900", "EVC", 3 * 3600_000L, 25.0, why = "unknown number"))
+            .put(r("applied", "Barwaaqo Data", "T101", "634556677", "eDahab", 26 * 3600_000L, 60.0, 2))
+            .put(r("ignored", "", "", "612001122", "EVC", 2 * d, 1.5))
+            .put(r("applied", "Nasiye Shop", "T108", "619334455", "EVC", 4 * d, 30.0))
+            .put(r("applied", "Daru Salaam", "T102", "907112233", "Premier", 6 * d, 30.0))
+        sp(ctx).edit().putString("key", "DEMO12345678").putLong("lastOk", now - 2 * 60_000L)
+            .putString("last", JSONObject().put("month", JSONObject().put("sum", 150.0).put("n", 4).put("auto", 4)).put("latest", latest).toString()).apply()
+    }
     fun url(ctx: Context): String = sp(ctx).getString("url", "")?.ifBlank { null } ?: Config.PORTAL_URL
     fun last(ctx: Context): JSONObject = try { JSONObject(sp(ctx).getString("last", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
     fun pending(ctx: Context): JSONArray = try { JSONArray(sp(ctx).getString("pending", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
@@ -123,6 +139,9 @@ class RentalActivity : AppCompatActivity() {
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(36), dp(16), dp(24)) }
         setContentView(ScrollView(this).apply { setBackgroundColor(C.BG); addView(col) })
         window.statusBarColor = C.BG
+        val demo = if (BuildConfig.DEBUG) intent?.getStringExtra("demo") else null
+        if (demo == "rlink") { drawLink(); return }
+        if (demo != null) { Rental.demoSeed(this); demoMode = true; draw(); if (demo == "rmenu") col.post { menu() }; return }
         if (!Rental.active(this)) { drawLink(); return }
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
@@ -132,7 +151,8 @@ class RentalActivity : AppCompatActivity() {
         draw()
     }
 
-    override fun onResume() { super.onResume(); if (::col.isInitialized && Rental.active(this)) Rental.flush(this) { draw() } }
+    private var demoMode = false
+    override fun onResume() { super.onResume(); if (::col.isInitialized && !demoMode && Rental.active(this)) Rental.flush(this) { draw() } }
 
     private fun pad(v: android.view.View, l: Int, t: Int, r: Int, b: Int) = v.setPadding(dp(l), dp(t), dp(r), dp(b))
     private fun round(color: Int, r: Float, stroke: Int = 0) = GradientDrawable().apply { cornerRadius = dp(r); setColor(color); if (stroke != 0) setStroke(dp(1), stroke) }
