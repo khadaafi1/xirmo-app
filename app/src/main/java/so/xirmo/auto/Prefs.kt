@@ -193,6 +193,9 @@ class Prefs(ctx: Context) {
     var quietNight: Boolean
         get() = sp.getBoolean("quietNight", true)
         set(v) = sp.edit().putBoolean("quietNight", v).apply()
+    var okSound: Boolean
+        get() = sp.getBoolean("okSound", true)
+        set(v) = sp.edit().putBoolean("okSound", v).apply()
     var failSound: Boolean
         get() = sp.getBoolean("failSound", false)
         set(v) = sp.edit().putBoolean("failSound", v).apply()

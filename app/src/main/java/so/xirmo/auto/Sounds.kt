@@ -9,7 +9,7 @@ object Sounds {
     val CHOICES = listOf("kaching" to "Ka-ching", "coin" to "Coin", "bell" to "Soft bell")
 
     private fun res(name: String) = when (name) {
-        "coin" -> R.raw.cash_coin; "bell" -> R.raw.cash_bell; "fail" -> R.raw.send_fail; else -> R.raw.cash_kaching
+        "coin" -> R.raw.cash_coin; "bell" -> R.raw.cash_bell; "fail" -> R.raw.send_fail; "ok" -> R.raw.send_ok; else -> R.raw.cash_kaching
     }
     private fun quiet(p: Prefs): Boolean {
         if (!p.quietNight) return false
@@ -28,6 +28,7 @@ object Sounds {
         } catch (_: Exception) { }
     }
     fun cash(ctx: Context) { val p = Prefs(ctx); if (p.cashSound.isNotBlank() && !quiet(p) && !BuildConfig.RENTAL) play(ctx, p.cashSound) }
+    fun success(ctx: Context) { val p = Prefs(ctx); if (p.okSound && !quiet(p)) play(ctx, "ok") }
     fun fail(ctx: Context) { val p = Prefs(ctx); if (p.failSound && !quiet(p)) play(ctx, "fail") }
 }
 

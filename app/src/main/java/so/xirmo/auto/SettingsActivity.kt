@@ -165,6 +165,8 @@ class SettingsActivity : AppCompatActivity() {
         }
         gs.settingsRow(R.drawable.ic_moon, C.PURPLE, "Quiet at night", "No sounds 22:00 – 06:00", switch = p.quietNight,
             onSwitch = { _, c -> p.quietNight = c })
+        gs.settingsRow(R.drawable.ic_check, C.SUCCESS, "Sound when a bundle is sent", "Short happy chime", switch = p.okSound,
+            onSwitch = { _, c -> p.okSound = c; if (c) Sounds.play(this, "ok") })
         gs.settingsRow(R.drawable.ic_warning, C.DANGER, "Sound when a send fails", "Short buzz", switch = p.failSound,
             onSwitch = { _, c -> p.failSound = c; if (c) Sounds.play(this, "fail") })
         gs.settingsRow(R.drawable.ic_settings, C.MUTED, "Big text", "Bigger letters and buttons", switch = p.bigText,

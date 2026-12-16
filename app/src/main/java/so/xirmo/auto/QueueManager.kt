@@ -280,6 +280,7 @@ object QueueManager {
             }
             if (success) {
                 db.update(job.txnId, Status.DONE, msg + steps)
+                Sounds.success(app)
                 val cost = try { db.txn(job.txnId)?.bundleId?.let { db.bundle(it) }?.cost ?: 0.0 } catch (_: Exception) { 0.0 }
                 Balance.afterSend(app, job.operator, message, cost)
             } else if ((why == null || why.kind in setOf("service", "timeout", "thirdparty", "mmi", "nonetwork")) && Balance.inCall(app) &&
