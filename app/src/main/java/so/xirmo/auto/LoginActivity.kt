@@ -105,7 +105,8 @@ class LoginActivity : AppCompatActivity() {
             io.execute {
                 val result: String? = try {
                     val res = Api.post(url, JSONObject()
-                        .put("action", "login").put("username", u).put("password", p).put("device", prefs.deviceId).put("dk", 1))
+                        .put("action", "login").put("username", u).put("password", p).put("device", prefs.deviceId).put("dk", 1)
+                        .put("model", android.os.Build.MODEL ?: "").put("hw", prefs.hw))
                     if (res.optBoolean("ok")) {
                         val usr = res.getJSONObject("user")
                         prefs.serverUrl = ""
@@ -123,6 +124,7 @@ class LoginActivity : AppCompatActivity() {
                         prefs.sessionEnds = if (ends > 0) ends - prefs.serverOffset else 0L
                         res.optJSONObject("policy")?.let { prefs.lockMinutes = it.optInt("lockMinutes", 0) }
                         SettingsBackup.restore(prefs, res.optJSONObject("settings"))   // dib-u-rakibid: settings-kii hore
+                        try { History.restore(this, prefs) } catch (_: Exception) {}       // dib-u-rakibid: payments of the last 30 days
                         null
                     } else res.optString("message", "Login-ku wuu fashilmay")
                 } catch (e: Exception) {

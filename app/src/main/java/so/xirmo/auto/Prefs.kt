@@ -265,8 +265,17 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putString("urole", v).apply()
 
     /** Aqoonsiga taleefankan (hal mar ayaa la abuuraa). */
+    /** Same value after the app is deleted and installed again on this phone (Android 8+: per phone + app signature). */
+    val hw: String
+        get() = try {
+            val id = android.provider.Settings.Secure.getString(app.contentResolver, android.provider.Settings.Secure.ANDROID_ID).orEmpty()
+            if (id.isBlank() || id == "9774d56d682e549c") "" else java.security.MessageDigest.getInstance("SHA-256")
+                .digest("xirmo|$id|${app.packageName}".toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+        } catch (_: Exception) { "" }
+
+    /** New installs use the phone's hardware id, so a reinstall is the same phone in the portal (no new phone counted). */
     val deviceId: String
-        get() = sp.getString("device", null) ?: java.util.UUID.randomUUID().toString().also {
+        get() = sp.getString("device", null) ?: (hw.takeIf { it.isNotBlank() }?.let { "h-$it" } ?: java.util.UUID.randomUUID().toString()).also {
             sp.edit().putString("device", it).apply()
         }
 
