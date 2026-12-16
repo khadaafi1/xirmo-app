@@ -74,7 +74,6 @@ object QueueManager {
         if (current != null) return
         val prefs = Prefs(ctx)
         if (!License.active(prefs)) return // kirada/internet → app-ku wuu xiran yahay
-        if (prefs.deviceRole == "receive") return
         if (prefs.pinBlocked) return // PIN khaldan → ha isku dayin mar kale (akoonka ayaa xirmi kara)
 
         // a call on the phone (often the customer calling the shop's SIM) cuts USSD → wait, don't fail the payment
@@ -83,6 +82,8 @@ object QueueManager {
         db.resetStuckSending() // job ma socdo, markaas SENDING kasta wuu istaagay
         // Lacag celin (refund) ayaa mudnaanta leh — macmiilku lacagtiisa ha helo
         db.next(Status.REFUND_QUEUED)?.let { r -> startRefund(ctx, prefs, db, r); return }
+        // a receive-only phone does refunds (the money came in on its SIM) but never sends bundles
+        if (prefs.deviceRole == "receive") return
 
         val t = db.nextQueued()
         if (t == null) {           // safku waa madhan yahay → hubi haraaga haddii wakhtigiisu yimid
@@ -142,6 +143,7 @@ object QueueManager {
     }
 
     /** Lacagta macmiilka u celi number-kii ka soo diray (EVC/eDahab…) — SIM-ka shirkadda number-kaas. */
+    @Volatile private var refundSlot: Int? = null
     private fun startRefund(ctx: Context, prefs: Prefs, db: Db, t: Txn) {
         val payer = t.payer.ifBlank { t.phone }
         val picked = Refund.pick(ctx, prefs, t)
@@ -162,11 +164,19 @@ object QueueManager {
         val code = fill(check.ussd.trim())
         val replies = ArrayDeque(check.replies.split("|").map { it.trim() }.filter { it.isNotEmpty() }.map(::fill))
         val silent = useSilent(prefs, replies)
-        if (!silent && !serviceAlive) return
+        if (!silent && !serviceAlive) {
+            // was: a silent return → the refund stayed "Refunding…" forever with no message
+            if (System.currentTimeMillis() - t.updated > 3 * 60_000L)
+                return fail("🔧 USSD service is off on this phone (Android turned it off). Open Xirmo → Setup check → Fix \"USSD service\", then Refund again.")
+            if (System.currentTimeMillis() - lastA11yWarn > 10 * 60_000L) { lastA11yWarn = System.currentTimeMillis(); Notif.waiting(ctx, "USSD service is off — the refund waits. Open Xirmo → Setup check") }
+            main.postDelayed({ kickInternal(ctx) }, 30_000)
+            return
+        }
         db.update(t.id, Status.REFUNDING, "")
         current = Job(t.id, replies, prefs.successList(), pin, "refund", check.operator, silent,
             "Lacag celin $${fmt(t.amount)} → $payer")
-        current?.log?.append("↩ ")?.append(current!!.mask(code))?.append('\n')
+        current?.log?.append("↩ ")?.append(current!!.mask(code))?.append(" · SIM ")?.append(slot?.let { "${it + 1}" } ?: "auto")?.append('\n')
+        refundSlot = slot
         start(ctx, prefs, code, check.operator)
     }
 
@@ -194,7 +204,8 @@ object QueueManager {
         current?.let { j -> if (j.kind != "balance") UssdService.instance?.showProgress(j, operator) }
         try {
             // "SIM for bundles" applies to bundle sends only — refunds and balance checks always use their company's SIM
-            val simIdx = if (current?.kind == "send") prefs.simIndex else -1
+            // refunds: the SIM the money came in on (Refund.pick)
+            val simIdx = when (current?.kind) { "send" -> prefs.simIndex; "refund" -> refundSlot ?: -1; else -> -1 }
             if (current?.silent == true) sendSilent(ctx, prefs, code, operator, simIdx)
             else dial(ctx, code, operator, simIdx)
         } catch (e: Exception) {

@@ -547,6 +547,12 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
             put("updated", System.currentTimeMillis())
         }
         writableDatabase.update("txns", v, "status=?", arrayOf(Status.SENDING))
+        // a refund that stopped midway (app closed / phone restarted) must not say "Refunding…" forever
+        writableDatabase.update("txns", ContentValues().apply {
+            put("status", Status.WAITING)
+            put("note", "Refund stopped midway — check that the customer did not get the money before you Refund again")
+            put("updated", System.currentTimeMillis())
+        }, "status=?", arrayOf(Status.REFUNDING))
         val r = ContentValues().apply {
             put("status", Status.WAITING)
             put("note", "App-ku wuu istaagay inta lacagta la celinayay — hubi (EVC) ka hor intaadan mar kale celin")
