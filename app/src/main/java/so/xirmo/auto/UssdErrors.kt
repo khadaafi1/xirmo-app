@@ -22,6 +22,8 @@ object UssdErrors {
             "💰 Haraagaagu kuma filna — ku shub SIM-ka, kadib dib u dir." to true),
         Triple("mmi", Regex("(?i)(invalid mmi|connection problem|mmi code|unknown application|ussd code.{0,10}(invalid|unknown))"),
             "📵 Taleefanka ayaa diiday koodhka USSD — koodhku waa khaldan yahay (* … #), ama SIM-ka shabakad ma leh / SIM khaldan ayaa la doortay." to true),
+        Triple("nonetwork", Regex("(?i)(not registered on (the )?network|no service|emergency calls only|mobile network (is )?not available|network not available|cellular network|no network|sim (card )?(not ready|absent|not inserted)|no sim|airplane mode|radio (is )?off|out of service|shabakad (ma|lama))"),
+            "📶 The SIM has no network (not registered on network). The bundle was NOT sent — check the SIM signal, or choose the other SIM, then Send again." to true),
         Triple("number", Regex("(?i)((number|lambar|nambar|msisdn|subscriber|account|customer|user|macmiil).{0,30}(khald|qald|invalid|wrong|ma jiro|not exist|not found|not valid|unknown|does ?n.?t exist|not registered|ma diiwaan)|invalid (number|msisdn|recipient)|\\bno (such )?(subscriber|account|customer|user|number)|lama helin|ma jiro)"),
             "📞 Number-ka macmiilka waa khaldan yahay ama shirkaddan ma aha." to true),
         Triple("limit", Regex("(?i)(limit|xad|exceed)"),
