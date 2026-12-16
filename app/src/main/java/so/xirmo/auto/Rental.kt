@@ -134,122 +134,148 @@ class RentalActivity : AppCompatActivity() {
 
     override fun onResume() { super.onResume(); if (::col.isInitialized && Rental.active(this)) Rental.flush(this) { draw() } }
 
+    private fun pad(v: android.view.View, l: Int, t: Int, r: Int, b: Int) = v.setPadding(dp(l), dp(t), dp(r), dp(b))
+    private fun round(color: Int, r: Float, stroke: Int = 0) = GradientDrawable().apply { cornerRadius = dp(r); setColor(color); if (stroke != 0) setStroke(dp(1), stroke) }
+    private fun logo(size: Int, onGreen: Boolean) = TextView(this).apply {
+        text = "X"; textSize = size * 0.45f; gravity = Gravity.CENTER; typeface = C.boldFace
+        setTextColor(if (onGreen) C.WHITE else GREEN); background = if (onGreen) round(GREEN, size * 0.3f) else round(C.WHITE, size * 0.3f, alpha(GREEN, 90))
+    }
+
     /** First start: link this phone with the code from the portal. */
     private fun drawLink() {
         col.removeAllViews()
-        col.setPadding(dp(20), dp(48), dp(20), dp(24))
-        col.addView(TextView(this).apply {
-            text = "X"; textSize = 34f; setTextColor(GREEN); gravity = Gravity.CENTER; setTypeface(typeface, android.graphics.Typeface.BOLD)
-            background = GradientDrawable().apply { cornerRadius = dp(22f); setColor(C.WHITE); setStroke(dp(2), alpha(GREEN, 60)) }
-        }, LinearLayout.LayoutParams(dp(76), dp(76)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        col.text("XIRMO Rental", 26f, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) }
-        col.text("Companies pay rent to this SIM → they open by themselves.", 14.5f, color = C.MUTED).gravity = Gravity.CENTER
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(18), dp(18), dp(18))
-            background = GradientDrawable().apply { cornerRadius = dp(20f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
-        }
+        pad(col, 20, 60, 20, 24)
+        col.addView(logo(76, false), LinearLayout.LayoutParams(dp(76), dp(76)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        col.text("XIRMO Rental", 27f, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) }
+        col.text("Rent comes to this SIM → the company opens by itself", 14.5f, color = C.MUTED).gravity = Gravity.CENTER
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; pad(this, 18, 18, 18, 18); background = round(C.CARD, 20f) ; elevation = dp(4f) }
         col.addView(box, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(26) })
         box.text("LINK CODE", 12f, bold = true, color = C.MUTED).letterSpacing = 0.06f
         val e = EditText(this).apply {
-            hint = "e.g. BBFFA3485A4B"; textSize = 20f; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-            setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = 0.08f
+            hint = "BBFFA3485A4B"; textSize = 19f; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            typeface = C.boldFace; letterSpacing = 0.1f; pad(this, 14, 12, 14, 12); background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(C.CARD); setStroke(dp(2), GREEN) }
         }
-        box.addView(e, LinearLayout.LayoutParams(MATCH, WRAP))
-        box.text("Portal → Billing → Rental payments → Link the receiver phone → Make a link code", 12.5f, color = C.MUTED).setPadding(0, dp(6), 0, 0)
+        box.addView(e, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
         val err = box.text("", 13f, bold = true, color = C.DANGER)
         val btn = TextView(this).apply {
-            text = "Link this phone"; textSize = 16f; setTextColor(C.WHITE); gravity = Gravity.CENTER; setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, dp(15), 0, dp(15)); background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(GREEN, GREEN2)).apply { cornerRadius = dp(16f) }
+            text = "Link this phone"; textSize = 16f; setTextColor(C.WHITE); gravity = Gravity.CENTER; typeface = C.boldFace
+            pad(this, 0, 15, 0, 15); background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(GREEN, GREEN2)).apply { cornerRadius = dp(16f) }
         }
-        box.addView(btn, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+        box.addView(btn, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+        box.text("1. Portal → Billing → Rental payments\n2. Make a link code\n3. Type it here", 13f, color = C.TEXT).apply { setPadding(0, dp(14), 0, 0); setLineSpacing(0f, 1.3f) }
         btn.setOnClickListener {
             val code = e.text.toString().trim()
             if (code.length < 8) { err.text = "Type the code from the portal"; return@setOnClickListener }
             btn.isEnabled = false; btn.text = "Linking…"; err.text = ""
             Rental.link(this, code) { msg ->
                 btn.isEnabled = true; btn.text = "Link this phone"
-                if (msg != null) err.text = msg else { col.setPadding(dp(16), dp(36), dp(16), dp(24)); Rental.loop(this); draw() }
+                if (msg != null) err.text = msg else { Rental.loop(this); draw() }
             }
         }
-        col.card(bg = alpha(GREEN, 18), stroke = false).text("🛡 Only for the XIRMO DATA owner. This app reads payment SMS (EVC Plus, Zaad, eDahab, Sahal, MyCash, Premier…) and sends no bundles.\n\nAfter linking: Settings → Apps → XIRMO Rental → Battery → Unrestricted.", 12.5f, color = C.TEXT)
     }
 
     private fun draw() {
         col.removeAllViews()
+        pad(col, 16, 40, 16, 24)
         val last = Rental.last(this)
         val month = last.optJSONObject("month") ?: JSONObject()
-        val head = col.row().apply { setPadding(dp(4), 0, dp(4), dp(10)) }
+        val list = last.optJSONArray("latest") ?: JSONArray()
+        val rows = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+        val ms = java.util.Calendar.getInstance().apply { set(java.util.Calendar.DAY_OF_MONTH, 1); set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0) }.timeInMillis
+        val thisMonth = rows.filter { it.optLong("created") >= ms }
+        val check = rows.filter { it.optString("status") !in setOf("applied", "ignored") }
+        val ok = System.currentTimeMillis() - Rental.lastOk(this)
+        val fresh = ok < 10 * 60_000L
+
+        // header: logo · name · live status · ⚙
+        val head = col.row().apply { pad(this, 2, 0, 2, 14) }
+        head.addView(logo(42, true), LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) })
         val ht = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         head.addView(ht, LinearLayout.LayoutParams(0, WRAP, 1f))
-        ht.text("XIRMO Rental", 12.5f, color = C.MUTED)
-        ht.text("Rental receiver", 21f, bold = true)
-        head.addView(TextView(this).apply {
-            text = "⚙️"; textSize = 18f; gravity = Gravity.CENTER
-            background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
-            setOnClickListener { menu() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        ht.text("XIRMO Rental", 18f, bold = true)
+        ht.text(if (fresh) "● Listening · synced " + (if (ok < 60_000L) "just now" else "${ok / 60_000L} min ago") else "● Not reaching the portal — check internet",
+            12f, bold = true, color = if (fresh) GREEN else C.DANGER)
+        head.addView(TextView(this).apply { text = "⚙"; textSize = 18f; gravity = Gravity.CENTER; background = round(C.CARD, 12f, C.BORDER); setOnClickListener { menu() } },
+            LinearLayout.LayoutParams(dp(42), dp(42)))
 
-        // green hero
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(16))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(GREEN, GREEN2)).apply { cornerRadius = dp(22f) }
-        }
+        // hero: rent this month
+        val hero = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; pad(this, 18, 16, 18, 16)
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(GREEN, 0xFF065F46.toInt())).apply { cornerRadius = dp(22f) } }
         col.addView(hero)
-        hero.text("Rental received this month", 13f, color = alpha(C.WHITE, 220))
+        hero.text("Rent received · " + android.text.format.DateFormat.format("MMMM", System.currentTimeMillis()), 13f, color = alpha(C.WHITE, 215))
         hero.text("$" + "%.2f".format(month.optDouble("sum", 0.0)), 34f, bold = true, color = C.WHITE)
-        hero.text("${month.optInt("n")} payments · ${month.optInt("auto")} opened automatically", 13f, color = alpha(C.WHITE, 220))
         val pend = Rental.pending(this).length()
-        val fresh = System.currentTimeMillis() - Rental.lastOk(this) < 10 * 60_000L
-        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
-        hero.addView(chips)
-        fun chip(s: String) = chips.addView(TextView(this).apply {
-            text = s; textSize = 12f; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(dp(10), dp(5), dp(10), dp(5)); background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(0x2EFFFFFF) }
-        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
-        chip(if (fresh) "● Listening to payments" else "● Not reaching the portal")
-        if (pend > 0) chip("⏳ $pend to send")
+        hero.text("${month.optInt("n")} payments" + (if (pend > 0) " · ⏳ $pend waiting to reach the portal" else ""), 13f, color = alpha(C.WHITE, 215))
 
-        val sec = col.row().apply { setPadding(dp(4), dp(16), dp(4), dp(8)) }
-        sec.text("Latest", 16f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-        sec.text("Refresh", 13f, bold = true, color = C.PRIMARY).setOnClickListener { Rental.flush(this) { err -> if (err != null) toast(err); draw() } }
-
-        val list = last.optJSONArray("latest") ?: JSONArray()
-        if (list.length() == 0) col.card(stroke = false).text("No rent yet. When a company sends rent to this SIM, it shows here and the company opens by itself.", 13f, color = C.MUTED)
-        for (i in 0 until minOf(list.length(), 30)) {
-            val r = list.optJSONObject(i) ?: continue
-            val st = r.optString("status")
-            val (emoji, bg, pillText, pc) = when (st) {
-                "applied" -> Quad("🔓", alpha(C.SUCCESS, 30), (if (r.optInt("months") > 1) "+${r.optInt("months")} months · " else "") + "Open until " + android.text.format.DateFormat.format("d MMM", r.optLong("until")), C.SUCCESS)
-                "ignored" -> Quad("✕", alpha(C.MUTED, 30), "Not rent", C.MUTED)
-                else -> if (r.optString("tenantId").isNotBlank()) Quad("⚖️", alpha(C.WARNING, 30), r.optString("why"), C.WARNING) else Quad("❓", alpha(C.DANGER, 30), "To check in the portal", C.DANGER)
-            }
-            val c = col.card()
-            c.row().apply {
-                gravity = Gravity.TOP
-                addView(TextView(context).apply { text = emoji; textSize = 17f; gravity = Gravity.CENTER; background = GradientDrawable().apply { cornerRadius = dp(11f); setColor(bg) } },
-                    LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(10) })
-                val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
-                t.text(r.optString("tenantName").ifBlank { "Unknown number" }, 15f, bold = true)
-                val ph = r.optString("payer").let { if (it.length == 9) it.chunked(3).joinToString(" ") else it }
-                t.text(listOf(ph, r.optString("name"), r.optString("op"), android.text.format.DateFormat.format("d MMM HH:mm", r.optLong("created")).toString())
-                    .filter { it.isNotBlank() }.joinToString(" · "), 12f, color = C.MUTED)
-                t.pill(pillText, pc)
-                text("$" + "%.2f".format(r.optDouble("amount")), 15f, bold = true)
-            }
+        // 3 numbers
+        val st = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        col.addView(st, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+        listOf(Triple("${month.optInt("auto", thisMonth.count { it.optString("status") == "applied" })}", "Opened", GREEN),
+            Triple("${check.size}", "To check", 0xFFD97706.toInt()),
+            Triple("${thisMonth.count { it.optString("status") == "ignored" }}", "Not rent", C.MUTED)).forEachIndexed { i, (n, l, c) ->
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; pad(this, 4, 10, 4, 10); background = round(C.CARD, 14f) }
+            st.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i > 0) marginStart = dp(8) })
+            t.text(n, 21f, bold = true, color = c).gravity = Gravity.CENTER
+            t.text(l, 11.5f, bold = true, color = C.MUTED).gravity = Gravity.CENTER
         }
-        col.card(bg = alpha(C.PRIMARY, 16), stroke = false).text("🛡 Only SMS from official payment senders count (EVC Plus, Zaad, eDahab, Sahal, MyCash, Premier…). Each transaction is used once. This phone sends no bundles.", 12.5f, color = C.TEXT)
+
+        // to check (only when needed)
+        if (check.isNotEmpty()) {
+            val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; pad(this, 14, 12, 14, 12)
+                background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(alpha(0xFFF59E0B.toInt(), if (C.dark) 40 else 26)); setStroke(dp(1.5f).toInt(), alpha(0xFFF59E0B.toInt(), 160)) } }
+            col.addView(c, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+            c.text("${check.size} payment${if (check.size == 1) "" else "s"} to check · $" + "%.2f".format(check.sumOf { it.optDouble("amount") }), 15f, bold = true)
+            val f = check.first()
+            c.text(listOf(f.optString("payer").let { if (it.length == 9) it.chunked(3).joinToString(" ") else it }, f.optString("why").ifBlank { "unknown number" })
+                .filter { it.isNotBlank() }.joinToString(" · ") + " — open it in the portal", 12.5f, color = if (C.dark) 0xFFFCD34D.toInt() else 0xFF92400E.toInt())
+        }
+
+        // latest
+        val sec = col.row().apply { pad(this, 2, 18, 2, 8) }
+        sec.text("LATEST", 11.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f }.layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        sec.text("↻ Refresh", 13f, bold = true, color = GREEN).setOnClickListener { Rental.flush(this) { err -> if (err != null) toast(err); draw() } }
+        if (rows.isEmpty()) col.text("No rent yet. When a company sends rent to this SIM it shows here and the company opens by itself.", 13f, color = C.MUTED).setPadding(dp(4), dp(6), dp(4), dp(6))
+        for (r in rows.take(30)) {
+            val stt = r.optString("status")
+            val (emoji, tint, small) = when (stt) {
+                "applied" -> Triple("🔓", GREEN, "to " + android.text.format.DateFormat.format("d MMM", r.optLong("until")))
+                "ignored" -> Triple("✕", C.MUTED, "not rent")
+                else -> if (r.optString("tenantId").isNotBlank()) Triple("⚖", 0xFFD97706.toInt(), r.optString("why").ifBlank { "to check" }) else Triple("?", C.DANGER, "to check")
+            }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; pad(this, 12, 10, 12, 10); background = round(C.CARD, 14f) }
+            col.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) })
+            row.addView(TextView(this).apply { text = emoji; textSize = 15f; gravity = Gravity.CENTER; setTextColor(tint); background = round(alpha(tint, 34), 10f) },
+                LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            row.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+            t.text(r.optString("tenantName").ifBlank { "Unknown number" }, 14.5f, bold = true).maxLines = 1
+            val ph = r.optString("payer").let { if (it.length == 9) it.chunked(3).joinToString(" ") else it }
+            t.text(listOf(r.optString("op"), ph, android.text.format.DateFormat.format("d MMM HH:mm", r.optLong("created")).toString()).filter { it.isNotBlank() }.joinToString(" · "), 11.5f, color = C.MUTED).maxLines = 1
+            val a = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+            row.addView(a)
+            a.text("$" + "%.2f".format(r.optDouble("amount")).removeSuffix(".00"), 14.5f, bold = true).gravity = Gravity.END
+            a.text(small, 10.5f, bold = true, color = tint).apply { gravity = Gravity.END; maxLines = 1 }
+        }
+        col.text("Reads only payment SMS from official senders · sends no bundles", 11.5f, color = C.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) }
     }
 
-    private data class Quad(val a: String, val b: Int, val c: String, val d: Int)
-
     private fun menu() {
-        MaterialAlertDialogBuilder(this).setTitle("Rental receiver")
-            .setItems(arrayOf("Refresh now", "SMS senders & rules (Advanced)", "Unlink this phone")) { _, w ->
+        val p = Prefs(this)
+        MaterialAlertDialogBuilder(this).setTitle("XIRMO Rental")
+            .setItems(arrayOf("↻  Refresh now", "🔋  Battery: keep running", "📨  Payment SMS senders", "Unlink this phone")) { _, w ->
                 when (w) {
                     0 -> Rental.flush(this) { err -> if (err != null) toast(err); draw() }
-                    1 -> startActivity(Intent(this, AdvancedSettingsActivity::class.java))
-                    2 -> MaterialAlertDialogBuilder(this).setTitle("Unlink this phone?").setMessage("Rent SMS will no longer open companies until you link a phone again.")
+                    1 -> try { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))) }
+                         catch (_: Exception) { startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                    2 -> {
+                        val e = EditText(this).apply { setText(p.senders); textSize = 14f; minLines = 3 }
+                        val w2 = FrameLayout(this).apply { pad(this, 22, 6, 22, 0); addView(e) }
+                        MaterialAlertDialogBuilder(this).setTitle("Payment SMS senders")
+                            .setMessage("Only SMS from these senders count as rent (comma separated).").setView(w2)
+                            .setPositiveButton("Save") { _, _ -> p.senders = e.text.toString().trim(); toast("Saved") }
+                            .setNegativeButton("Cancel", null).show()
+                    }
+                    3 -> MaterialAlertDialogBuilder(this).setTitle("Unlink this phone?").setMessage("Rent SMS will no longer open companies until you link a phone again.")
                         .setPositiveButton("Unlink") { _, _ -> Rental.unlink(this); drawLink() }
                         .setNegativeButton("Cancel", null).show()
                 }
