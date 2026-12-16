@@ -197,6 +197,10 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("failSound", false)
         set(v) = sp.edit().putBoolean("failSound", v).apply()
     /** Big letters and buttons (font scale 1.25) */
+    /** Waiting payments with no decision for this many hours are cleared (0 = never). Default 3 h. */
+    var waitClearHours: Int
+        get() = sp.getInt("waitClearH", 3)
+        set(v) = sp.edit().putInt("waitClearH", v).apply()
     var bigText: Boolean
         get() = sp.getBoolean("bigText", false)
         set(v) = sp.edit().putBoolean("bigText", v).apply()

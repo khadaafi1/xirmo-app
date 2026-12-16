@@ -540,6 +540,16 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
      * Haddii app-ku istaagay inta xirmo la dirayay, si automatic ah dib ugama dirno
      * (si aan labo jeer loo dirin) — waiting list ayay galaysaa, dealer-ka ayaa hubinaya.
      */
+    /** Waiting longer than [hours] with no decision → cleared (kept in History as Not sent, money NOT refunded). Returns the ids. */
+    fun clearOldWaiting(hours: Int): List<Long> {
+        if (hours <= 0) return emptyList()
+        val cut = System.currentTimeMillis() - hours * 3_600_000L
+        val ids = readableDatabase.rawQuery("SELECT id FROM txns WHERE status=? AND updated<?", arrayOf(Status.WAITING, cut.toString()))
+            .use { c -> val o = ArrayList<Long>(); while (c.moveToNext()) o.add(c.getLong(0)); o }
+        ids.forEach { id -> update(id, Status.REJECTED, "⌛ Cleared from Waiting: no decision in $hours h. No bundle was sent and the money was NOT refunded — open it in History if the customer asks.") }
+        return ids
+    }
+
     fun resetStuckSending() {
         val v = ContentValues().apply {
             put("status", Status.WAITING)

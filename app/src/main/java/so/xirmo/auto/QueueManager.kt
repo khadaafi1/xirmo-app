@@ -247,6 +247,12 @@ object QueueManager {
                     UssdErrors.explain(message) == null && !message.contains("Waqtigii") && !message.contains("Lama garaacin")
                     && !message.contains("USSD qarsoon wuu fashilmay")) success = true
             }
+            if (!success && job.kind == "refund" && message.isNotBlank() && UssdErrors.explain(message) == null &&
+                !message.contains("Waqtigii") && !message.contains("Lama garaacin") && !message.contains("USSD qarsoon wuu fashilmay") && !message.contains("Dealer ayaa joojiyay")) {
+                // the wallet's last reply is not an error → the money went back ("$1 ayaad u dirtay 61…", "sent", "transferred")
+                if (Regex("(?i)(u dirtay|u wareejisay|ayaad dirtay|transferred|sent|success|guul|waad ku guul|received by|lacagta waa)").containsMatchIn(message) ||
+                    job.log.contains("▸") || job.silent) success = true
+            }
             val why = if (success) null else UssdErrors.explain(message)
             UssdService.instance?.hideProgress(success, if (success) null else (why?.text ?: "Lama hubin — Waiting list"))
             if (why?.kind == "pin") { Prefs(app).pinBlocked = true; Notif.waiting(app, why.text) }
@@ -262,7 +268,7 @@ object QueueManager {
             val msg = job.mask(message)
             val steps = if (job.log.isNotEmpty()) "\n\n— Tallaabooyinka USSD —\n${job.log}" else ""
             if (job.kind == "refund") {
-                if (success) db.update(job.txnId, Status.REFUNDED, "Lacagta waa loo celiyay ✓\n$msg$steps")
+                if (success) { db.update(job.txnId, Status.REFUNDED, "Lacagta waa loo celiyay ✓\n$msg$steps"); Notif.cancelPayment(app, job.txnId) }
                 else {
                     // Dib si automatic ah looma celinayo (laba jeer ha noqon) — dealer-ka ayaa EVC-ga ka hubinaya
                     db.update(job.txnId, Status.WAITING, (why?.let { "${it.text}\n" } ?: "Lacag celinta lama hubin — EVC ka hubi ka hor intaadan mar kale celin:\n") + "$msg$steps")

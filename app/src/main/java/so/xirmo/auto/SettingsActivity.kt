@@ -138,6 +138,13 @@ class SettingsActivity : AppCompatActivity() {
                 AppLock.confirmEnable(this) { ok -> p.appLock = ok; if (!ok) sw.isChecked = false
                     else Toast.makeText(this, L("App lock is on"), Toast.LENGTH_SHORT).show() }
             })
+        val wOpts = listOf(0 to "Never", 1 to "1 hour", 3 to "3 hours", 6 to "6 hours", 24 to "24 hours")
+        g2.settingsRow(R.drawable.ic_hourglass, C.WARNING, "Clear old Waiting", "No decision after this time → cleared (kept in History, not refunded)",
+            value = wOpts.firstOrNull { it.first == p.waitClearHours }?.second ?: "${p.waitClearHours} h") {
+            MaterialAlertDialogBuilder(this).setTitle("Clear Waiting after")
+                .setSingleChoiceItems(wOpts.map { it.second }.toTypedArray(), wOpts.indexOfFirst { it.first == p.waitClearHours }.coerceAtLeast(0)) { d, w ->
+                    p.waitClearHours = wOpts[w].first; d.dismiss(); build() }.setNegativeButton("Cancel", null).show()
+        }
         g2.settingsRow(R.drawable.ic_moon, C.PURPLE, "Nightly summary", "22:00 notification", switch = p.nightly,
             onSwitch = { _, c -> p.nightly = c; Nightly.schedule(this) })
 
