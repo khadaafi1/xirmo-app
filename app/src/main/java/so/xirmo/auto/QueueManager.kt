@@ -144,15 +144,16 @@ object QueueManager {
     /** Lacagta macmiilka u celi number-kii ka soo diray (EVC/eDahab…) — SIM-ka shirkadda number-kaas. */
     private fun startRefund(ctx: Context, prefs: Prefs, db: Db, t: Txn) {
         val payer = t.payer.ifBlank { t.phone }
-        val op = Operators.of(prefs, payer)
-        val check = Refund.checkFor(prefs, op)
+        val picked = Refund.pick(ctx, prefs, t)
+        val check = picked?.first
+        val op = Refund.origin(ctx, t)
         fun fail(reason: String) {
             db.update(t.id, Status.WAITING, reason)
             Notif.waiting(ctx, "Lacag celin: $reason")
             main.postDelayed({ kickInternal(ctx) }, 500)
         }
-        if (check == null) return fail("Habka lacag celinta ee ${op ?: "number-kan"} lama dejin — portal: Settings → Lacag celin")
-        val slot = SimHelper.slotFor(ctx, check.operator, -1)
+        if (check == null) return fail("Refund for $op is not set up — portal: Settings → Refund")
+        val slot = picked.second ?: SimHelper.slotFor(ctx, check.operator, -1)
         val pin = prefs.pinFor(slot)
         if (pin.isBlank()) return fail("PIN not set for ${slot?.let { "SIM ${it + 1}" } ?: "this SIM"} (Settings → SIM PINs)")
         if (!hasCall(ctx)) return fail("Ogolaanshaha CALL_PHONE lama siin")
@@ -377,4 +378,34 @@ object Refund {
         checks(p).firstOrNull { operator != null && it.operator.equals(operator, ignoreCase = true) }
 
     fun available(p: Prefs, payer: String) = checkFor(p, Operators.of(p, payer)) != null
+
+    private fun key(s: String) = s.lowercase().filter { it in 'a'..'z' }
+    private fun same(a: String, b: String) = key(a).isNotEmpty() && key(b).isNotEmpty() && (key(a).contains(key(b)) || key(b).contains(key(a)))
+    /** Wallet words in the payment SMS → operator name (EVC = Hormuud, eDahab = Somtel/Dahabshiil, Jeeb = Somnet…). */
+    private val WALLET = listOf("evc" to listOf("hormuud", "evc"), "zaad" to listOf("telesom", "zaad"), "edahab" to listOf("somtel", "dahab", "edahab"),
+        "jeeb" to listOf("somnet", "jeeb"), "sahal" to listOf("golis", "sahal"), "mycash" to listOf("amtel", "mycash"), "premier" to listOf("premier"))
+
+    /**
+     * The money goes back from the wallet (SIM) it first came in on — EVC, eDahab, Somnet Jeeb…
+     * 1) the SIM the payment SMS arrived on, 2) the wallet named in the SMS, 3) the payer's number prefix.
+     * Returns the refund method and the SIM slot to dial from (null = the method's own SIM).
+     */
+    fun pick(ctx: Context, p: Prefs, t: Txn): Pair<Check, Int?>? {
+        val all = checks(p); if (all.isEmpty()) return null
+        val slot = Regex("Received on SIM (\\d+)").find(t.note)?.groupValues?.get(1)?.toIntOrNull()?.minus(1)
+        val simName = Regex("Received on SIM \\d+ \\(([^)]+)\\)").find(t.note)?.groupValues?.get(1).orEmpty()
+        val carrier = slot?.let { sl -> SimHelper.sims(ctx).firstOrNull { it.slot == sl }?.carrier }.orEmpty().ifBlank { simName }
+        if (carrier.isNotBlank()) all.firstOrNull { same(it.operator, carrier) }?.let { return it to slot }
+        val sms = t.sms.lowercase()
+        WALLET.firstOrNull { (w, _) -> sms.contains(w) }?.let { (_, names) ->
+            all.firstOrNull { c -> names.any { n -> key(c.operator).contains(n) } }?.let { return it to slot } }
+        val payer = t.payer.ifBlank { t.phone }
+        return checkFor(p, Operators.of(p, payer))?.let { it to null }
+    }
+    /** "EVC (SIM 2 · Hormuud)" — where the money came in, for messages. */
+    fun origin(ctx: Context, t: Txn): String {
+        val simName = Regex("Received on (SIM \\d+ \\([^)]+\\))").find(t.note)?.groupValues?.get(1)
+        val w = WALLET.firstOrNull { (w, _) -> t.sms.lowercase().contains(w) }?.first?.let { if (it == "evc") "EVC" else it.replaceFirstChar { c -> c.uppercase() } }
+        return listOfNotNull(w, simName).joinToString(" · ").ifBlank { "this wallet" }
+    }
 }

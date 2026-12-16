@@ -177,10 +177,11 @@ fun MainActivity.decide(t: Txn) {
             }.setNegativeButton("Cancel", null).show()
     }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginEnd = dp(5) })
     two.addView(grey("Refund") {
-        val canRefund = Refund.available(prefs, payer) && prefs.deviceRole != "send"
-        if (!canRefund) Toast.makeText(this, L("Refund is not set up — admin: portal → Settings → Refund"), Toast.LENGTH_LONG).show()
+        val pick = Refund.pick(this, prefs, t)
+        val canRefund = pick != null && prefs.deviceRole != "send"
+        if (!canRefund) Toast.makeText(this, L("Refund for ${Refund.origin(this, t)} is not set up — admin: portal → Settings → Refund"), Toast.LENGTH_LONG).show()
         else MaterialAlertDialogBuilder(this).setTitle("Refund $${fmt(t.amount)} to ${spaced(payer)}?")
-            .setMessage("The money goes back by USSD (${Operators.of(prefs, payer) ?: ""}) with your PIN. Check the number and amount.")
+            .setMessage("The money goes back from the wallet it came in on: ${Refund.origin(this, t)} — ${pick!!.first.operator}" + (pick.second?.let { " (SIM ${it + 1})" } ?: "") + ", with your PIN. Check the number and amount.")
             .setPositiveButton("Refund") { _, _ ->
                 db.update(t.id, Status.REFUND_QUEUED, "Dealer: lacag celin"); Audit.log(prefs, "celi+lacag", "$payer $${fmt(t.amount)}"); after()
             }.setNegativeButton("Cancel", null).show()

@@ -891,7 +891,7 @@ fun MainActivity.decideSheet(t: Txn) {
 fun MainActivity.moreActions(t: Txn, payer: String) {
     val db = Db.get(this)
     val prefs = Prefs(this)
-    val canRefund = Refund.available(prefs, payer) && prefs.deviceRole != "send"
+    val canRefund = Refund.pick(this, prefs, t) != null && prefs.deviceRole != "send"
     val items = mutableListOf(
         "✓  Waa la diray (fariinta shirkadda ayaa xaqiijisay)" to {
             confirm("Calaamadee waa la diray?", "Dalabkan dib looma diri doono. Kaliya samee haddii aad hubto in xirmadu gaartay macmiilka.") {
