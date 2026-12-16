@@ -30,6 +30,8 @@ object Rental {
     private val exec = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var looping = false
+    /** The open screen redraws itself whenever a sync finishes (SMS, 2-min loop, or its own 30 s tick). */
+    @Volatile var onChange: (() -> Unit)? = null
 
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences("rental", Context.MODE_PRIVATE)
     fun key(ctx: Context): String = sp(ctx).getString("key", "") ?: ""
@@ -93,7 +95,7 @@ object Rental {
                     (res.optJSONArray("saved"))?.let { sv -> for (i in 0 until sv.length()) sv.optJSONObject(i)?.let { notifyResult(app, it) } }
                 }
             } catch (e: Exception) { err = e.message ?: "No internet" }
-            main.post { done?.invoke(err) }
+            main.post { done?.invoke(err); onChange?.invoke() }
         }
     }
 
@@ -139,6 +141,7 @@ class RentalActivity : AppCompatActivity() {
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(36), dp(16), dp(24)) }
         setContentView(ScrollView(this).apply { setBackgroundColor(C.BG); addView(col) })
         window.statusBarColor = C.BG
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !C.dark
         val demo = if (BuildConfig.DEBUG) intent?.getStringExtra("demo") else null
         if (demo == "rlink") { drawLink(); return }
         if (demo != null) { Rental.demoSeed(this); demoMode = true; draw(); if (demo == "rmenu") col.post { menu() }; return }
@@ -152,7 +155,15 @@ class RentalActivity : AppCompatActivity() {
     }
 
     private var demoMode = false
-    override fun onResume() { super.onResume(); if (::col.isInitialized && !demoMode && Rental.active(this)) Rental.flush(this) { draw() } }
+    private val ui = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable { override fun run() { if (Rental.active(this@RentalActivity)) Rental.flush(this@RentalActivity); ui.postDelayed(this, 30_000L) } }
+    override fun onResume() {
+        super.onResume()
+        if (!::col.isInitialized || demoMode || !Rental.active(this)) return
+        Rental.onChange = { if (Rental.active(this)) draw() }
+        ui.removeCallbacks(tick); tick.run()
+    }
+    override fun onPause() { super.onPause(); ui.removeCallbacks(tick); Rental.onChange = null }
 
     private fun pad(v: android.view.View, l: Int, t: Int, r: Int, b: Int) = v.setPadding(dp(l), dp(t), dp(r), dp(b))
     private fun round(color: Int, r: Float, stroke: Int = 0) = GradientDrawable().apply { cornerRadius = dp(r); setColor(color); if (stroke != 0) setStroke(dp(1), stroke) }
@@ -253,7 +264,7 @@ class RentalActivity : AppCompatActivity() {
         // latest
         val sec = col.row().apply { pad(this, 2, 18, 2, 8) }
         sec.text("LATEST", 11.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f }.layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-        sec.text("↻ Refresh", 13f, bold = true, color = GREEN).setOnClickListener { Rental.flush(this) { err -> if (err != null) toast(err); draw() } }
+        sec.text("updates by itself", 11.5f, color = C.MUTED)
         if (rows.isEmpty()) col.text("No rent yet. When a company sends rent to this SIM it shows here and the company opens by itself.", 13f, color = C.MUTED).setPadding(dp(4), dp(6), dp(4), dp(6))
         for (r in rows.take(30)) {
             val stt = r.optString("status")
