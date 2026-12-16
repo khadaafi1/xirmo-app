@@ -49,7 +49,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var swipe: SwipeRefreshLayout
     private lateinit var fab: ExtendedFloatingActionButton
     var historyFilter: String? = null
-    var dashMore = false
+    var dashMore: Boolean
+        get() = Prefs(this).dashMore
+        set(v) { Prefs(this).dashMore = v }
     var custSeg = "all"
     /** Customer saved a moment ago → shown first and highlighted. */
     var justAdded = ""
@@ -280,6 +282,7 @@ class MainActivity : AppCompatActivity() {
                     "send" -> manualSend()
                     "setup" -> startActivity(Intent(this, PermissionsActivity::class.java))
                     "settings" -> startActivity(Intent(this, SettingsActivity::class.java))
+                    "login" -> startActivity(Intent(this, LoginActivity::class.java))
                     "big" -> { val pp = Prefs(this); if (!pp.bigText) { pp.bigText = true; recreate() } else selectTab(R.id.nav_waiting) }
                     "profile" -> Db.get(this).customerGroups().firstOrNull { it.name == "Mustaf Ali" }?.let { showCustomer(it) }
                     "select" -> { waitSelect = true; Db.get(this).txns(Status.WAITING, 5).take(2).forEach { waitPicked.add(it.id) }; selectTab(R.id.nav_waiting) }

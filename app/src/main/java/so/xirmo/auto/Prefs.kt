@@ -226,6 +226,16 @@ class Prefs(ctx: Context) {
         get() = secure.getString("passcode", "") ?: ""
         set(v) = secure.edit().putString("passcode", v).apply()
 
+    /** Fingerprint login: username + password kept encrypted on this phone only ("" = not saved). */
+    var savedLogin: String
+        get() = secure.getString("savedLogin", "") ?: ""
+        set(v) = secure.edit().putString("savedLogin", v).apply()
+
+    /** Home: today's details open (default) or folded. */
+    var dashMore: Boolean
+        get() = sp.getBoolean("dashMore", true)
+        set(v) = sp.edit().putBoolean("dashMore", v).apply()
+
     /** 1.8: the PHONE's own key — sending + sync continue while nobody is logged in. Only "Remove" in the portal stops it. */
     var deviceKey: String
         get() = secure.getString("deviceKey", "") ?: ""

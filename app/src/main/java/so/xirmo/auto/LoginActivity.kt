@@ -35,48 +35,81 @@ class LoginActivity : AppCompatActivity() {
         val scrollView = ScrollView(this).apply { isFillViewport = true; addView(root) }
         setContentView(scrollView)
 
-        // --- Madaxa (header) ---
+        // --- Header: brand gradient, logo, tagline, chips ---
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(C.PRIMARY)
-            setPadding(dp(24), dp(48), dp(24), dp(64))
+            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(C.shade(C.PRIMARY2, 0.15f), C.PRIMARY2, C.shade(C.PRIMARY2, -0.45f)))
+            setPadding(dp(26), dp(48), dp(26), dp(70))
         }
         root.addView(head)
-        val top = head.row()
-        top.icon(R.drawable.ic_sms, C.WHITE, 60)
-        top.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        head.text("Xirmo Data", 28f, bold = true, color = C.WHITE).setPadding(0, dp(14), 0, dp(2))
-        head.text("Log in with your phone number and password.", 15f, color = alpha(C.WHITE, 225))
+        head.addView(android.widget.TextView(this).apply {
+            text = "X"; textSize = 30f; gravity = Gravity.CENTER; typeface = C.boldFace; setTextColor(C.PRIMARY2); elevation = dp(8f)
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(20f); setColor(C.WHITE) }
+        }, LinearLayout.LayoutParams(dp(64), dp(64)))
+        head.text("XIRMO DATA", 30f, bold = true, color = C.WHITE).setPadding(0, dp(18), 0, dp(2))
+        head.text("Bundles sent automatically — 24/7", 15f, color = alpha(C.WHITE, 220))
+        val chips = com.google.android.material.chip.ChipGroup(this).apply { chipSpacingHorizontal = dp(6); setPadding(0, dp(12), 0, 0) }
+        head.addView(chips)
+        listOf("⚡ Auto send", "💰 EVC · eDahab · Zaad", "🔒 Secure").forEach { t ->
+            chips.addView(android.widget.TextView(this).apply { text = t; textSize = 12f; typeface = C.boldFace; setTextColor(C.WHITE); setPadding(dp(11), dp(5), dp(11), dp(5))
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(14f); setColor(0x26FFFFFF) } })
+        }
         ViewCompat.setOnApplyWindowInsetsListener(scrollView) { _, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-            head.setPadding(dp(24), dp(40) + b.top, dp(24), dp(64))
+            head.setPadding(dp(26), dp(40) + b.top, dp(26), dp(70))
             root.setPadding(0, 0, 0, b.bottom)
             insets
         }
 
-        // --- Kaarka foomka ---
+        // --- Form card over the header ---
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), 0, dp(16), dp(24))
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = -dp(40) }
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = -dp(44) }
         }
         root.addView(wrap)
-        phoneStatus(wrap, prefs)
-        val form = wrap.card()
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(22), dp(20), dp(20)); elevation = dp(10f)
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(26f); setColor(C.CARD) }
+        }
+        wrap.addView(form, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) })
+        form.text(if (prefs.userLogin.isNotBlank()) "Welcome back 👋" else "Log in", 21f, bold = true).setPadding(0, 0, 0, dp(4))
+        phoneStatus(form, prefs)
 
         val user = form.input("Phone number (or username)", prefs.userLogin)
         val pass = form.input("Password", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        (pass.parent?.parent as? com.google.android.material.textfield.TextInputLayout)?.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE
 
-        val btn = form.button("Gal", R.drawable.ic_send) {}
+        val bioOk = try { androidx.biometric.BiometricManager.from(this).canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+            androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS } catch (_: Exception) { false }
+        val opts = form.row().apply { setPadding(dp(2), dp(10), dp(2), dp(4)) }
+        val remember = com.google.android.material.checkbox.MaterialCheckBox(this).apply {
+            text = L(if (bioOk) "Remember me (fingerprint)" else "Remember me"); textSize = 13f; isChecked = prefs.savedLogin.isNotBlank() || bioOk; setTextColor(C.TEXT) }
+        opts.addView(remember, LinearLayout.LayoutParams(0, WRAP, 1f))
+        opts.text("Forgot password?", 13f, bold = true, color = C.PRIMARY).setOnClickListener {
+            try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Config.PORTAL_URL.substringBeforeLast("/") + "/#forgot"))) } catch (_: Exception) {} }
+
+        val btn = form.button("Log in", null) {}
+        btn.textSize = 16f
         val err = form.text("", 14f, bold = true, color = C.DANGER)
-
-        val info = wrap.card(bg = alpha(C.SUCCESS, 22), stroke = false)
-        info.row().apply {
-            icon(R.drawable.ic_check, C.SUCCESS, 34)
-            text("Password-ka lama kaydiyo. PIN-ka SIM-ka kadib ayaad Settings ku gelinaysaa, telefoonkan keliya ayuuna ku jiraa.", 13f, color = C.TEXT)
-                .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        // fingerprint: fills the saved login and logs in
+        if (bioOk && prefs.savedLogin.contains('\n')) form.button("☝  Log in with fingerprint", null, outlined = true) {
+            val bp = androidx.biometric.BiometricPrompt(this, androidx.core.content.ContextCompat.getMainExecutor(this), object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(r: androidx.biometric.BiometricPrompt.AuthenticationResult) {
+                    val (u, pw) = prefs.savedLogin.split('\n', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+                    user.setText(u); pass.setText(pw); btn.performClick()
+                }
+            })
+            bp.authenticate(androidx.biometric.BiometricPrompt.PromptInfo.Builder().setTitle(L("Log in to XIRMO DATA"))
+                .setSubtitle(L("Touch the sensor")).setNegativeButtonText(L("Use password")).build())
         }
-        wrap.text("Taleefan ID: ${prefs.deviceId.take(8)}", 11f, color = C.MUTED).gravity = Gravity.CENTER
+
+        wrap.text("New shop? Start free trial", 13f, bold = true, color = C.PRIMARY).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(2))
+            setOnClickListener { try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Config.PORTAL_URL.substringBeforeLast("/") + "/#signup"))) } catch (_: Exception) {} }
+        }
+        wrap.text("v${Config.APP_VERSION} · Phone ID ${prefs.deviceId.take(8)} · PIN stays on this phone", 11f, color = C.MUTED).gravity = Gravity.CENTER
         wrap.text("Developed by ${Config.DEVELOPER}", 11.5f, bold = true, color = C.PRIMARY).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
             setOnClickListener { try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Config.DEVELOPER_URL))) } catch (e: Exception) {} }
@@ -101,7 +134,7 @@ class LoginActivity : AppCompatActivity() {
             if (u.isBlank() || p.isBlank()) { err.text = "Enter your phone number and password"; return@setOnClickListener }
 
             btn.isEnabled = false
-            btn.text = "Sug…"
+            btn.text = L("Please wait…")
             io.execute {
                 val result: String? = try {
                     val res = Api.post(url, JSONObject()
@@ -132,8 +165,9 @@ class LoginActivity : AppCompatActivity() {
                 }
                 main.post {
                     btn.isEnabled = true
-                    btn.text = "Gal"
+                    btn.text = L("Log in")
                     if (result == null) {
+                        prefs.savedLogin = if (remember.isChecked) user.text.toString().trim() + "\n" + pass.text.toString() else ""
                         AppLock.markUnlocked(this)
                         SyncManager.start(this)
                         startActivity(Intent(this, MainActivity::class.java)
