@@ -79,6 +79,7 @@ class LoginActivity : AppCompatActivity() {
 
         val user = form.input("Phone number (or username)", prefs.userLogin)
         val pass = form.input("Password", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        pass.typeface = user.typeface   // no monospace in the password box
         (pass.parent?.parent as? com.google.android.material.textfield.TextInputLayout)?.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE
 
         val bioOk = try { androidx.biometric.BiometricManager.from(this).canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
