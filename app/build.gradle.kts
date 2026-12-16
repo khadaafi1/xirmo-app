@@ -11,8 +11,8 @@ android {
         applicationId = "so.xirmo.auto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 131
-        versionName = "2.6.1"
+        versionCode = 132
+        versionName = "2.6.2"
     }
     buildFeatures { buildConfig = true }
     // two apps from one code base: the companies' app and the owner's rent receiver
