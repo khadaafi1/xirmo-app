@@ -663,10 +663,27 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
             }
         }
     } else {
-        col.text("${list.size} payments", 13f, color = C.MUTED).setPadding(dp(4), dp(10), 0, dp(6))
+        col.text("${list.size} payments", 13f, color = C.MUTED).setPadding(dp(4), dp(10), 0, 0)
     }
 
+    var lastDay = ""
+    val dayFmt = java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.ENGLISH)
+    fun dayKey(ms: Long) = android.text.format.DateFormat.format("yyyyMMdd", ms).toString()
+    val today = dayKey(System.currentTimeMillis()); val yday = dayKey(System.currentTimeMillis() - 86_400_000L)
+    val byDay = if (waiting) emptyMap() else list.groupBy { dayKey(it.created) }
     for (t in list) {
+        if (!waiting) {
+            val k = dayKey(t.created)
+            if (k != lastDay) {
+                lastDay = k
+                val day = byDay[k].orEmpty(); val sent = day.filter { it.status == Status.DONE }
+                val label = when (k) { today -> "TODAY"; yday -> "YESTERDAY"; else -> dayFmt.format(java.util.Date(t.created)).uppercase() }
+                val h = col.row().apply { setPadding(dp(6), dp(if (col.childCount > 2) 16 else 8), dp(6), dp(6)) }
+                h.text("$label · ${sent.size} sent" + (if (day.size > sent.size) " · ${day.size - sent.size} other" else ""), 12.5f, bold = true, color = C.MUTED)
+                    .apply { letterSpacing = 0.04f }.layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+                h.text("$" + fmt(Math.round(sent.sumOf { it.amount } * 100) / 100.0), 13.5f, bold = true, color = C.SUCCESS)
+            }
+        }
         val c = col.card()
         if (waiting && waitSelect) {
             val on = t.id in waitPicked
@@ -906,8 +923,33 @@ fun MainActivity.manualSend(pre: Xirmo? = null, prePhone: String = "") {
     val f = FormSheet(this, if (prePhone.isNotBlank()) "Send again" else "Dir xirmo",
         if (prePhone.isNotBlank()) "Same customer, same bundle — check and send" else "Gacan ahaan ugu dir macmiil", R.drawable.ic_send)
     val phone = f.field("Number-ka macmiilka", prePhone, PHONE, "61xxxxxxx", R.drawable.ic_people)
+    // ⚡ quick picks: paste, recent numbers, top bundles
+    val db0 = Db.get(this)
+    val names0 = db0.customers().associateBy({ it.dataPhone }, { it.name })
+    val done = db0.txns(Status.DONE, 400)
+    val recent = done.map { it.phone }.filter { it.length >= 7 }.distinct().take(6)
+    val since = System.currentTimeMillis() - 30L * 86_400_000L
+    val top = done.filter { it.created >= since && it.bundleId != null }.groupingBy { it.bundleId!! }.eachCount()
+        .entries.sortedByDescending { it.value }.mapNotNull { e -> bundles.firstOrNull { it.id == e.key } }.take(4)
+    fun quickChip(group: com.google.android.material.chip.ChipGroup, label: String, tint: Int, tap: () -> Unit) = group.addView(Chip(this).apply {
+        text = label; textSize = 12.5f; setTypeface(typeface, android.graphics.Typeface.BOLD); chipMinHeight = dp(34f)
+        chipBackgroundColor = android.content.res.ColorStateList.valueOf(alpha(tint, if (C.dark) 50 else 26)); setTextColor(if (C.dark) C.TEXT else tint)
+        chipStrokeWidth = 0f; setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); tap() } })
+    val numRow = com.google.android.material.chip.ChipGroup(this).apply { chipSpacingHorizontal = dp(6); chipSpacingVertical = dp(2) }
+    f.body.addView(numRow)
+    quickChip(numRow, "📋 Paste", C.PRIMARY) {
+        val cm = getSystemService(android.content.ClipboardManager::class.java)
+        val txt = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        val digits = txt.filter { it.isDigit() }.let { if (it.startsWith("252") && it.length > 10) it.substring(3) else it }.trimStart('0')
+        if (digits.length >= 7) { phone.setText(digits); phone.setSelection(digits.length) }
+        else android.widget.Toast.makeText(this, L("No number in the clipboard"), android.widget.Toast.LENGTH_SHORT).show()
+    }
+    recent.forEach { n -> quickChip(numRow, n + (names0[n]?.takeIf { it.isNotBlank() && !it.startsWith("Customer ") }?.let { " · " + it.split(" ").first() } ?: ""), C.PRIMARY) { phone.setText(n); phone.setSelection(n.length) } }
     f.section("Dooro xirmada")
+    val topRow = com.google.android.material.chip.ChipGroup(this).apply { chipSpacingHorizontal = dp(6); chipSpacingVertical = dp(2) }
+    if (top.isNotEmpty()) f.body.addView(topRow)
     val pick = f.bundlePicker(bundles, bundles.indexOfFirst { it.id == pre?.id }, allowAuto = false)
+    top.forEach { b -> quickChip(topRow, "⭐ " + b.name + "  $" + fmt(b.price), C.WARNING) { f.pickBundle?.invoke(bundles.indexOf(b)) } }
     var dupOk = ""
     f.actions("Dir hadda", R.drawable.ic_send, onPrimary = {
         val num = SmsParser.normalizePhone(prefs, phone.text.toString())

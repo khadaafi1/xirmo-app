@@ -6,6 +6,7 @@ import androidx.appcompat.app.AppCompatActivity
 
 /** Technical settings (SMS parsing, USSD timing, test SMS) — kept off the main Settings screen. */
 class AdvancedSettingsActivity : AppCompatActivity() {
+    override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(BigText.wrap(base)) }
     override fun onUserInteraction() { super.onUserInteraction(); AppLock.touch() }
 
     override fun onCreate(savedInstanceState: Bundle?) {

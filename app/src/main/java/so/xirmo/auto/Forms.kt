@@ -160,6 +160,8 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
      * Doorashada xirmada (bedelka chips-ka dheer). Natiijo: sida chips() — allowAuto=true → 0 = "lacagta ayaa go'aamisa", i+1 = bundles[i];
      * allowAuto=false → i = bundles[i], -1 = lama dooran.
      */
+    /** Set by bundlePicker(): choose a bundle from outside (index in the chips() sense). */
+    var pickBundle: ((Int) -> Unit)? = null
     fun bundlePicker(bundles: List<Xirmo>, selected: Int, allowAuto: Boolean): () -> Int {
         val sorted = BundleSort.sortBy(bundles.withIndex().toList(), { it.value.name }, { it.value.price })
         var cur = selected                      // index in the chips() sense
@@ -272,6 +274,7 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
         sum.setOnClickListener { toggle(!open) }
+        pickBundle = { i -> cur = i; if (open) toggle(false) else renderSum() }
         renderSum()
         if (cur < 0) toggle(true)
         return { cur }

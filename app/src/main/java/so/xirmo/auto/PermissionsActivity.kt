@@ -20,6 +20,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
  * USSD access (Accessibility) oo xirmooyinka si automatic ah u dira.
  */
 class PermissionsActivity : AppCompatActivity() {
+    override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(BigText.wrap(base)) }
 
     private lateinit var page: LinearLayout
 
@@ -111,7 +112,87 @@ class PermissionsActivity : AppCompatActivity() {
         }
     }
 
+    private var showList = false
+
+    /** 3 simple steps (default). "Show all details" opens the full list below. */
     private fun render() {
+        if (showList) { renderList(); return }
+        page.removeAllViews()
+        val list = Health.check(this)
+        val by = list.associateBy { it.key }
+        val groups = listOf(
+            Triple("Allow permissions", "SMS, calls, SIM and notifications — one tap", listOf("sms", "calls", "sim", "notif")),
+            Triple("Turn on USSD access", "Accessibility → XIRMO DATA → On. The app only reads the USSD popup.", listOf("ussd")),
+            Triple("Battery & finish", "Unrestricted battery, SIM PIN and updates", listOf("battery", "pin", "install", "portal")))
+        val state = groups.map { g -> g.third.mapNotNull { by[it] } }
+        val okN = state.count { items -> items.all { it.ok || !it.required } && items.isNotEmpty() || items.isEmpty() }
+        val cur = state.indexOfFirst { items -> items.any { !it.ok && it.required } }.let { if (it < 0) state.indexOfFirst { items -> items.any { !it.ok } } else it }
+        page.text("Set up this phone", 22f, bold = true).setPadding(dp(4), dp(4), 0, dp(10))
+        // progress: 3 bars
+        val bars = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        page.addView(bars, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(7)).apply { bottomMargin = dp(14) })
+        state.forEachIndexed { i, items ->
+            val done = items.all { it.ok || !it.required }
+            bars.addView(android.view.View(this).apply { background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(6f)
+                setColor(if (done) C.SUCCESS else if (i == cur) C.PRIMARY else C.BORDER) } },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) marginStart = dp(6) })
+        }
+        state.forEachIndexed { i, items ->
+            val g = groups[i]
+            val done = items.all { it.ok || !it.required }
+            val allOk = items.all { it.ok }
+            val active = i == cur
+            val c = page.card(bg = if (done && !active) alpha(C.SUCCESS, if (C.dark) 30 else 16) else C.CARD)
+            (c.parent as? com.google.android.material.card.MaterialCardView)?.apply { if (active) { strokeWidth = dp(2); strokeColor = C.PRIMARY } }
+            c.setPadding(dp(14), dp(12), dp(14), dp(12))
+            c.row().apply {
+                val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                t.text("${i + 1} · ${g.first}", 16f, bold = true)
+                t.text(g.second, 12.5f, color = C.MUTED)
+                text(if (allOk) "✓ Done" else if (done) "✓ OK" else if (active) "Now" else "—", 13.5f, bold = true,
+                    color = if (done) C.SUCCESS else if (active) C.PRIMARY else C.MUTED).setPadding(dp(8), 0, 0, 0)
+            }
+            if (active || (!allOk && done)) items.filter { !it.ok }.forEach { it0 ->
+                c.text("• " + it0.title + (if (it0.required) "" else "  (recommended)"), 13f, color = if (it0.required) C.DANGER else C.WARNING).setPadding(0, dp(6), 0, 0)
+            }
+            if (active) {
+                when (i) {
+                    0 -> c.button("Allow all", R.drawable.ic_check) { askAll() }
+                    1 -> {
+                        if (Build.VERSION.SDK_INT >= 33) c.text("\"Restricted setting\"? Tap Fix it for me — we open App info → ⋮ → Allow restricted settings.", 12.5f,
+                            color = 0xFF92400E.toInt()).apply { setPadding(dp(10), dp(8), dp(10), dp(8)); background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(10f); setColor(alpha(C.WARNING, 40)) } }
+                        c.button("Open Accessibility", R.drawable.ic_check) { a11yDisclosure() }
+                        if (Build.VERSION.SDK_INT >= 33) c.button("Fix it for me (restricted setting)", null, outlined = true) {
+                            android.widget.Toast.makeText(this@PermissionsActivity, L("Tap ⋮ (top right) → Allow restricted settings, then come back"), android.widget.Toast.LENGTH_LONG).show()
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+                    }
+                    else -> items.filter { !it.ok }.forEach { it0 -> c.button(it0.title, null, outlined = !it0.required) { fixFor(it0.key) } }
+                }
+            }
+        }
+        val badReq = list.count { !it.ok && it.required }
+        if (!Prefs(this).setupDone) {
+            if (badReq == 0) page.button("✓ Everything is ready — Start", R.drawable.ic_check) {
+                Prefs(this).setupDone = true
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish()
+            } else page.button("Continue later", null, outlined = true) { Prefs(this).setupDone = true; finish() }
+        } else if (badReq == 0) page.text("✓ This phone is set up correctly ($okN/3).", 14f, bold = true, color = C.SUCCESS).apply { gravity = android.view.Gravity.CENTER; setPadding(0, dp(10), 0, 0) }
+        page.text("Show all details ›", 13.5f, bold = true, color = C.PRIMARY).apply {
+            gravity = android.view.Gravity.CENTER; setPadding(0, dp(14), 0, dp(10)); setOnClickListener { showList = true; render() } }
+    }
+
+    /** Ask every missing runtime permission at once. */
+    private fun askAll() {
+        val want = mutableListOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
+        if (Build.VERSION.SDK_INT >= 33) want.add(Manifest.permission.POST_NOTIFICATIONS)
+        val miss = want.filter { !granted(it) && declared(it) }
+        if (miss.isEmpty()) render() else ActivityCompat.requestPermissions(this, miss.toTypedArray(), 7)
+    }
+    private fun declared(p: String) = try {
+        packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS).requestedPermissions?.contains(p) == true } catch (e: Exception) { false }
+
+    private fun renderList() {
         page.removeAllViews()
         val list = Health.check(this)
         val done = list.count { it.ok }
@@ -160,6 +241,7 @@ class PermissionsActivity : AppCompatActivity() {
         section("REQUIRED", list.filter { it.required })
         section("RECOMMENDED", list.filter { !it.required })
         page.button("Check again", R.drawable.ic_history, outlined = true) { render() }
+        page.button("← Simple setup (3 steps)", null, outlined = true) { showList = false; render() }
         if (!Prefs(this).setupDone) {
             if (badReq == 0) page.button("Everything required is ready — Start", R.drawable.ic_check) {
                 Prefs(this).setupDone = true

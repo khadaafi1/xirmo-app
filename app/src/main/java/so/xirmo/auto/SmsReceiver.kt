@@ -148,6 +148,7 @@ object Incoming {
             .filter { it.isNotBlank() }.joinToString(" • ")
         val id = db.insertTxn(p.txid, d.dataPhone, p.amount, d.bundle?.id, d.status, note, body, payer = p.phone)
         if (id == -1L) return "La iska dhaafay: transaction ${p.txid} horey ayaa loo diiwaangeliyay"
+        Sounds.cash(ctx)
         SyncManager.syncSoon(ctx)
 
         return when (d.status) {

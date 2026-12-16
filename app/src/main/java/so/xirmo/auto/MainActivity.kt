@@ -29,6 +29,8 @@ import android.view.Gravity
 import android.view.View
 
 class MainActivity : AppCompatActivity() {
+    override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(BigText.wrap(base)) }
+    private var bigAt: Boolean? = null
     override fun onUserInteraction() { super.onUserInteraction(); AppLock.touch() }
 
     private lateinit var content: FrameLayout
@@ -188,6 +190,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        Prefs(this).bigText.let { bt -> if (bigAt == null) bigAt = bt else if (bigAt != bt) { bigAt = bt; recreate(); return } }
         if (createdLang.isNotEmpty() && createdLang != Prefs(this).lang) { C.init(this); recreate(); return }
         createdLang = Prefs(this).lang
         if (createdTheme.isNotEmpty() && createdTheme != Prefs(this).theme) { createdTheme = Prefs(this).theme; C.init(this); recreate(); return }
@@ -214,6 +217,9 @@ class MainActivity : AppCompatActivity() {
                     "pay" -> Db.get(this).txns(Status.WAITING, 5).lastOrNull()?.let { decide(it) }
                     "add" -> { selectTab(R.id.nav_customers); editCustomer(null) }
                     "send" -> manualSend()
+                    "setup" -> startActivity(Intent(this, PermissionsActivity::class.java))
+                    "settings" -> startActivity(Intent(this, SettingsActivity::class.java))
+                    "big" -> { val pp = Prefs(this); if (!pp.bigText) { pp.bigText = true; recreate() } else selectTab(R.id.nav_waiting) }
                     "profile" -> Db.get(this).customerGroups().firstOrNull { it.name == "Mustaf Ali" }?.let { showCustomer(it) }
                     "select" -> { waitSelect = true; Db.get(this).txns(Status.WAITING, 5).take(2).forEach { waitPicked.add(it.id) }; selectTab(R.id.nav_waiting) }
                 }

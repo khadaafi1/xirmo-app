@@ -186,6 +186,20 @@ class Prefs(ctx: Context) {
     var nightly: Boolean
         get() = sp.getBoolean("nightly", true)
         set(v) = sp.edit().putBoolean("nightly", v).apply()
+    /** Sound when money arrives: "" = off, else kaching / coin / bell */
+    var cashSound: String
+        get() = sp.getString("cashSound", "kaching") ?: "kaching"
+        set(v) = sp.edit().putString("cashSound", v).apply()
+    var quietNight: Boolean
+        get() = sp.getBoolean("quietNight", true)
+        set(v) = sp.edit().putBoolean("quietNight", v).apply()
+    var failSound: Boolean
+        get() = sp.getBoolean("failSound", false)
+        set(v) = sp.edit().putBoolean("failSound", v).apply()
+    /** Big letters and buttons (font scale 1.25) */
+    var bigText: Boolean
+        get() = sp.getBoolean("bigText", false)
+        set(v) = sp.edit().putBoolean("bigText", v).apply()
 
     /** Fingerprint / screen-lock to open the app. */
     var appLock: Boolean

@@ -275,6 +275,7 @@ object QueueManager {
                 // Si aan labo jeer loo dirin, automatic dib ugama dirno — dealer-ka ayaa hubinaya
                 db.update(job.txnId, Status.WAITING, (why?.let { "${it.text}\n\nJawaabta: " } ?: "Fashil ama lama hubo — akhri jawaabta:\n") + "$msg$steps")
                 Notif.waiting(app, why?.text ?: "Dirista ma hubsana: $msg")
+                Sounds.fail(app)
             }
             SyncManager.syncSoon(app)
             // Popup-ka ha xirmo ka hor USSD-ga xiga

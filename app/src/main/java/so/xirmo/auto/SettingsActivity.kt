@@ -16,6 +16,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
  * Every change saves at once. Technical options live in AdvancedSettingsActivity.
  */
 class SettingsActivity : AppCompatActivity() {
+    override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(BigText.wrap(base)) }
     override fun onUserInteraction() { super.onUserInteraction(); AppLock.touch() }
 
     private var built = false
@@ -139,6 +140,28 @@ class SettingsActivity : AppCompatActivity() {
             })
         g2.settingsRow(R.drawable.ic_moon, C.PURPLE, "Nightly summary", "22:00 notification", switch = p.nightly,
             onSwitch = { _, c -> p.nightly = c; Nightly.schedule(this) })
+
+        // ---------- sound & display ----------
+        page.settingsHeader("Sound & display")
+        val gs = page.settingsGroup()
+        val sName = { Sounds.CHOICES.firstOrNull { it.first == p.cashSound }?.second ?: "Ka-ching" }
+        gs.settingsRow(R.drawable.ic_money, C.SUCCESS, "Cash sound", "Plays when money arrives", switch = p.cashSound.isNotBlank(),
+            onSwitch = { _, c -> p.cashSound = if (c) "kaching" else ""; if (c) Sounds.play(this, "kaching"); build() })
+        if (p.cashSound.isNotBlank()) {
+            gs.settingsRow(R.drawable.ic_bolt, C.PRIMARY, "Sound", Sounds.CHOICES.joinToString(" · ") { it.second }, value = "▶ " + sName()) {
+                val names = Sounds.CHOICES.map { it.second }.toTypedArray()
+                MaterialAlertDialogBuilder(this).setTitle("Cash sound")
+                    .setSingleChoiceItems(names, Sounds.CHOICES.indexOfFirst { it.first == p.cashSound }.coerceAtLeast(0)) { _, w ->
+                        p.cashSound = Sounds.CHOICES[w].first; Sounds.play(this, p.cashSound) }
+                    .setPositiveButton("OK") { _, _ -> build() }.show()
+            }
+        }
+        gs.settingsRow(R.drawable.ic_moon, C.PURPLE, "Quiet at night", "No sounds 22:00 – 06:00", switch = p.quietNight,
+            onSwitch = { _, c -> p.quietNight = c })
+        gs.settingsRow(R.drawable.ic_warning, C.DANGER, "Sound when a send fails", "Short buzz", switch = p.failSound,
+            onSwitch = { _, c -> p.failSound = c; if (c) Sounds.play(this, "fail") })
+        gs.settingsRow(R.drawable.ic_settings, C.MUTED, "Big text", "Bigger letters and buttons", switch = p.bigText,
+            onSwitch = { _, c -> p.bigText = c; recreate() })
 
         // ---------- app ----------
         page.settingsHeader("App")
