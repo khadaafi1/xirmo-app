@@ -116,7 +116,7 @@ fun MainActivity.decide(t: Txn) {
     lateinit var primary: MaterialButton
     fun drawReg() {
         regSub.text = "$" + fmt(t.amount) + " → " + (sel?.name ?: "this bundle") + ", always"
-        primary.text = "✓  " + when { retry -> "Send again"; canReg && sw.isChecked -> "Register & send"; else -> "Send bundle" }
+        primary.text = "✓  " + when { retry -> "Send again"; canReg && sw.isChecked -> if (known) "Send & remember" else "Register & send"; else -> "Send bundle" }
     }
     fun drawList() {
         list.removeAllViews()
@@ -159,7 +159,7 @@ fun MainActivity.decide(t: Txn) {
     root.addView(bottom)
     primary = MaterialButton(this).apply {
         textSize = 16.5f; isAllCaps = false; cornerRadius = dp(16); minHeight = dp(58)
-        backgroundTintList = android.content.res.ColorStateList.valueOf(C.PRIMARY); setTextColor(C.WHITE)
+        backgroundTintList = android.content.res.ColorStateList.valueOf(if (C.dark) C.PRIMARY2 else C.PRIMARY); setTextColor(C.WHITE)
     }
     bottom.addView(primary, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)))
     val two = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
