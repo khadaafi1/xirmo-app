@@ -16,6 +16,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
  * Every change saves at once. Technical options live in AdvancedSettingsActivity.
  */
 class SettingsActivity : AppCompatActivity() {
+    override fun onUserInteraction() { super.onUserInteraction(); AppLock.touch() }
 
     private var built = false
 

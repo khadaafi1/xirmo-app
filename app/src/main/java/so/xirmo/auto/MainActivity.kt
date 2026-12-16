@@ -29,6 +29,7 @@ import android.view.Gravity
 import android.view.View
 
 class MainActivity : AppCompatActivity() {
+    override fun onUserInteraction() { super.onUserInteraction(); AppLock.touch() }
 
     private lateinit var content: FrameLayout
     private lateinit var nav: BottomNavigationView

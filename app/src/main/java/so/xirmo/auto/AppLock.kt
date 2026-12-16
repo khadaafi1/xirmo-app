@@ -26,7 +26,8 @@ import java.security.MessageDigest
  * Sending never stops while the app is locked.
  */
 object AppLock {
-    private const val GRACE_MS = 60_000L
+    private const val GRACE_MS = 60_000L        // app lock: away from the app this long → lock
+    private const val IDLE_MS = 5 * 60_000L     // app lock: open but not touched this long → lock
     @Volatile private var lastSeen = 0L
     @Volatile private var unlocked = false
     private var installed = false
@@ -51,14 +52,60 @@ object AppLock {
         if (installed) return
         installed = true
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityResumed(a: Activity) { if (unlocked) lastSeen = System.currentTimeMillis() }
-            override fun onActivityPaused(a: Activity) { if (unlocked) { lastSeen = System.currentTimeMillis(); if (a is MainActivity) Prefs(a).lastActive = lastSeen } }
+            // NB: onActivityResumed runs inside super.onResume(), i.e. BEFORE MainActivity calls check() —
+            // it must not refresh lastSeen, or the app never locks (the 2.4.x bug).
+            override fun onActivityResumed(a: Activity) {
+                if (a !is AppCompatActivity || !guarded(a)) return
+                if (a !is MainActivity) check(a)          // Settings screens lock too
+                startIdle(a)
+            }
+            override fun onActivityPaused(a: Activity) {
+                stopIdle()
+                if (unlocked) { lastSeen = System.currentTimeMillis(); Prefs(a).lastActive = lastSeen }
+            }
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}
             override fun onActivityStopped(a: Activity) {}
             override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
             override fun onActivityDestroyed(a: Activity) {}
         })
+    }
+
+    private fun guarded(a: Activity) = a is MainActivity || a is SettingsActivity || a is AdvancedSettingsActivity
+
+    /** The person touched the screen → the idle clock starts again. */
+    fun touch() { if (unlocked) lastSeen = System.currentTimeMillis() }
+
+    private val idleHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var idleTask: Runnable? = null
+
+    /** limit in ms, or 0 = no lock */
+    private fun limitMs(ctx: android.content.Context): Long {
+        val p = Prefs(ctx)
+        val forced = p.lockMinutes > 0 && p.deviceKey.isNotBlank()
+        if (!p.loggedIn || (!p.appLock && !forced)) return 0
+        return if (forced) p.lockMinutes * 60_000L else IDLE_MS
+    }
+
+    /** While the app is open: lock when nobody has touched it for the lock time. */
+    private fun startIdle(a: AppCompatActivity) {
+        stopIdle()
+        val t = object : Runnable {
+            override fun run() {
+                val lim = limitMs(a)
+                if (lim > 0 && unlocked && overlay == null && !a.isFinishing &&
+                    System.currentTimeMillis() - lastSeen >= lim) lockNow(a)
+                idleHandler.postDelayed(this, 10_000L)
+            }
+        }
+        idleTask = t; idleHandler.postDelayed(t, 10_000L)
+    }
+    private fun stopIdle() { idleTask?.let { idleHandler.removeCallbacks(it) }; idleTask = null }
+
+    private fun lockNow(a: AppCompatActivity) {
+        val p = Prefs(a)
+        if (p.passcode.isBlank() && !available(a)) return
+        unlocked = false; entered = ""; showOverlay(a); autoBio(a)
     }
 
     /** Right after a password login: don't ask again. */
@@ -70,7 +117,8 @@ object AppLock {
         val forced = p.lockMinutes > 0 && p.deviceKey.isNotBlank()   // company policy
         if (!p.loggedIn || (!p.appLock && !forced)) { unlocked = true; hideOverlay(); return true }
         val now = System.currentTimeMillis()
-        if (overlay != null && !unlocked) { autoBio(a); return true }                   // already locked
+        if (!unlocked && overlay != null && overlay?.context === a) { autoBio(a); return true } // already locked here
+        if (!unlocked && overlay != null) hideOverlay()                                          // locked on another screen
         val limit = if (forced) p.lockMinutes * 60_000L else GRACE_MS
         val last = if (forced) maxOf(p.lastActive, lastSeen) else lastSeen
         if (unlocked && now - last < limit) return true
