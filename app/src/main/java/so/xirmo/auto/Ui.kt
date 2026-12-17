@@ -138,14 +138,18 @@ fun Activity.scrollPage(title: String = ""): LinearLayout {
         (bar ?: sv).setPadding(0, b.top, 0, 0)
         // 3-button phones (tall bar): the whole page stops above the buttons (plain page colour behind them);
         // gesture phones: content may scroll under the thin handle as before
-        val nb = maxOf(b.bottom, threeButtonNavHeight())
+        val ig = androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)
+            ?.getInsetsIgnoringVisibility(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        val nb = maxOf(b.bottom, ig, threeButtonNavHeight())
         val tall = nb >= dp(30)
         root.setPadding(0, 0, 0, if (tall) nb else 0)
         sv.setPadding(0, if (bar == null) b.top else 0, 0, if (tall) 0 else b.bottom)
     }
     androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets -> fit(insets.getInsets(T)); insets }
     // fallback: some phones never send the first inset pass to a page that was just swapped in
+    fit(androidx.core.graphics.Insets.NONE)   // at once: 3-button height known from the system before any inset pass
     root.post { androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)?.let { fit(it.getInsets(T)) } }
+    root.postDelayed({ androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)?.let { fit(it.getInsets(T)) } }, 400)
     androidx.core.view.ViewCompat.requestApplyInsets(root)
     return col
 }
