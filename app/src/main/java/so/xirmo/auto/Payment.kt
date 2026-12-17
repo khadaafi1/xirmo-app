@@ -45,6 +45,7 @@ fun MainActivity.decide(t: Txn) {
         setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         statusBarColor = C.BG
         if (!C.dark) decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        solidNav()
     }
 
     // top bar: ← Payment            ⋯

@@ -43,6 +43,10 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
         val sv = NestedScrollView(act).apply { addView(body) }
         outer.addView(sv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         dlg.setContentView(outer)
+        // keep the last field/button above the phone's navigation buttons
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(outer) { v, insets ->
+            val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+            v.setPadding(0, 0, 0, b.bottom); insets }
         dlg.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         dlg.behavior.skipCollapsed = true
         @Suppress("DEPRECATION")
@@ -319,5 +323,9 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
         r.addView(s, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
     }
 
-    fun show() = dlg.show()
+    fun show() {
+        dlg.show()
+        // dark buttons on the white sheet (the main page uses white buttons over the navy bar)
+        dlg.window?.let { w -> w.decorView.post { androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightNavigationBars = !C.dark } }
+    }
 }
