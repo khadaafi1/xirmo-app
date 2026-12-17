@@ -153,12 +153,24 @@ fun Activity.scrollPage(title: String = ""): LinearLayout {
 /** Height of the phone's 3-button navigation bar (0 with gesture navigation). Read from the system itself,
  *  because some pages get no bottom inset even though the buttons are drawn over them. */
 fun Context.threeButtonNavHeight(): Int = try {
-    val mode = android.provider.Settings.Secure.getInt(contentResolver, "navigation_mode", 0)
+    // the system's own resource follows the active navigation overlay; the Settings value can lag behind
+    val rid = resources.getIdentifier("config_navBarInteractionMode", "integer", "android")
+    val mode = if (rid > 0) resources.getInteger(rid) else android.provider.Settings.Secure.getInt(contentResolver, "navigation_mode", 0)
     if (mode != 0) 0 else {
         val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
         if (id > 0) resources.getDimensionPixelSize(id) else 0
     }
 } catch (_: Exception) { 0 }
+
+/** Keeps a view's content above the phone's navigation buttons (also when no inset is delivered, e.g. some dialogs). */
+fun View.navPad(extra: Int = 0) {
+    val base = paddingBottom
+    fun fit(nb: Int) = setPadding(paddingLeft, paddingTop, paddingRight, base + extra + maxOf(nb, context.threeButtonNavHeight()))
+    androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(this) { _, ins ->
+        fit(ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom); ins }
+    fit(0)
+    androidx.core.view.ViewCompat.requestApplyInsets(this)
+}
 
 /** Full-screen dialog windows: plain page-coloured navigation bar with matching button colour (no black strip). */
 fun android.view.Window.solidNav(color: Int = C.BG) {

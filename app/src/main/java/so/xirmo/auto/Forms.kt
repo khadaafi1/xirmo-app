@@ -44,9 +44,7 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
         outer.addView(sv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         dlg.setContentView(outer)
         // keep the last field/button above the phone's navigation buttons
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(outer) { v, insets ->
-            val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
-            v.setPadding(0, 0, 0, b.bottom); insets }
+        outer.navPad()
         dlg.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         dlg.behavior.skipCollapsed = true
         @Suppress("DEPRECATION")
