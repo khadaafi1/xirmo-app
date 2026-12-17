@@ -30,13 +30,13 @@ class NotifAction : BroadcastReceiver() {
                 if (b == null || phone.length < 7) {
                     android.widget.Toast.makeText(ctx, L("Open the app to choose the bundle"), android.widget.Toast.LENGTH_LONG).show(); return
                 }
-                db.update(id, Status.sendStatus(prefs), "Dealer ayaa ansixiyay (notification)", b.id, phone)
+                db.update(id, Status.sendStatus(prefs), "Approved by dealer (notification)", b.id, phone)
                 Audit.log(prefs, "dir", "$payer $${fmt(t.amount)} → $phone (${b.name}) • notification")
                 android.widget.Toast.makeText(ctx, L("Sending ${b.name} → $phone"), android.widget.Toast.LENGTH_SHORT).show()
                 SyncManager.syncSoon(ctx); QueueManager.kick(ctx)
             }
             REJECT -> {
-                db.update(id, Status.REJECTED, "Dealer ayaa celiyay (notification)")
+                db.update(id, Status.REJECTED, "Rejected by dealer (notification)")
                 Audit.log(prefs, "celi", "$payer $${fmt(t.amount)} • notification")
                 android.widget.Toast.makeText(ctx, L("Payment rejected"), android.widget.Toast.LENGTH_SHORT).show()
                 SyncManager.syncSoon(ctx)

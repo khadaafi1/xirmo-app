@@ -24,14 +24,14 @@ object SmsParser {
     /** Wuxuu soo celiyaa (natiijo, khalad). */
     fun parse(prefs: Prefs, body: String): Pair<Parsed?, String> {
         return try {
-            val m = Regex(prefs.amountRegex).find(body) ?: return null to "Lacagta lama helin"
-            val amountStr = m.groupValues.drop(1).firstOrNull { it.isNotBlank() } ?: return null to "Lacagta lama helin"
+            val m = Regex(prefs.amountRegex).find(body) ?: return null to "Amount not found"
+            val amountStr = m.groupValues.drop(1).firstOrNull { it.isNotBlank() } ?: return null to "Amount not found"
             val amount = amountStr.replace(",", ".").toDoubleOrNull()
-                ?: return null to "Lacagta lama fahmin: $amountStr"
-            if (amount <= 0.0) return null to "Lacagta waa 0 — regex-ka lacagta hubi (Settings)"
+                ?: return null to "Amount not understood: $amountStr"
+            if (amount <= 0.0) return null to "Amount is 0 — check the amount regex (Settings)"
 
             val phoneRaw = Regex(prefs.phoneRegex).find(body)?.groupValues?.getOrNull(1)
-                ?: return null to "Number-ka lama helin"
+                ?: return null to "Number not found"
             val phone = normalizePhone(prefs, phoneRaw)
 
             val txid = Regex(prefs.txidRegex).find(body)?.groupValues?.getOrNull(1)

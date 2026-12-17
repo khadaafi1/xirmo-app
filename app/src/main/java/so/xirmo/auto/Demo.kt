@@ -42,7 +42,7 @@ object Demo {
         t("612395211", 0.50, 1, Status.DONE)
         t("711825675", 0.25, 5, Status.DONE, payer = "613990349")
         t("613990349", 0.50, null, Status.WAITING, "3 bundles have this price (\$0.50) — choose one for this customer")
-        t("711570066", 1.00, 4, Status.WAITING, "Fashil — Jawaabta: No subscriber found\n\n— Tallaabooyinka USSD —\n☎ …")
+        t("711570066", 1.00, 4, Status.WAITING, "Failed — Reply: No subscriber found\n\n— USSD steps —\n☎ …")
         t("615999888", 0.25, null, Status.WAITING, "Customer not registered — Registered customers only is ON")
         sp.edit().putBoolean("seeded", true).apply()
     }

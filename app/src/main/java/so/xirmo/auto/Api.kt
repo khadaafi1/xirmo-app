@@ -24,7 +24,7 @@ object Api {
     }
 
     private fun postOnce(url: String, body: JSONObject): JSONObject {
-        if (!url.startsWith("https://")) throw IOException("Link-ga portal-ka waa inuu ku bilaabmaa https://")
+        if (!url.startsWith("https://")) throw IOException("The portal link must start with https://")
         var conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
@@ -51,14 +51,14 @@ object Api {
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
         conn.disconnect()
-        if (code !in 200..299) throw IOException("Portal-ku wuxuu soo celiyay HTTP $code")
+        if (code !in 200..299) throw IOException("The portal returned HTTP $code")
         return try {
             JSONObject(text)
         } catch (e: Exception) {
             throw IOException(
                 if (text.contains("<html", ignoreCase = true))
-                    "Link-ga portal-ka ma saxna, ama Deploy-ga \"Who has access\" ma aha \"Anyone\""
-                else "Jawaab aan la fahmin oo ka timid portal-ka"
+                    "The portal link is wrong, or the deployment's \"Who has access\" is not \"Anyone\""
+                else "Unrecognised response from the portal"
             )
         }
     }

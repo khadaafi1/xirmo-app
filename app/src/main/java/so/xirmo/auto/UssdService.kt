@@ -100,11 +100,11 @@ class UssdService : AccessibilityService() {
         if (edit != null) {
             lastHandled = message
             val reply = job.replies.removeFirstOrNull()
-            job.step(message, reply ?: "(jawaab ma jirto — waa la joojiyay)")
+            job.step(message, reply ?: "(no reply — cancelled)")
             overlay?.step(message, reply != null)
             if (reply == null) {
                 clickButton(positive = false)
-                QueueManager.finish(this, false, "USSD-gu wuxuu weydiiyay su'aal aan la filayn:\n$message")
+                QueueManager.finish(this, false, "USSD asked an unexpected question:\n$message")
                 return
             }
             // Ha degdegin: sug inta popup-ku diyaar noqonayo, geli, hubi in si sax ah loo qoray, kadib riix Send

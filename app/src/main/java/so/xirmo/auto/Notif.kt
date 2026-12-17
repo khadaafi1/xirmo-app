@@ -21,7 +21,7 @@ object Notif {
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel("announce", "Ogeysiisyo & promotion",
+            NotificationChannel("announce", "Announcements & promotions",
                 if (a.important) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT)
         )
         val open = PendingIntent.getActivity(
@@ -55,7 +55,7 @@ object Notif {
         val n = NotificationCompat.Builder(ctx, CH)
             .setSmallIcon(R.drawable.ic_launcher_mono)
             .setContentTitle(L("Portal: login mar kale"))
-            .setContentText(L("Fadhigaagu wuu dhacay. Automatic-ku wuu sii shaqeynayaa, laakiin portal-ka lama isku xirayo."))
+            .setContentText(L("Your session expired. Automation keeps working, but the portal is not syncing."))
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
@@ -81,7 +81,7 @@ object Notif {
         )
         val n = NotificationCompat.Builder(ctx, CH)
             .setSmallIcon(R.drawable.ic_launcher_mono)
-            .setContentTitle(L("Waiting list: go'aan ayaa loo baahan yahay"))
+            .setContentTitle(L("Waiting list: decision needed"))
             .setContentText(L(text))
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)

@@ -58,25 +58,25 @@ object Incoming {
         val cands = (db.txns(Status.WAITING, 50) + db.txns(Status.SENDING, 20))
             .filter { it.updated >= since && it.phone.length >= 7 && digits.contains(it.phone.takeLast(9)) }
         cands.forEach { recent[it.phone.takeLast(9)] = System.currentTimeMillis() }
-        var t = cands.filter { it.status == Status.WAITING && it.note.contains("Tallaabooyinka USSD") }.maxByOrNull { it.updated }
+        var t = cands.filter { it.status == Status.WAITING && it.note.hasAny("Tallaabooyinka USSD", "USSD steps") }.maxByOrNull { it.updated }
         if (t == null && cands.isEmpty()) {
             // SMS-ku number ma laha (tusaale magaca macmiilka oo keliya) → lacagta ku beeg, 10 daqiiqo gudahood, hal dalab oo keliya
             val amt = SmsParser.parse(Prefs(ctx), body).first?.amount
                 ?: Regex("(?i)(?:\\$|usd)\\s?([0-9]+(?:[.,][0-9]+)?)").find(body)?.groupValues?.get(1)?.replace(",", ".")?.toDoubleOrNull()
             if (amt != null && amt > 0) {
                 val near = db.txns(Status.WAITING, 50).filter {
-                    it.updated >= System.currentTimeMillis() - 10 * 60_000L && it.note.contains("Tallaabooyinka USSD") &&
+                    it.updated >= System.currentTimeMillis() - 10 * 60_000L && it.note.hasAny("Tallaabooyinka USSD", "USSD steps") &&
                         (kotlin.math.abs(it.amount - amt) < 0.001 || it.bundleId?.let { b -> db.bundle(b)?.price }?.let { p -> kotlin.math.abs(p - amt) < 0.001 } == true)
                 }
                 if (near.size == 1) t = near[0]
             }
         }
-        if (t == null) return if (cands.isNotEmpty()) "Xaqiijin SMS: ${cands.first().phone} (wali waa la dirayaa)" else null
-        db.update(t.id, Status.DONE, "✅ Shirkadda ayaa SMS ku xaqiijisay:\n$body\n\n— hore —\n${t.note}")
+        if (t == null) return if (cands.isNotEmpty()) "Confirmation SMS: ${cands.first().phone} (still sending)" else null
+        db.update(t.id, Status.DONE, "✅ The operator confirmed by SMS:\n$body\n\n— earlier —\n${t.note}")
         t.bundleId?.let { db.bundle(it) }?.operator?.let { op -> try { Balance.fromSms(ctx, op, body) } catch (_: Exception) {} }
         Audit.log(Prefs(ctx), "xaqiijin:sms", "${t.phone} $${fmt(t.amount)}")
         SyncManager.syncSoon(ctx)
-        return "Xaqiijin: ${t.phone} → Waa la diray ✅"
+        return "Xaqiijin: ${t.phone} → Sent ✅"
     }
 
     /** "Haraagaagu waa USD1.78" / "Your balance is $5" → haraaga wallet-ka (xisaabta dashboard-ka). */
@@ -104,15 +104,15 @@ object Incoming {
 
     /** Habka kirada: taleefanka superadmin-ka — lacagta dukaamada (EVC…) → portal-ka ayaa kirada kordhinaya. */
     private fun rentSms(ctx: Context, prefs: Prefs, address: String, body: String): String {
-        if (!SmsParser.senderTrusted(prefs, address)) return "La iska dhaafay: '$address' ma aha operator la aamini karo"
-        if (!SmsParser.isPaymentSms(prefs, body)) return "La iska dhaafay: SMS-ku ma aha lacag la helay"
+        if (!SmsParser.senderTrusted(prefs, address)) return "Ignored: '$address' is not a trusted operator"
+        if (!SmsParser.isPaymentSms(prefs, body)) return "Ignored: the SMS is not a received payment"
         val (p, err) = SmsParser.parse(prefs, body)
-        if (p == null) return "Kiro: SMS lama fahmin — $err"
+        if (p == null) return "Rental: SMS not understood — $err"
         val arr = try { org.json.JSONArray(prefs.pendingRent) } catch (e: Exception) { org.json.JSONArray() }
         arr.put(org.json.JSONObject().put("payer", p.phone).put("amount", p.amount).put("txid", p.txid).put("sms", body.take(300)))
         prefs.pendingRent = arr.toString()
         SyncManager.syncNow(ctx)
-        return "Kiro: $${fmt(p.amount)} ka timid ${p.phone} → portal-ka ayaa loo diray"
+        return "Rental: $${fmt(p.amount)} ka timid ${p.phone} → sent to the portal"
     }
 
     data class Decision(val bundle: Xirmo?, val dataPhone: String, val status: String, val note: String)
@@ -125,12 +125,12 @@ object Incoming {
         simBalance(ctx, prefs, address, body, simName)
         // SMS-ka shirkadda ee xaqiijinaya in xirmadu/lacagtu baxday → dalabka Waiting-ka ku jira "Waa la diray ✅"
         confirmSent(ctx, address, body)?.let { return it }
-        if (prefs.deviceRole == "send") return "La iska dhaafay: taleefankan wuxuu diraa xirmada oo keliya"
+        if (prefs.deviceRole == "send") return "Ignored: this phone only sends bundles"
 
         REG.find(body.trim())?.let { m -> return register(ctx, address, m.groupValues[2]) }
 
-        if (!SmsParser.senderTrusted(prefs, address)) return "La iska dhaafay: '$address' ma aha operator la aamini karo"
-        if (!SmsParser.isPaymentSms(prefs, body)) return "La iska dhaafay: SMS-ku ma aha lacag la helay"
+        if (!SmsParser.senderTrusted(prefs, address)) return "Ignored: '$address' is not a trusted operator"
+        if (!SmsParser.isPaymentSms(prefs, body)) return "Ignored: the SMS is not a received payment"
 
         val db = Db.get(ctx)
         val (p, err) = SmsParser.parse(prefs, body)
@@ -139,7 +139,7 @@ object Incoming {
                 "H" + SmsParser.sha1(body).take(16), "", 0.0, null,
                 Status.WAITING, "SMS not fully understood: $err", body
             )
-            if (id != -1L) Notif.waiting(ctx, "SMS lama fahmin — gacanta ku hubi")
+            if (id != -1L) Notif.waiting(ctx, "SMS not understood — check manually")
             return "Waiting list: $err"
         }
 
@@ -147,7 +147,7 @@ object Incoming {
         val note = listOf(if (simName.isNotBlank()) "Received on $simName" else "", d.note)
             .filter { it.isNotBlank() }.joinToString(" • ")
         val id = db.insertTxn(p.txid, d.dataPhone, p.amount, d.bundle?.id, d.status, note, body, payer = p.phone)
-        if (id == -1L) return "La iska dhaafay: transaction ${p.txid} horey ayaa loo diiwaangeliyay"
+        if (id == -1L) return "Ignored: transaction ${p.txid} was already recorded"
         Sounds.cash(ctx)
         SyncManager.syncSoon(ctx)
 
@@ -158,11 +158,11 @@ object Incoming {
             }
             Status.FORWARD -> {
                 SyncManager.syncNow(ctx)
-                "Loo gudbiyay taleefanka diraya: ${d.bundle!!.name} → ${d.dataPhone}"
+                "Forwarded to the sending phone: ${d.bundle!!.name} → ${d.dataPhone}"
             }
             else -> {
                 QueueManager.kick(ctx)
-                "Safka ayuu galay: ${d.bundle!!.name} → ${d.dataPhone}"
+                "Added to the queue: ${d.bundle!!.name} → ${d.dataPhone}"
             }
         }
     }
@@ -252,7 +252,7 @@ object Incoming {
      */
     /** Waiting reasons that saving the customer can fix. Never re-sends a payment a USSD was already tried for. */
     private fun fixableByCustomer(note: String): Boolean {
-        if (note.contains("Tallaabooyinka USSD") || note.contains("— hore —")) return false
+        if (note.hasAny("Tallaabooyinka USSD", "USSD steps") || note.hasAny("— hore —", "— earlier —")) return false
         return note.contains("👤") || note.contains("is unknown — add it in Customers") ||
             note.contains("bundles have this price") || note.contains("No bundle costs")
     }
@@ -266,7 +266,7 @@ object Incoming {
         var moved = 0
         for (t in db.txns(Status.WAITING, 200)) {
             if (t.created < since || !t.note.contains("App is locked")) continue
-            if (t.note.contains("Tallaabooyinka USSD") || t.note.contains("— hore —")) continue
+            if (t.note.hasAny("Tallaabooyinka USSD", "USSD steps") || t.note.hasAny("— hore —", "— earlier —")) continue
             val payer = t.payer.ifBlank { t.phone }
             if (payer.isBlank()) continue
             val d = decide(ctx, prefs, db, payer, t.amount)
@@ -302,9 +302,9 @@ object Incoming {
         val data = SmsParser.normalizePhone(prefs, sender)
         val payer = SmsParser.normalizePhone(prefs, payerRaw)
         if (data.length < 9 || payer.length < 9) return "REG: number khaldan"
-        if (db.customerFor(payer) != null) return "REG: $payer horey ayaa loo diiwaangeliyay (lama beddelin)"
+        if (db.customerFor(payer) != null) return "REG: $payer was already registered (not changed)"
         val waiting = db.waitingFrom(payer, System.currentTimeMillis() - DAY)
-        if (waiting.isEmpty()) return "REG: lacag sugaysa oo ka timid $payer ma jirto — lama aqbalin"
+        if (waiting.isEmpty()) return "REG: waiting payment from $payer doesn't exist — not accepted"
 
         db.saveCustomer(Customer(payer, data, "SMS REG"))
         prefs.pendingCustomers = (prefs.pendingCustomers.split(";").filter { it.isNotBlank() } + "$payer:$data").joinToString(";")
@@ -316,7 +316,7 @@ object Incoming {
         }
         QueueManager.kick(ctx)
         SyncManager.syncSoon(ctx)
-        return "REG: $payer → $data • $queued dalab ayaa la diray"
+        return "REG: $payer → $data • $queued orders sent"
     }
 }
 

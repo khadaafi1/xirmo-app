@@ -26,7 +26,7 @@ fun MainActivity.decide(t: Txn) {
     val prefs = Prefs(this)
     val all = db.bundles(true)
     val payer = t.payer.ifBlank { t.phone }
-    val retry = t.attempts > 0 || t.note.contains("Fashil") || t.note.contains("lama hubin") || t.note.contains("Jawaabta:")
+    val retry = t.attempts > 0 || t.note.hasAny("Fashil", "Failed") || t.note.hasAny("lama hubin", "unconfirmed") || t.note.hasAny("Jawaabta:", "Reply:")
     val cust = db.customerFor(SmsParser.normalizePhone(prefs, payer))
     var sendTo = cust?.dataPhone ?: t.phone.ifBlank { payer }
     fun spaced(p: String) = if (p.length == 9 && p.all { it.isDigit() }) p.chunked(3).joinToString(" ") else p
@@ -173,7 +173,7 @@ fun MainActivity.decide(t: Txn) {
     two.addView(grey("Reject") {
         MaterialAlertDialogBuilder(this).setTitle("Reject this payment?").setMessage("No bundle is sent and the money is not returned automatically.")
             .setPositiveButton("Reject") { _, _ ->
-                db.update(t.id, Status.REJECTED, "Dealer ayaa celiyay"); Audit.log(prefs, "celi", "$payer $${fmt(t.amount)}"); after()
+                db.update(t.id, Status.REJECTED, "Rejected by dealer"); Audit.log(prefs, "celi", "$payer $${fmt(t.amount)}"); after()
             }.setNegativeButton("Cancel", null).show()
     }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginEnd = dp(5) })
     two.addView(grey("Refund") {
@@ -183,7 +183,7 @@ fun MainActivity.decide(t: Txn) {
         else MaterialAlertDialogBuilder(this).setTitle("Refund $${fmt(t.amount)} to ${spaced(payer)}?")
             .setMessage("The money goes back from the wallet it came in on: ${Refund.origin(this, t)} — ${pick!!.first.operator}" + (pick.second?.let { " (SIM ${it + 1})" } ?: "") + ", with your PIN. Check the number and amount.")
             .setPositiveButton("Refund") { _, _ ->
-                db.update(t.id, Status.REFUND_QUEUED, "Dealer: lacag celin"); Audit.log(prefs, "celi+lacag", "$payer $${fmt(t.amount)}"); after()
+                db.update(t.id, Status.REFUND_QUEUED, "Dealer: refund"); Audit.log(prefs, "celi+lacag", "$payer $${fmt(t.amount)}"); after()
             }.setNegativeButton("Cancel", null).show()
     }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginStart = dp(5) })
 
@@ -199,7 +199,7 @@ fun MainActivity.decide(t: Txn) {
                     if (retry) db.bumpAttempts(t.id)
                     val doReg = canReg && sw.isChecked
                     if (doReg) registerCustomer(SmsParser.normalizePhone(prefs, payer), num, b.id)
-                    db.update(t.id, Status.sendStatus(prefs), if (retry) "Dealer: dib ayaa loo diray (retry)" else "Dealer ayaa ansixiyay", b.id, num)
+                    db.update(t.id, Status.sendStatus(prefs), if (retry) "Dealer: resent (retry)" else "Approved by dealer", b.id, num)
                     Audit.log(prefs, if (retry) "retry" else "dir", "$payer $${fmt(t.amount)} → $num (${b.name})")
                     if (doReg) try { Incoming.recheckUnregistered(this) } catch (_: Exception) {}
                     after()

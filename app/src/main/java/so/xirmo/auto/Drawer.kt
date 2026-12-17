@@ -51,7 +51,7 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
     chip("v${Config.APP_VERSION}", alpha(C.WHITE, 40), C.WHITE)
     val left = License.daysLeft(prefs)
-    if (prefs.licenseExpires > 0) chip("Kiro: $left maalmood", if (left <= 30) C.ACCENT else alpha(C.WHITE, 40), if (left <= 30) C.WHITE else C.WHITE)
+    if (prefs.licenseExpires > 0) chip("Rental: $left days", if (left <= 30) C.ACCENT else alpha(C.WHITE, 40), if (left <= 30) C.WHITE else C.WHITE)
     if (Updater.available(prefs)) chip("Update ✦", C.WHITE, C.PRIMARY)
 
     // ---------- Shay (item) ----------
@@ -85,21 +85,21 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
         letterSpacing = 0.08f; setPadding(dp(28), dp(18), 0, dp(6))
     }
 
-    label("Bogagga")
+    label("Pages")
     val t = currentTab
     item(R.drawable.ic_dashboard, "Dashboard", t == R.id.nav_dashboard) { selectTab(R.id.nav_dashboard) }
     item(R.drawable.ic_hourglass, "Waiting list", t == R.id.nav_waiting, db.count(Status.WAITING)) { selectTab(R.id.nav_waiting) }
     item(R.drawable.ic_history, "Taariikhda", t == R.id.nav_history) { selectTab(R.id.nav_history) }
-    item(R.drawable.ic_tag, "Xirmooyinka", t == R.id.nav_bundles, db.bundles(true).size) { selectTab(R.id.nav_bundles) }
+    item(R.drawable.ic_tag, "Bundles", t == R.id.nav_bundles, db.bundles(true).size) { selectTab(R.id.nav_bundles) }
     item(R.drawable.ic_people, "Macaamiisha", t == R.id.nav_customers, db.customerCount()) { selectTab(R.id.nav_customers) }
     if (prefs.can("billing")) item(R.drawable.ic_money, "Billing", t == R.id.nav_billing) { selectTab(R.id.nav_billing) }
 
-    label("Ficil degdeg ah")
-    if (prefs.can("send")) item(R.drawable.ic_send, "Dir xirmo gacanta") { manualSend() }
-    if (prefs.userRole == "admin" && prefs.can("b_add")) item(R.drawable.ic_add, "Xirmo cusub") { editBundle(null) }
-    item(R.drawable.ic_money, "Hubi haraaga") {
+    label("Quick actions")
+    if (prefs.can("send")) item(R.drawable.ic_send, "Send bundle manually") { manualSend() }
+    if (prefs.userRole == "admin" && prefs.can("b_add")) item(R.drawable.ic_add, "New bundle") { editBundle(null) }
+    item(R.drawable.ic_money, "Check balance") {
         Balance.forceAll(this)
-        android.widget.Toast.makeText(this, L("Haraaga waa la hubinayaa…"), android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, L("Checking balance…"), android.widget.Toast.LENGTH_SHORT).show()
     }
 
     if (prefs.deviceRole != "receive") {
@@ -121,19 +121,19 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
             .setPadding(dp(28), dp(2), dp(20), 0)
     }
 
-    label("Qalabka")
+    label("Tools")
     item(R.drawable.ic_settings, "Settings") { startActivity(Intent(this, SettingsActivity::class.java)) }
     item(R.drawable.ic_check, "Setup check" + Health.problems(this).size.let { if (it > 0) "  ⚠ $it" else "" }) { startActivity(Intent(this, PermissionsActivity::class.java)) }
     item(R.drawable.ic_download, "Check update") { Updater.check(this) }
-    item(R.drawable.ic_info, "Caawimaad / La xiriir") {
+    item(R.drawable.ic_info, "Help / Contact") {
         MaterialAlertDialogBuilder(this)
             .setTitle("Xirmo Data ${Config.APP_VERSION}")
             .setIcon(R.drawable.ic_info)
             .setMessage(
-                "• Lacagta (EVC, eDahab, MyCash…) SMS ahaan ayay timaadaa → xirmada si toos ah ayaa loo diraa.\n" +
-                    "• Lacag aan xirmo u diiwaan gashnayn → Waiting list.\n" +
+                "• Payments (EVC, eDahab, MyCash…) arrive by SMS → the bundle is sent automatically.\n" +
+                    "• Payment with no matching bundle → Waiting list.\n" +
                     "• USSD: {phone} {pin} {amount} {amount*}\n\n" +
-                    (if (prefs.contact.isNotBlank()) "La xiriir: ${prefs.contact}" else "La xiriir maamulaha (superadmin).") +
+                    (if (prefs.contact.isNotBlank()) "Contact: ${prefs.contact}" else "Contact the administrator (superadmin).") +
                     "\n\nDeveloped by ${Config.DEVELOPER}\n${Config.DEVELOPER_URL}"
             )
             .setPositiveButton("OK", null)
@@ -144,16 +144,16 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
 
     col.addView(android.view.View(this).apply { setBackgroundColor(C.BORDER) },
         LinearLayout.LayoutParams(MATCH, dp(1)).apply { setMargins(dp(24), dp(14), dp(24), dp(6)) })
-    item(R.drawable.ic_logout, "Ka bax (logout)", danger = true) {
+    item(R.drawable.ic_logout, "Log out)", danger = true) {
         val wipe = android.widget.CheckBox(this).apply {
-            text = L("Sidoo kale tirtir PIN-ka (taleefanka qof kale ayaan siinayaa)")
+            text = L("Also delete the PIN (I'm giving this phone to someone else)")
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), 0); addView(wipe) }
         MaterialAlertDialogBuilder(this)
-            .setTitle("Ka bax?")
+            .setTitle("Log out?")
             .setMessage(if (prefs.deviceKey.isNotBlank()) "This phone keeps sending bundles and reporting to the portal. Only the admin can stop it (Portal → Phones → Remove).\n\n🔐 PINs and settings stay on this phone."
-                else "🔐 PIN-ka iyo settings-ka taleefankan way sii kaydsanaanayaan — marka aad mar kale gasho dib uma gelinaysid.\n\nPortal-ka lama isku xiri doono ilaa aad mar kale gasho.")
+                else "🔐 The PIN and settings on this phone are kept — you won't need to re-enter them when you log in again.\n\nThe portal won't be synced until you log in againo.")
             .setView(box)
             .setPositiveButton("Ka bax") { _, _ ->
                 if (wipe.isChecked) prefs.clearPin()
@@ -162,7 +162,7 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
-            .setNegativeButton("Maya", null).show()
+            .setNegativeButton("No", null).show()
     }
     col.text("Xirmo Data • ${Config.APP_VERSION}", 11f, color = C.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, 0) }
     col.text("Developed by ${Config.DEVELOPER}", 11f, bold = true, color = C.PRIMARY).apply {

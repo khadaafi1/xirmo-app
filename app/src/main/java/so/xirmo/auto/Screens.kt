@@ -30,7 +30,7 @@ fun monthStart(): Long = Calendar.getInstance().apply {
     set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
 }.timeInMillis
 
-private val somaliDays = listOf("Axd", "Isn", "Tal", "Arb", "Kha", "Jim", "Sab")
+private val somaliDays = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 fun dayName(t: Long): String =
     somaliDays[Calendar.getInstance().apply { timeInMillis = t }.get(Calendar.DAY_OF_WEEK) - 1]
 
@@ -42,8 +42,8 @@ fun statusStyle(s: String): Triple<Int, Int, String> = when (s) {
     Status.SENDING -> Triple(R.drawable.ic_send, C.INFO, "Dirid…")
     Status.REJECTED -> Triple(R.drawable.ic_error, C.DANGER, "Not sent")
     Status.FORWARD -> Triple(R.drawable.ic_send, C.PURPLE, "La gudbiyay")
-    Status.REFUND_QUEUED, Status.REFUNDING -> Triple(R.drawable.ic_history, C.PURPLE, "Celin…")
-    Status.REFUNDED -> Triple(R.drawable.ic_money, C.INFO, "Lacag la celiyay")
+    Status.REFUND_QUEUED, Status.REFUNDING -> Triple(R.drawable.ic_history, C.PURPLE, "Refunding…")
+    Status.REFUNDED -> Triple(R.drawable.ic_money, C.INFO, "Refunded")
     else -> Triple(R.drawable.ic_sms, C.MUTED, s)
 }
 
@@ -52,7 +52,7 @@ fun statusStyle(s: String): Triple<Int, Int, String> = when (s) {
 /** Long technical notes → one short line a dealer understands. */
 fun plainReason(note: String, amount: Double = 0.0): String {
     telecomReply(note).takeIf { it.isNotBlank() }?.let { return "Not sent: " + it.take(70) }
-    val n = note.substringBefore("— Tallaabooyinka").substringBefore("\n\n— hore —").trim()
+    val n = note.substringBefore("— Tallaabooyinka").substringBefore("— USSD steps").substringBefore("\n\n— hore —").substringBefore("\n\n— earlier —").trim()
     Regex("(\\d+) bundles have this price \\(\\$([0-9.]+)\\)").find(n)?.let { return "${it.groupValues[1]} bundles cost $${it.groupValues[2]} — choose one" }
     if (n.contains("Customer not registered")) return "New customer — register & send"
     Regex("Number (\\d+) is (\\w+) but the bundle is (\\w+)").find(n)?.let { return "Number is ${it.groupValues[2]}, bundle is ${it.groupValues[3]} — check" }
@@ -61,7 +61,7 @@ fun plainReason(note: String, amount: Double = 0.0): String {
     if (n.contains("USSD service is off")) return "USSD service is off on the phone — Setup check"
     Regex("No bundle costs \\$([0-9.]+)").find(n)?.let { return "No bundle costs $${it.groupValues[1]}" }
     if (n.contains("Possible duplicate")) return "Possible duplicate — same bundle just sent"
-    if (n.contains("balance is low") || n.contains("Haraag")) return "SIM balance is low — top up"
+    if (n.contains("balance is low") || n.hasAny("Haraag", "balance is low")) return "SIM balance is low — top up"
     if (n.contains("PIN")) return n.substringBefore("\n").take(70)
     if (n.contains("blacklisted")) return "Blacklisted number — decide"
     if (n.contains("limit")) return "Daily limit reached — check"
@@ -69,11 +69,11 @@ fun plainReason(note: String, amount: Double = 0.0): String {
 }
 
 /** Waiting because the telecom answered with an error (not just a choice to make). */
-fun failedSend(t: Txn): Boolean = t.status == Status.WAITING && (t.note.contains("Jawaabta:") || t.note.startsWith("Fashil") || t.attempts > 0)
+fun failedSend(t: Txn): Boolean = t.status == Status.WAITING && (t.note.hasAny("Jawaabta:", "Reply:") || t.note.startsAny("Fashil", "Failed") || t.attempts > 0)
 
 /** The telecom's own reply, e.g. "No subscriber found". */
 fun telecomReply(note: String): String =
-    note.substringAfter("Jawaabta:", "").ifBlank { note.substringAfter("akhri jawaabta:", "") }
+    note.substringAfter("Reply:", "").ifBlank { note.substringAfter("Jawaabta:", "") }.ifBlank { note.substringAfter("read the reply:", "") }.ifBlank { note.substringAfter("akhri jawaabta:", "") }
         .substringBefore("— Tallaabooyinka").trim().lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
 
 fun MainActivity.buildDashboard(col: LinearLayout) {
@@ -157,8 +157,8 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         w.row().apply {
             icon(R.drawable.ic_calendar, C.WARNING, 32)
             text(
-                "Kirada app-ku waxay dhacaysaa $left maalmood kadib (${DateFormat.format("dd/MM/yyyy", prefs.licenseExpires)})." +
-                    (if (prefs.contact.isNotBlank()) " La xiriir: ${prefs.contact}" else ""),
+                "App rental expires $left days from now (${DateFormat.format("dd/MM/yyyy", prefs.licenseExpires)})." +
+                    (if (prefs.contact.isNotBlank()) " Contact: ${prefs.contact}" else ""),
                 13f, bold = true
             ).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         }
@@ -376,23 +376,23 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         val refd = db.txns(Status.REFUNDED, 500).count { it.created >= today }
         val (wSum0, wCount0) = db.doneBetween(dayStart(-6), Long.MAX_VALUE)
         val (mSum0, mCount0) = db.doneBetween(monthStart(), Long.MAX_VALUE)
-        col.sectionTitle("Maanta")
+        col.sectionTitle("Today")
         col.metricGrid(listOf(
-            Metric(R.drawable.ic_money, "Lacag la helay", "$inCount0", "$" + "%.2f".format(inSum0) + " maanta", 0xFF2563EB.toInt()) { selectTab(R.id.nav_history) },
-            Metric(R.drawable.ic_check, "Xirmo la diray", "$todayCount", "$" + "%.2f".format(todaySum) + " maanta", 0xFF10B981.toInt()) { selectTab(R.id.nav_history) },
-            Metric(R.drawable.ic_hourglass, "Waiting", "${db.count(Status.WAITING)}", "sugaya go'aan", 0xFFF59E0B.toInt()) { selectTab(R.id.nav_waiting) },
-            Metric(R.drawable.ic_queue, "Safka", "${db.count(Status.QUEUED) + db.count(Status.SENDING)}", "la dirayo hadda", 0xFF6366F1.toInt()),
-            Metric(R.drawable.ic_warning, "La celiyay", "$rej", "lacag celin: $refd", 0xFFF43F5E.toInt()) { selectTab(R.id.nav_history) },
-            Metric(R.drawable.ic_people, "Macaamiil", "${db.customerGroups().size}", "diiwaan gashan", 0xFFA855F7.toInt()) { selectTab(R.id.nav_customers) },
-            Metric(R.drawable.ic_trending, "7 maalmood", "$" + "%.2f".format(wSum0), "$wCount0 xirmo", 0xFF14B8A6.toInt()),
-            Metric(R.drawable.ic_calendar, "Bishan", "$" + "%.2f".format(mSum0), "$mCount0 xirmo", 0xFF1E3A8A.toInt())
+            Metric(R.drawable.ic_money, "Payment received", "$inCount0", "$" + "%.2f".format(inSum0) + " today", 0xFF2563EB.toInt()) { selectTab(R.id.nav_history) },
+            Metric(R.drawable.ic_check, "Bundle sent", "$todayCount", "$" + "%.2f".format(todaySum) + " today", 0xFF10B981.toInt()) { selectTab(R.id.nav_history) },
+            Metric(R.drawable.ic_hourglass, "Waiting", "${db.count(Status.WAITING)}", "awaiting decision", 0xFFF59E0B.toInt()) { selectTab(R.id.nav_waiting) },
+            Metric(R.drawable.ic_queue, "Queue", "${db.count(Status.QUEUED) + db.count(Status.SENDING)}", "sending now", 0xFF6366F1.toInt()),
+            Metric(R.drawable.ic_warning, "Rejected", "$rej", "refund: $refd", 0xFFF43F5E.toInt()) { selectTab(R.id.nav_history) },
+            Metric(R.drawable.ic_people, "Customers", "${db.customerGroups().size}", "registered", 0xFFA855F7.toInt()) { selectTab(R.id.nav_customers) },
+            Metric(R.drawable.ic_trending, "7 days", "$" + "%.2f".format(wSum0), "$wCount0 bundles", 0xFF14B8A6.toInt()),
+            Metric(R.drawable.ic_calendar, "This month", "$" + "%.2f".format(mSum0), "$mCount0 bundles", 0xFF1E3A8A.toInt())
         ))
     }
 
     // --- Iibka shirkad kasta (maanta) ---
     val byOp = db.doneByOperator(today)
     if (byOp.isNotEmpty()) {
-        col.sectionTitle("Iibka shirkad kasta")
+        col.sectionTitle("Sales per operator")
         val oc = col.card()
         val mx = byOp.maxOf { it.third }.coerceAtLeast(0.01)
         byOp.forEachIndexed { i, (op, n, sum) ->
@@ -414,7 +414,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             bar.addView(View(this).apply { background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(5f); setColor(OpLogo.color(prefs, op)) } },
                 LinearLayout.LayoutParams(0, MATCH, k))
             if (k < 1f) bar.addView(View(this), LinearLayout.LayoutParams(0, MATCH, 1f - k))
-            t.text("$n xirmo", 11.5f, color = C.MUTED)
+            t.text("$n bundles", 11.5f, color = C.MUTED)
         }
     }
 
@@ -427,8 +427,8 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         val x = col.card()
         x.row().apply {
             icon(R.drawable.ic_trending, C.PRIMARY, 38)
-            text("Xisaabta maanta: lacag ↔ data", 15f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-            pill(if (kotlin.math.abs(diff) < 0.01) "✓ Way isku dheelli tiran yihiin" else "⚠ Faraq $" + fmt(diff),
+            text("Today's balance: money ↔ data", 15f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            pill(if (kotlin.math.abs(diff) < 0.01) "✓ Balanced" else "⚠ Faraq $" + fmt(diff),
                 if (kotlin.math.abs(diff) < 0.01) C.SUCCESS else C.WARNING)
         }
         fun line(a: String, b: String, c: Int = C.TEXT) = x.row().apply {
@@ -436,21 +436,21 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             text(a, 13f, color = C.MUTED).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
             text(b, 14f, bold = true, color = c)
         }
-        line("💵 Lacag la helay (EVC/MyCash) • $inCount", "$" + fmt(inSum))
-        line("📶 Data la diray (iib)", "$" + fmt(todaySum), C.PRIMARY)
+        line("💵 Payment received (EVC/MyCash) • $inCount", "$" + fmt(inSum))
+        line("📶 Data sent (iib)", "$" + fmt(todaySum), C.PRIMARY)
         line("🏷 Kharashka data-da (qiimaha iibsiga)", "$" + fmt(cost))
-        line("⏳ Waiting (lama dirin weli)", "$" + fmt(waitSum), C.WARNING)
-        line("📈 Faa'iido", "$" + fmt(todaySum - cost), C.SUCCESS)
+        line("⏳ Waiting (not sent yet)", "$" + fmt(waitSum), C.WARNING)
+        line("📈 Profit", "$" + fmt(todaySum - cost), C.SUCCESS)
         // Haraaga: wallet-ka (SMS-ka ugu dambeeyay) iyo SIM-ka data-da (hubinta haraaga)
         val w = try { org.json.JSONObject(prefs.wallets) } catch (e: Exception) { org.json.JSONObject() }
         val bl = Balance.list(prefs)
         if (w.length() > 0 || bl.isNotEmpty()) {
-            x.text("Haraaga hadda", 13f, bold = true).setPadding(0, dp(12), 0, 0)
+            x.text("Balance now", 13f, bold = true).setPadding(0, dp(12), 0, 0)
             w.keys().forEach { k -> val o = w.getJSONObject(k)
                 line("💳 $k (wallet)", "$" + fmt(o.optDouble("v")) + "  •  " + DateFormat.format("HH:mm", o.optLong("t"))) }
             bl.forEach { (op, v, low) -> line("📶 $op (data/airtime SIM)", v, if (low) C.DANGER else C.TEXT) }
         }
-        if (kotlin.math.abs(diff) >= 0.01) x.text("Faraqa = lacag la helay − data la diray − waiting. Hubi Taariikhda (la celiyay / safka).", 11.5f, color = C.MUTED)
+        if (kotlin.math.abs(diff) >= 0.01) x.text("Difference = received − data sent − waiting. Check History (rejected / queue).", 11.5f, color = C.MUTED)
             .setPadding(0, dp(8), 0, 0)
     }
 
@@ -458,9 +458,9 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     val shop = db.bundles(true)
     if (shop.isNotEmpty()) {
         val hdr = col.row()
-        hdr.text("Xirmooyinka", 17f, bold = true).apply { setPadding(dp(4), dp(8), 0, dp(10)) }
+        hdr.text("Bundles", 17f, bold = true).apply { setPadding(dp(4), dp(8), 0, dp(10)) }
             .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-        hdr.text("Eeg dhammaan ›", 13f, bold = true, color = C.PRIMARY).setOnClickListener { selectTab(R.id.nav_bundles) }
+        hdr.text("View all ›", 13f, bold = true, color = C.PRIMARY).setOnClickListener { selectTab(R.id.nav_bundles) }
         shop.take(4).chunked(2).forEach { pair ->
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -477,10 +477,10 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         val u = col.card(bg = alpha(C.INFO, 26), stroke = false)
         u.row().apply {
             icon(R.drawable.ic_send, C.INFO, 38)
-            text("Nooc cusub: ${Updater.latestVersion(prefs)} (hadda ${Config.APP_VERSION})", 14f, bold = true)
+            text("New version: ${Updater.latestVersion(prefs)} (now ${Config.APP_VERSION})", 14f, bold = true)
                 .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         }
-        u.button("Cusboonaysii hadda", R.drawable.ic_send) { Updater.start(this) }
+        u.button("Update now", R.drawable.ic_send) { Updater.start(this) }
     }
 
     // (haraaga SIM-yada → card-yo hero-ga hoostiisa: balanceCards)
@@ -490,7 +490,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         val arr = try { org.json.JSONArray(prefs.devicesJson) } catch (e: Exception) { org.json.JSONArray() }
         if (arr.length() > 0) {
             val hh = col.row().apply { setPadding(dp(2), dp(16), 0, dp(8)) }
-            hh.text("TALEEFANNADA  (${arr.length()})", 12.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f }
+            hh.text("PHONES  (${arr.length()})", 12.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f }
             for (i in 0 until arr.length()) {
                 val d = arr.getJSONObject(i)
                 val ago = System.currentTimeMillis() - d.optLong("lastSeen")
@@ -498,8 +498,8 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
                 accentCard(col, if (on) C.SUCCESS else C.MUTED) { c ->
                     val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                     c.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
-                    t.text(d.optString("model").ifBlank { d.optString("device").take(8) } + if (d.optBoolean("me")) "  (kan)" else "", 15f, bold = true)
-                    t.text(d.optString("username") + "  •  " + when (d.optString("role")) { "receive" -> "Qaata lacagta"; "send" -> "Dira xirmada"; else -> "Qaata + dira" }, 12f, color = C.MUTED)
+                    t.text(d.optString("model").ifBlank { d.optString("device").take(8) } + if (d.optBoolean("me")) "  (this)" else "", 15f, bold = true)
+                    t.text(d.optString("username") + "  •  " + when (d.optString("role")) { "receive" -> "Receives payments"; "send" -> "Sends bundles"; else -> "Receive + send" }, 12f, color = C.MUTED)
                     val b = d.optInt("battery", -1)
                     val r2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0) }
                     t.addView(r2)
@@ -521,13 +521,13 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             icon(R.drawable.ic_check, C.SUCCESS, 42)
             val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
-            t.text("Nidaamku wuu shaqeynayaa", 15f, bold = true)
-            t.text("SMS-ka iyo USSD-ga si automatic ah ayaa loo maamulayaa", 12f, color = C.MUTED)
+            t.text("System is running", 15f, bold = true)
+            t.text("SMS and USSD are handled automatically", 12f, color = C.MUTED)
         }
     } else {
         st.row().apply {
             icon(R.drawable.ic_warning, C.WARNING, 42)
-            text("${problems.size} arrimood ayaa u baahan in la saxo", 15f, bold = true)
+            text("${problems.size} issues need fixing", 15f, bold = true)
         }
         problems.forEach { (label, action) -> st.button(label, outlined = true) { action() } }
     }
@@ -537,22 +537,22 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         icon(R.drawable.ic_sms, if (ok) C.SUCCESS else C.WARNING, 28)
         text(
             if (prefs.lastSyncOk > 0) "Portal: ${prefs.userName}  •  sync ${DateFormat.format("HH:mm:ss", prefs.lastSyncOk)}"
-            else "Portal: weli lama isku xirin…",
+            else "Portal: not connected yet…",
             12f, color = C.MUTED
         )
     }
 
     // --- Jaantuska ---
-    col.sectionTitle("Iibka 7-dii maalmood")
+    col.sectionTitle("Sales, last 7 days")
     val ch = col.card()
     val values = (6 downTo 0).map { db.doneBetween(dayStart(-it), dayStart(-it + 1)).first }
-    val labels = (6 downTo 0).map { if (it == 0) "Maanta" else dayName(dayStart(-it)) }
+    val labels = (6 downTo 0).map { if (it == 0) "Today" else dayName(dayStart(-it)) }
     ch.addView(BarChartView(this, values, labels))
 
     // --- Xirmooyinka ugu iibka badan ---
     val top = db.topBundles(dayStart(-29))
     if (top.isNotEmpty()) {
-        col.sectionTitle("Xirmooyinka ugu iibka badan (30 maalmood)")
+        col.sectionTitle("Top selling bundles (30 days)")
         val tc = col.card()
         top.forEachIndexed { i, (name, count, sum) ->
             if (i > 0) tc.divider()
@@ -561,18 +561,18 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
                 val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
                 addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
                 t.text(name, 15f, bold = true)
-                t.text("$count jeer", 12f, color = C.MUTED)
+                t.text("$count times", 12f, color = C.MUTED)
                 text("$" + fmt(sum), 16f, bold = true, color = C.PRIMARY)
             }
         }
     }
 
     // --- Dhaqdhaqaaqii ugu dambeeyay ---
-    col.sectionTitle("Dhaqdhaqaaqii ugu dambeeyay")
+    col.sectionTitle("Recent activity")
     val recent = db.txns(null, 5)
     val rc = col.card()
     if (recent.isEmpty()) {
-        rc.text("Weli wax lama diiwaan gelin. Marka macmiil lacag soo diro, halkan ayay ka muuqan doontaa.", 14f, color = C.MUTED)
+        rc.text("Nothing recorded yet. When a customer pays, it will show up here.", 14f, color = C.MUTED)
     } else {
         val names = db.bundles().associateBy({ it.id }, { it.name })
         recent.forEachIndexed { i, t ->
@@ -581,7 +581,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
                 if (t.status == Status.WAITING) decide(t) else details(t, names)
             }
         }
-        rc.button("Eeg dhammaan", outlined = true) { selectTab(R.id.nav_history) }
+        rc.button("View all", outlined = true) { selectTab(R.id.nav_history) }
     }
 }
 
@@ -646,9 +646,9 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
 
     val list = db.txns(if (waiting) Status.WAITING else historyFilter)
     if (list.isEmpty()) {
-        if (waiting) col.emptyState(R.drawable.ic_check, "Waiting list-ku waa madhan yahay",
-            "Lacag kasta oo aan xirmo ku beegnayn halkan ayay imaan doontaa si aad go'aan uga gaarto.")
-        else col.emptyState(R.drawable.ic_history, "Wax lama helin", "Weli dhaqdhaqaaq kuma jiro qaybtan.")
+        if (waiting) col.emptyState(R.drawable.ic_check, "The waiting list is empty",
+            "Any payment without a matching bundle comes here for your decision.")
+        else col.emptyState(R.drawable.ic_history, "Nothing found", "No activity in this section yet.")
         return
     }
 
@@ -657,7 +657,7 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
         val info = col.card(bg = alpha(C.WARNING, 22), stroke = false)
         info.row().apply {
             icon(R.drawable.ic_hourglass, C.WARNING, 36)
-            text("${list.size} lacag ayaa sugaya go'aankaaga  •  $${fmt(total)}", 14f, bold = true)
+            text("${list.size} payments awaiting your decision  •  $${fmt(total)}", 14f, bold = true)
                 .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         }
         info.row().apply {
@@ -736,7 +736,7 @@ fun MainActivity.waitSend(list: List<Txn>) {
     val retry = ok.count { it.first.attempts > 0 || failedSend(it.first) }
     val go = {
         ok.forEach { (t, c) -> if (t.attempts > 0) db.bumpAttempts(t.id)
-            db.update(t.id, Status.sendStatus(prefs), "Dealer ayaa ansixiyay (swipe)", c.first.id, c.second)
+            db.update(t.id, Status.sendStatus(prefs), "Approved by dealer (swipe)", c.first.id, c.second)
             Audit.log(prefs, "dir", "${t.payer.ifBlank { t.phone }} $${fmt(t.amount)} → ${c.second} (${c.first.name})") }
         val skipped = list.size - ok.size
         Toast.makeText(this, L("${ok.size} sent to the queue") + if (skipped > 0) L(" · $skipped need a bundle choice — open them") else "", Toast.LENGTH_LONG).show()
@@ -754,7 +754,7 @@ fun MainActivity.waitReject(list: List<Txn>) {
     MaterialAlertDialogBuilder(this).setTitle(L(if (list.size == 1) "Reject this payment?" else "Reject ${list.size} payments?"))
         .setMessage(L("No bundle is sent and the money is not returned automatically."))
         .setPositiveButton(L("Reject")) { _, _ ->
-            list.forEach { t -> db.update(t.id, Status.REJECTED, "Dealer ayaa celiyay"); Audit.log(prefs, "celi", "${t.payer.ifBlank { t.phone }} $${fmt(t.amount)}"); Notif.cancelPayment(this, t.id) }
+            list.forEach { t -> db.update(t.id, Status.REJECTED, "Rejected by dealer"); Audit.log(prefs, "celi", "${t.payer.ifBlank { t.phone }} $${fmt(t.amount)}"); Notif.cancelPayment(this, t.id) }
             waitPicked.clear(); waitSelect = false; SyncManager.syncSoon(this); refresh()
         }.setNegativeButton(L("Cancel"), null).show()
 }
@@ -815,10 +815,10 @@ fun MainActivity.details(t: Txn, names: Map<Long, String>) {
         .setIcon(statusStyle(t.status).first)
         .setMessage(
             "Number: ${t.phone.ifBlank { "—" }}\nLacag: $${fmt(t.amount)}\n" +
-                "Xirmo: ${t.bundleId?.let { names[it] } ?: "—"}\nTransaction: ${t.txid}\n\n" +
+                "Bundle: ${t.bundleId?.let { names[it] } ?: "—"}\nTransaction: ${t.txid}\n\n" +
                 "${BundleInfo.mask(Prefs(this), t.note)}\n\nSMS:\n${t.sms.ifBlank { "—" }}"
         )
-        .setPositiveButton("Xir", null)
+        .setPositiveButton("Close", null)
         .apply {
             // Resend: opens "Send bundle" prefilled with the same number + bundle — the dealer confirms before anything is sent
             val b = t.bundleId?.let { id -> Db.get(this@details).bundles(true).firstOrNull { it.id == id } }
@@ -838,21 +838,21 @@ fun MainActivity.decideSheet(t: Txn) {
     val prefs = Prefs(this)
     val bundles = db.bundles(true)
     val payer = t.payer.ifBlank { t.phone }
-    val retry = t.attempts > 0 || t.note.contains("Fashil") || t.note.contains("lama hubin") || t.note.contains("Jawaabta:")
-    val f = FormSheet(this, "Lacag la helay", "Ka timid $payer  •  ${DateFormat.format("dd/MM HH:mm", t.created)}",
+    val retry = t.attempts > 0 || t.note.hasAny("Fashil", "Failed") || t.note.hasAny("lama hubin", "unconfirmed") || t.note.hasAny("Jawaabta:", "Reply:")
+    val f = FormSheet(this, "Payment received", "From $payer  •  ${DateFormat.format("dd/MM HH:mm", t.created)}",
         R.drawable.ic_money, C.WARNING, badge = "$" + fmt(t.amount))
     if (t.note.isNotBlank()) {
         f.info("Why it's waiting: " + plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount), C.WARNING, bold = true)
         f.info(BundleInfo.mask(Prefs(this), t.note.substringBefore("— Tallaabooyinka").trim()), C.MUTED)
     }
-    if (retry) f.info("⚠️ Hore ayaa loo isku dayay${if (t.attempts > 0) " (${t.attempts + 1} jeer)" else ""}. Marka hore macmiilka ama fariinta shirkadda ka hubi in xirmadu aysan bixin.", C.DANGER, bold = true)
+    if (retry) f.info("⚠️ Already attempted${if (t.attempts > 0) " (${t.attempts + 1} jeer)" else ""}. First check with the customer or the operator message that the bundle wasn't delivered.", C.DANGER, bold = true)
     if (t.sms.isNotBlank()) f.info("💬 " + t.sms, C.MUTED)
     // Haddii lacag-bixiyaha hadda la diiwaangeliyay → number-ka datadiisa iyo xirmadiisa ayaa hore loo doortaa
     val cust = db.customerFor(SmsParser.normalizePhone(prefs, payer))
     if (cust != null) f.info("✅ Registered customer: ${cust.name.ifBlank { cust.dataPhone }} → ${cust.dataPhone}" +
         (cust.bundleId?.let { id -> bundles.firstOrNull { it.id == id }?.let { " • ${it.name}" } } ?: ""), C.SUCCESS, bold = true)
-    val phone = f.field("Number-ka data-da lagu shubo", cust?.dataPhone ?: t.phone, PHONE, "", R.drawable.ic_people)
-    f.section("Dooro xirmada")
+    val phone = f.field("Data number to load", cust?.dataPhone ?: t.phone, PHONE, "", R.drawable.ic_people)
+    f.section("Choose a bundle")
     val preId = t.bundleId ?: cust?.bundleId?.takeIf { id -> bundles.any { it.id == id && kotlin.math.abs(it.price - t.amount) < 0.001 } }
     val pick = f.bundlePicker(bundles, bundles.indexOfFirst { it.id == preId }, allowAuto = false)
     val known = db.customerFor(SmsParser.normalizePhone(prefs, payer)) != null
@@ -867,23 +867,23 @@ fun MainActivity.decideSheet(t: Txn) {
             b == null -> { f.error("🏷 Dooro xirmada"); false }
             else -> {
                 MaterialAlertDialogBuilder(this)
-                    .setTitle(if (retry) "Dir mar kale?" else "Xaqiiji")
-                    .setMessage("U dir ${b.name} number-ka $num?" + if (retry) "\n\nHubi in markii hore aysan bixin — haddii kale macmiilku laba xirmo ayuu helayaa." else "")
-                    .setPositiveButton("Haa, dir") { _, _ ->
+                    .setTitle(if (retry) "Resend?" else "Confirm")
+                    .setMessage("Send to ${b.name} number-ka $num?" + if (retry) "\n\nMake sure it didn't go out the first time — otherwise the customer gets two bundles." else "")
+                    .setPositiveButton("Yes, send") { _, _ ->
                         if (retry) db.bumpAttempts(t.id)
                         if (reg?.isChecked == true) registerCustomer(SmsParser.normalizePhone(prefs, payer), num, b.id)
-                        db.update(t.id, Status.sendStatus(prefs), if (retry) "Dealer: dib ayaa loo diray (retry)" else "Dealer ayaa ansixiyay", b.id, num); Notif.cancelPayment(this, t.id)
+                        db.update(t.id, Status.sendStatus(prefs), if (retry) "Dealer: resent (retry)" else "Approved by dealer", b.id, num); Notif.cancelPayment(this, t.id)
                         Audit.log(prefs, if (retry) "retry" else "dir", "$payer $${fmt(t.amount)} → $num (${b.name})")
                         // Customer just saved → their other waiting payments go out too (this one is no longer Waiting)
                         if (reg?.isChecked == true) try { Incoming.recheckUnregistered(this) } catch (_: Exception) {}
                         SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
                         f.dlg.dismiss()
                     }
-                    .setNegativeButton("Maya", null).show()
+                    .setNegativeButton("No", null).show()
                 false
             }
         }
-    }, secondary = "Ka badan…" to { moreActions(t, payer) })
+    }, secondary = "More…" to { moreActions(t, payer) })
     f.show()
 }
 
@@ -893,27 +893,27 @@ fun MainActivity.moreActions(t: Txn, payer: String) {
     val prefs = Prefs(this)
     val canRefund = Refund.pick(this, prefs, t) != null && prefs.deviceRole != "send"
     val items = mutableListOf(
-        "✓  Waa la diray (fariinta shirkadda ayaa xaqiijisay)" to {
-            confirm("Calaamadee waa la diray?", "Dalabkan dib looma diri doono. Kaliya samee haddii aad hubto in xirmadu gaartay macmiilka.") {
-                db.update(t.id, Status.DONE, "Dealer: gacan ahaan waa la xaqiijiyay (waa la diray)"); Notif.cancelPayment(this, t.id)
-                Audit.log(prefs, "xaqiiji", "$payer $${fmt(t.amount)} — waa la diray")
+        "✓  Sent (confirmed by operator message)" to {
+            confirm("Mark as sent?", "This order won't be resent. Only do this if you're sure the customer received the bundle.") {
+                db.update(t.id, Status.DONE, "Dealer: manually confirmed (sent)"); Notif.cancelPayment(this, t.id)
+                Audit.log(prefs, "xaqiiji", "$payer $${fmt(t.amount)} — sent")
                 val reply = lastUssdReply(t.note)
                 if (reply.length >= 6 && UssdErrors.explain(reply) == null) learnSuccessDialog(reply)
             }
         },
-        (if (canRefund) "↩  Celi + lacagta u celi $payer ($${fmt(t.amount)})"
-         else "↩  Celi + lacag celin (Settings portal-ka: Lacag celin ma dejisna)") to {
+        (if (canRefund) "↩  Reject + refund $payer ($${fmt(t.amount)})"
+         else "↩  Reject + refund (portal Settings: refund not set up)") to {
             if (!canRefund) {
-                android.widget.Toast.makeText(this, L("Admin-ka ha dejiyo \"Lacag celin\" (portal → Settings)"), android.widget.Toast.LENGTH_LONG).show()
-            } else confirm("U celi $${fmt(t.amount)} number-ka $payer?",
-                "Lacagta waxaa lagu celinayaa USSD (${Operators.of(prefs, payer) ?: ""}) oo PIN-kaaga ah. Hubi number-ka iyo lacagta.") {
-                db.update(t.id, Status.REFUND_QUEUED, "Dealer: lacag celin"); Notif.cancelPayment(this, t.id)
+                android.widget.Toast.makeText(this, L("The admin must set up \"Refund\" (portal → Settings)"), android.widget.Toast.LENGTH_LONG).show()
+            } else confirm("Refund $${fmt(t.amount)} number-ka $payer?",
+                "The money is refunded via USSD (${Operators.of(prefs, payer) ?: ""}) with your PIN. Check the number and amount.") {
+                db.update(t.id, Status.REFUND_QUEUED, "Dealer: refund"); Notif.cancelPayment(this, t.id)
                 Audit.log(prefs, "celi+lacag", "$payer $${fmt(t.amount)}")
             }
         },
-        "✕  Celi oo keliya (lacag celin la'aan)" to {
-            confirm("Celi lacagtan?", "Xirmo looma diri doono, lacagtana si automatic ah looma celinayo.") {
-                db.update(t.id, Status.REJECTED, "Dealer ayaa celiyay"); Notif.cancelPayment(this, t.id)
+        "✕  Reject only (no refund)" to {
+            confirm("Reject this payment?", "No bundle will be sent and the money won't be refunded automatically.") {
+                db.update(t.id, Status.REJECTED, "Rejected by dealer"); Notif.cancelPayment(this, t.id)
                 Audit.log(prefs, "celi", "$payer $${fmt(t.amount)}")
             }
         }
@@ -921,14 +921,14 @@ fun MainActivity.moreActions(t: Txn, payer: String) {
     MaterialAlertDialogBuilder(this)
         .setTitle("$payer • $${fmt(t.amount)}")
         .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
-        .setNegativeButton("Xir", null)
+        .setNegativeButton("Close", null)
         .show()
 }
 
 private fun MainActivity.confirm(title: String, msg: String, ok: () -> Unit) {
     MaterialAlertDialogBuilder(this).setTitle(title).setMessage(msg)
-        .setPositiveButton("Haa") { _, _ -> ok(); SyncManager.syncSoon(this); QueueManager.kick(this); refresh() }
-        .setNegativeButton("Maya", null)
+        .setPositiveButton("Yes") { _, _ -> ok(); SyncManager.syncSoon(this); QueueManager.kick(this); refresh() }
+        .setNegativeButton("No", null)
         .show()
 }
 
@@ -936,14 +936,14 @@ fun MainActivity.manualSend(pre: Xirmo? = null, prePhone: String = "") {
     if (!Prefs(this).can("send")) { android.widget.Toast.makeText(this, L("You don't have permission to send bundles by hand"), android.widget.Toast.LENGTH_LONG).show(); return }
     val bundles = Db.get(this).bundles(true)
     if (bundles.isEmpty()) {
-        MaterialAlertDialogBuilder(this).setMessage("Marka hore xirmo ku dar (Xirmooyin).")
+        MaterialAlertDialogBuilder(this).setMessage("Add a bundle first (Bundles).")
             .setPositiveButton("OK") { _, _ -> selectTab(R.id.nav_bundles) }.show()
         return
     }
     val prefs = Prefs(this)
-    val f = FormSheet(this, if (prePhone.isNotBlank()) "Send again" else "Dir xirmo",
-        if (prePhone.isNotBlank()) "Same customer, same bundle — check and send" else "Gacan ahaan ugu dir macmiil", R.drawable.ic_send)
-    val phone = f.field("Number-ka macmiilka", prePhone, PHONE, "61xxxxxxx", R.drawable.ic_people)
+    val f = FormSheet(this, if (prePhone.isNotBlank()) "Send again" else "Send bundle",
+        if (prePhone.isNotBlank()) "Same customer, same bundle — check and send" else "Send manually to a customer", R.drawable.ic_send)
+    val phone = f.field("Customer number", prePhone, PHONE, "61xxxxxxx", R.drawable.ic_people)
     // ⚡ quick picks: paste, recent numbers, top bundles
     val db0 = Db.get(this)
     val names0 = db0.customers().associateBy({ it.dataPhone }, { it.name })
@@ -966,22 +966,22 @@ fun MainActivity.manualSend(pre: Xirmo? = null, prePhone: String = "") {
         else android.widget.Toast.makeText(this, L("No number in the clipboard"), android.widget.Toast.LENGTH_SHORT).show()
     }
     recent.forEach { n -> quickChip(numRow, n + (names0[n]?.takeIf { it.isNotBlank() && !it.startsWith("Customer ") }?.let { " · " + it.split(" ").first() } ?: ""), C.PRIMARY) { phone.setText(n); phone.setSelection(n.length) } }
-    f.section("Dooro xirmada")
+    f.section("Choose a bundle")
     val topRow = com.google.android.material.chip.ChipGroup(this).apply { chipSpacingHorizontal = dp(6); chipSpacingVertical = dp(2) }
     if (top.isNotEmpty()) f.body.addView(topRow)
     val pick = f.bundlePicker(bundles, bundles.indexOfFirst { it.id == pre?.id }, allowAuto = false)
     top.forEach { b -> quickChip(topRow, "⭐ " + b.name + "  $" + fmt(b.price), C.WARNING) { f.pickBundle?.invoke(bundles.indexOf(b)) } }
     var dupOk = ""
-    f.actions("Dir hadda", R.drawable.ic_send, onPrimary = {
+    f.actions("Send now", R.drawable.ic_send, onPrimary = {
         val num = SmsParser.normalizePhone(prefs, phone.text.toString())
         val b = bundles.getOrNull(pick())
         val prev = if (b != null && num.length >= 7) Db.get(this).recentSendTo(num, b.id, -1L) else null
         when {
-            num.length < 7 -> { f.error("📞 Geli number-ka macmiilka"); false }
+            num.length < 7 -> { f.error("📞 Enter the customer's number"); false }
             b == null -> { f.error("🏷 Dooro xirmada"); false }
             prev != null && dupOk != "$num:${b.id}" -> {
                 dupOk = "$num:${b.id}"
-                f.error("⚠️ ${b.name} was sent to $num ${((System.currentTimeMillis() - prev.updated) / 1000).coerceAtLeast(1)}s ago. Tap \"Dir hadda\" again to send it twice.")
+                f.error("⚠️ ${b.name} was sent to $num ${((System.currentTimeMillis() - prev.updated) / 1000).coerceAtLeast(1)}s ago. Tap \"Send now\" again to send it twice.")
                 false
             }
             else -> {
@@ -1001,24 +1001,24 @@ fun MainActivity.manualSend(pre: Xirmo? = null, prePhone: String = "") {
 fun MainActivity.buildBundles(col: LinearLayout) {
     val prefs = Prefs(this)
     val bundles = Db.get(this).bundles()
-    col.button("Ku dar xirmo", R.drawable.ic_add) { editBundle(null) }
+    col.button("Add bundle", R.drawable.ic_add) { editBundle(null) }
     col.text("", 4f)
 
     if (prefs.bundleErrors.isNotBlank()) {
         val e = col.card(bg = alpha(C.DANGER, 26))
         e.row().apply {
             icon(R.drawable.ic_error, C.DANGER, 36)
-            text("Portal-ku wuu diiday:\n${prefs.bundleErrors}", 13f, bold = true, color = C.DANGER)
+            text("The portal rejected:\n${prefs.bundleErrors}", 13f, bold = true, color = C.DANGER)
                 .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         }
-        e.button("Waan fahmay", outlined = true) { prefs.bundleErrors = ""; refresh() }
+        e.button("Got it", outlined = true) { prefs.bundleErrors = ""; refresh() }
     }
     val pending = try { org.json.JSONArray(prefs.pendingBundleOps).length() } catch (e: Exception) { 0 }
-    if (pending > 0) col.text("⏳ $pending isbeddel ayaa sugaya in portal-ka loo diro (sync)", 12f, color = C.MUTED)
+    if (pending > 0) col.text("⏳ $pending changes waiting to be sent to the portal (sync)", 12f, color = C.MUTED)
 
     if (bundles.isEmpty()) {
-        col.emptyState(R.drawable.ic_tag, "Weli xirmo ma jirto",
-            "Riix \"Ku dar xirmo\": magaca, shirkadda, lacagta iyo USSD-ga lagu diro.")
+        col.emptyState(R.drawable.ic_tag, "No bundles yet",
+            "Tap \"Add bundle\": name, operator, amount and the USSD used to send it.")
     }
     // Shaandhee shirkad (chips) — logo + tirada
     val ops = bundles.map { it.operator }.distinct()
@@ -1042,8 +1042,8 @@ fun MainActivity.buildBundles(col: LinearLayout) {
     // Kaararka xirmooyinka: laba-laba (grid), shirkad kasta qayb gaar ah
     bundles.filter { sel.isBlank() || it.operator == sel }.groupBy { it.operator }.forEach { (op, list) ->
         val hdr = col.row().apply { setPadding(dp(2), dp(14), 0, dp(10)) }
-        hdr.opBadge(op.ifBlank { "Xirmo" }, 28)
-        hdr.text(op.ifBlank { "Shirkad la'aan" } + "  ·  ${list.size}", 16f, bold = true)
+        hdr.opBadge(op.ifBlank { "Bundle" }, 28)
+        hdr.text(op.ifBlank { "No operator" } + "  ·  ${list.size}", 16f, bold = true)
         list.chunked(2).forEach { pair ->
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1055,14 +1055,14 @@ fun MainActivity.buildBundles(col: LinearLayout) {
         }
     }
 
-    col.sectionTitle("Caawimaad")
+    col.sectionTitle("Help")
     val h = col.card(bg = alpha(C.INFO, 18))
     h.text(
-        "{phone} = number-ka macmiilka   {pin} = PIN-kaaga\n" +
-            "{amount} = lacagta (0.10)   {amount*} = lacagta USSD (0*10)\n\n" +
-            "Hal mar (popup la'aan):  *928*{phone}*{amount*}#\n" +
-            "Menu:  USSD = *707#   Jawaabaha = 2|1|{phone}|{pin}\n\n" +
-            "USSD-gu waa inuu ku bilaabmaa * kuna dhammaadaa #. Xirmo kasta marka hore ku tijaabi \"Dir xirmo\" iyo number-kaaga.",
+        "{phone} = customer number   {pin} = your PIN\n" +
+            "{amount} = the amount (0.10)   {amount*} = USSD amount (0*10)\n\n" +
+            "One step (no popup):  *928*{phone}*{amount*}#\n" +
+            "Menu:  USSD = *707#   Replies = 2|1|{phone}|{pin}\n\n" +
+            "The USSD must start with * and end with #. Test each bundle first with \"Send bundle\" to your own number.",
         13f
     )
 }
@@ -1085,8 +1085,8 @@ fun MainActivity.bundleTile(row: LinearLayout, b: Xirmo, first: Boolean, onClick
     row.addView(col)
     val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     col.addView(top)
-    top.opBadge(b.operator.ifBlank { "Xirmo" }, 30)
-    top.text(b.operator.ifBlank { "Xirmo" }, 12f, bold = true, color = C.MUTED).apply { maxLines = 1 }
+    top.opBadge(b.operator.ifBlank { "Bundle" }, 30)
+    top.text(b.operator.ifBlank { "Bundle" }, 12f, bold = true, color = C.MUTED).apply { maxLines = 1 }
         .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
     top.addView(View(this).apply {
         background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(if (b.active) C.SUCCESS else C.MUTED) }
@@ -1098,7 +1098,7 @@ fun MainActivity.bundleTile(row: LinearLayout, b: Xirmo, first: Boolean, onClick
     col.text(when {
         !b.active -> "Dansan"
         b.cost > 0 -> "Faa'iido +$" + fmt(b.price - b.cost)
-        else -> "Riix si aad u dirto"
+        else -> "Tap to send"
     }, 11.5f, bold = true, color = if (b.active && b.cost > 0) C.SUCCESS else C.MUTED)
 }
 
@@ -1107,17 +1107,17 @@ fun validUssd(s: String) = Regex("^[*#].*#$").matches(s.replace(" ", ""))
 fun MainActivity.editBundle(b: Xirmo?) {
     val prefs = Prefs(this)
     val db = Db.get(this)
-    val f = FormSheet(this, if (b == null) "Xirmo cusub" else "Wax ka beddel xirmada",
-        "Lacagta macmiilku soo diro → xirmada USSD-ga lagu diro", R.drawable.ic_tag)
-    val name = f.field("Magaca xirmada", b?.name ?: "", InputType.TYPE_CLASS_TEXT, "1GB 30 maalmood", R.drawable.ic_tag)
-    f.section("Shirkadda (SIM-ka lagu diro)")
+    val f = FormSheet(this, if (b == null) "New bundle" else "Edit bundle",
+        "Customer payment → bundle sent by USSD", R.drawable.ic_tag)
+    val name = f.field("Bundle name", b?.name ?: "", InputType.TYPE_CLASS_TEXT, "1GB 30 days", R.drawable.ic_tag)
+    f.section("Operator (sending SIM)")
     val ops = listOf("") + Operators.list(prefs).map { it.name }
-    val opPick = f.chips(ops.map { it.ifBlank { "SIM default" } }, ops.indexOf(b?.operator ?: "").coerceAtLeast(0))
+    val opPick = f.chips(ops.map { it.ifBlank { "Default SIM" } }, ops.indexOf(b?.operator ?: "").coerceAtLeast(0))
     val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     f.body.addView(row)
-    val price = f.field("Lacagta (USD)", b?.price?.let { fmt(it) } ?: "", NUM_DECIMAL, "1", R.drawable.ic_money)
-    val cost = f.field("Qiimaha iibsiga", b?.cost?.takeIf { it > 0 }?.let { fmt(it) } ?: "", NUM_DECIMAL, "0.90", R.drawable.ic_trending,
-        helper = "Faa'iidada ayaa laga xisaabiyaa")
+    val price = f.field("Amount (USD)", b?.price?.let { fmt(it) } ?: "", NUM_DECIMAL, "1", R.drawable.ic_money)
+    val cost = f.field("Purchase cost", b?.cost?.takeIf { it > 0 }?.let { fmt(it) } ?: "", NUM_DECIMAL, "0.90", R.drawable.ic_trending,
+        helper = "Used to calculate profit")
     // labada goobood isku saf
     listOf(price, cost).forEach { e ->
         val til = (e.parent?.parent as? View) ?: return@forEach
@@ -1126,16 +1126,16 @@ fun MainActivity.editBundle(b: Xirmo?) {
     }
     val hide = !BundleInfo.canSeeUssd(prefs)
     val ussd = f.field("USSD code", if (hide) "" else b?.ussd ?: "", InputType.TYPE_CLASS_TEXT, if (hide) "Hidden — leave empty to keep" else "*928*{phone}*{amount*}#", R.drawable.ic_send,
-        helper = "{phone} number  •  {amount*} lacagta (0*10)  •  {pin} PIN")
-    val replies = f.field("Jawaabaha popup-ka (ikhtiyaari)", if (hide) "" else b?.replies ?: "", InputType.TYPE_CLASS_TEXT, if (hide) "Hidden — leave empty to keep" else "{pin}  ama  1|{phone}|{pin}", R.drawable.ic_sms,
-        helper = "Kala saar |  — madhan haddii koodhku hal mar yahay")
+        helper = "{phone} number  •  {amount*} amount (0*10)  •  {pin} PIN")
+    val replies = f.field("Popup replies (optional)", if (hide) "" else b?.replies ?: "", InputType.TYPE_CLASS_TEXT, if (hide) "Hidden — leave empty to keep" else "{pin}  ama  1|{phone}|{pin}", R.drawable.ic_sms,
+        helper = "Separate with |  — empty if it's a one-step code")
     if (hide) listOf(ussd, replies).forEach { e -> ((e.parent?.parent as? View) ?: e).visibility = View.GONE }
     if (b != null && !prefs.can("b_price") && prefs.userRole != "superadmin") price.isEnabled = false
     if (b == null && !BundleInfo.canSeeUssd(prefs)) f.info("The USSD code is added by Xirmo when the bundle is approved.", C.INFO)
     if (!BundleInfo.canSeeUssd(prefs)) f.info(if (b == null) "New bundles are sent to Xirmo for approval before phones use them." else "Changes to the name, price or USSD are sent to Xirmo for approval. The bundle keeps working as it is until then.", C.INFO)
-    val active = f.body.check("Shidan — automatic ayaa loo isticmaalayaa", b?.active ?: true)
+    val active = f.body.check("On — used automatically", b?.active ?: true)
 
-    f.actions("Kaydi xirmada", R.drawable.ic_check, onPrimary = {
+    f.actions("Save bundle", R.drawable.ic_check, onPrimary = {
         val p = price.text.toString().replace(",", ".").toDoubleOrNull()
         val cst = cost.text.toString().replace(",", ".").toDoubleOrNull() ?: 0.0
         val u = if (hide) b?.ussd ?: "" else ussd.text.toString().replace(" ", "").trim()
@@ -1144,8 +1144,8 @@ fun MainActivity.editBundle(b: Xirmo?) {
         val nm = name.text.toString().trim()
         val problem = when {
             nm.isBlank() -> "Geli magaca xirmada"
-            p == null || p <= 0 -> "Geli lacagta (tusaale 1 ama 0.10)"
-            !hide && !validUssd(u) -> "USSD-gu waa inuu ku bilaabmaa * kuna dhammaadaa # — tusaale *928*{phone}*{amount*}#"
+            p == null || p <= 0 -> "Enter the amount (e.g. 1 or 0.10)"
+            !hide && !validUssd(u) -> "The USSD must start with * and end with # — e.g. *928*{phone}*{amount*}#"
             else -> null
         }
         if (problem != null) { f.error("⚠️ $problem"); return@actions false }
@@ -1159,19 +1159,19 @@ fun MainActivity.editBundle(b: Xirmo?) {
             .put("name", x.name).put("price", x.price).put("cost", x.cost).put("ussd", x.ussd)
             .put("replies", x.replies).put("active", x.active).put("operator", x.operator))
         Audit.log(prefs, if (isNew) "xirmo:cusub" else "xirmo:beddel", "${x.name} $${fmt(x.price)}")
-        android.widget.Toast.makeText(this, L(if (approval) "Sent for approval" else "Waa la kaydiyay"), android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, L(if (approval) "Sent for approval" else "Saved"), android.widget.Toast.LENGTH_SHORT).show()
         refresh()
         true
     }, danger = b?.let { bb -> "Tirtir" to {
         MaterialAlertDialogBuilder(this)
-            .setMessage("Ma hubtaa inaad tirtirayso ${bb.name}?")
+            .setMessage("Are you sure you want to delete ${bb.name}?")
             .setPositiveButton("Tirtir") { _, _ ->
                 db.deleteBundle(bb.id)
                 if (prefs.loggedIn) queueBundleOp(prefs, org.json.JSONObject().put("op", "del").put("id", bb.id).put("localId", bb.id))
                 Audit.log(prefs, "xirmo:tirtir", bb.name)
                 refresh()
             }
-            .setNegativeButton("Maya", null).show()
+            .setNegativeButton("No", null).show()
     } })
     f.show()
 }
@@ -1203,7 +1203,7 @@ fun MainActivity.simSwitcher(col: LinearLayout) {
     val c = col.card(stroke = true)
     c.row().apply {
         icon(R.drawable.ic_send, C.PRIMARY, 34)
-        text("SIM-ka xirmada lagu diro", 15f, bold = true)
+        text("SIM used for bundles", 15f, bold = true)
     }
     val cg = ChipGroup(this).apply { isSingleSelection = true; isSelectionRequired = true }
     val opts = listOf(-1 to "Auto") + (sims.map { it.slot }.ifEmpty { listOf(0, 1) }).map { it to simLabel(this, it) }
@@ -1215,15 +1215,15 @@ fun MainActivity.simSwitcher(col: LinearLayout) {
                 prefs.simIndex = slot
                 Audit.log(prefs, "sim", label)
                 android.widget.Toast.makeText(this@simSwitcher,
-                    if (slot < 0) "Auto: xirmo kasta SIM-ka shirkaddeeda" else "Xirmooyinka waxaa lagu diri doonaa $label",
+                    if (slot < 0) "Auto: each bundle uses its operator's SIM" else "Bundles will be sent from $label",
                     android.widget.Toast.LENGTH_SHORT).show()
                 refresh()
             }
         })
     }
     c.addView(cg)
-    c.text(if (prefs.simIndex < 0) "Auto: xirmada Somtel → SIM-ka Somtel, Hormuud → SIM-ka Hormuud."
-        else "Dhammaan xirmooyinka waxaa lagu diraa ${simLabel(this, prefs.simIndex)}.", 12f, color = C.MUTED)
+    c.text(if (prefs.simIndex < 0) "Auto: Somtel bundle → Somtel SIM, Hormuud → Hormuud SIM."
+        else "All bundles are sent from ${simLabel(this, prefs.simIndex)}.", 12f, color = C.MUTED)
 }
 
 
@@ -1232,17 +1232,17 @@ fun MainActivity.clearWaitingDialog(list: List<Txn>) {
     val db = Db.get(this)
     val prefs = Prefs(this)
     val zero = list.count { it.amount <= 0 }
-    val f = FormSheet(this, "Nadiifi waiting list-ka", "${list.size} lacag • $${fmt(list.sumOf { it.amount })}", R.drawable.ic_hourglass, C.WARNING)
-    f.info("Kuwa la nadiifiyo waxay u guurayaan Taariikhda (\"La celiyay\"). Xirmo looma diro, lacagna si toos ah looma celiyo. Portal-ka sidoo kale waa la cusbooneysiinayaa.", C.INFO)
-    val opts = mutableListOf("Dhammaan (${list.size})")
-    if (zero > 0) opts.add("Kuwa \$0 ah oo keliya ($zero)")
+    val f = FormSheet(this, "Clear the waiting list", "${list.size} payment • $${fmt(list.sumOf { it.amount })}", R.drawable.ic_hourglass, C.WARNING)
+    f.info("Cleared items move to History (\"Rejected\"). No bundle is sent and no money is refunded automatically. The portal is updated too.", C.INFO)
+    val opts = mutableListOf("All (${list.size})")
+    if (zero > 0) opts.add("Only \$0 ones ($zero)")
     val pick = f.chips(opts, 0)
-    f.actions("Nadiifi", R.drawable.ic_check, onPrimary = {
-        val onlyZero = opts.getOrNull(pick())?.startsWith("Kuwa") == true
-        val n = db.clearWaiting(onlyZero, "Dealer: waiting list-ka waa la nadiifiyay")
+    f.actions("Clear", R.drawable.ic_check, onPrimary = {
+        val onlyZero = opts.getOrNull(pick())?.startsWith("Only") == true
+        val n = db.clearWaiting(onlyZero, "Dealer: waiting list cleared")
         Audit.log(prefs, "waiting:nadiifi", "$n" + if (onlyZero) " ($0)" else "")
         SyncManager.syncSoon(this); refresh()
-        android.widget.Toast.makeText(this, L("✓ $n waa la nadiifiyay"), android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, L("✓ $n cleared"), android.widget.Toast.LENGTH_SHORT).show()
         true
     })
     f.show()
@@ -1252,7 +1252,7 @@ fun MainActivity.clearWaitingDialog(list: List<Txn>) {
 fun lastUssdReply(note: String): String {
     val steps = note.lines().filter { it.trimStart().startsWith("▸") }
     val last = steps.lastOrNull()?.trimStart()?.removePrefix("▸")?.trim()
-    return (last ?: note.substringAfter("Jawaabta:", "").substringBefore("—").trim()).replace(" / ", " ").take(160)
+    return (last ?: note.substringAfter("Reply:", "").ifBlank { note.substringAfter("Jawaabta:", "") }.substringBefore("—").trim()).replace(" / ", " ").take(160)
 }
 
 
@@ -1261,19 +1261,19 @@ fun MainActivity.learnSuccessDialog(reply: String) {
     val prefs = Prefs(this)
     val words = reply.replace(Regex("[0-9+*#.,:;()\\[\\]\"'!?-]"), " ").split(Regex("\\s+")).filter { it.length > 1 }
     val guess = words.take(4).joinToString(" ").lowercase()
-    val f = FormSheet(this, "Baro jawaabtan?", "Mar dambe si toos ah ayaa loo garanayaa in xirmadu baxday", R.drawable.ic_check, C.SUCCESS)
+    val f = FormSheet(this, "Learn this reply?", "Next time it will be recognised automatically as sent", R.drawable.ic_check, C.SUCCESS)
     f.info("💬 $reply", C.MUTED)
-    val phrase = f.field("Erayada guusha (qayb ka mid ah jawaabta)", guess, android.text.InputType.TYPE_CLASS_TEXT, "", R.drawable.ic_sms,
-        helper = "Ka dhig erayo jawaabta guusha mar walba ku jira, aanse ku jirin jawaabaha khaladka.")
-    f.actions("Baro", R.drawable.ic_check, onPrimary = {
+    val phrase = f.field("Success words (part of the reply)", guess, android.text.InputType.TYPE_CLASS_TEXT, "", R.drawable.ic_sms,
+        helper = "Use words that always appear in the success reply but never in error replies.")
+    f.actions("Learn", R.drawable.ic_check, onPrimary = {
         val p = phrase.text.toString().trim()
-        if (p.length < 4) { f.error("Ugu yaraan 4 xaraf"); false }
+        if (p.length < 4) { f.error("At least 4 characters"); false }
         else {
             prefs.learnSuccess(p)
-            android.widget.Toast.makeText(this, L("✓ La bartay: \"$p\""), android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(this, L("✓ Learned: \"$p\""), android.widget.Toast.LENGTH_LONG).show()
             true
         }
-    }, secondary = "Maya" to {})
+    }, secondary = "No" to {})
     f.show()
 }
 
@@ -1283,18 +1283,18 @@ fun MainActivity.buildRentMode(col: LinearLayout) {
     val prefs = Prefs(this)
     val hero = col.heroCard()
     hero.row().apply { icon(R.drawable.ic_money, C.WHITE, 38); text("Habka kirada (Superadmin)", 15f, bold = true, color = C.WHITE) }
-    hero.text("Marka dukaan lacagta kirada (EVC, eDahab…) u soo diro number-kan, kirada dukaanka si toos ah ayaa loo kordhinayaa, rasiidna Telegram ayaa loo dirayaa.",
+    hero.text("When a shop sends the rental payment (EVC, eDahab…) to this number, its rental is extended automatically and a receipt is sent on Telegram.",
         13f, color = alpha(C.WHITE, 225)).setPadding(0, dp(8), 0, 0)
     val pend = try { org.json.JSONArray(prefs.pendingRent).length() } catch (e: Exception) { 0 }
-    if (pend > 0) col.card(bg = alpha(C.WARNING, 24)).text("⏳ $pend lacag ayaa sugaya in portal-ka loo diro (internet)", 13f, bold = true)
+    if (pend > 0) col.card(bg = alpha(C.WARNING, 24)).text("⏳ $pend payments waiting to be sent to the portal (internet)", 13f, bold = true)
     val st = col.card()
     st.text("Shuruudaha", 15f, bold = true)
-    st.text("• Number-ka dukaanka (Shirkado → Telefoonka) waa inuu la mid yahay number-ka lacagta laga soo diro.\n" +
-        "• Bilaha = lacagta ÷ (kirada sanadka ÷ 12). Tusaale $120/sanad → $10 = 1 bil, $30 = 3 bilood.\n" +
-        "• Settings → Short code-ka operator-ka: geli magacyada SMS-ka lacagta (EVCPlus, eDahab…).", 13f, color = C.MUTED)
-    col.sectionTitle("Lacagaha kirada ee ugu dambeeyay")
+    st.text("• The shop number (Companies → Phone) must match the number the payment comes from.\n" +
+        "• Months = amount ÷ (yearly rental ÷ 12). Example $120/sanad → $10 = 1 bil, $30 = 3 months.\n" +
+        "• Settings → Operator short code: enter the payment SMS senders (EVCPlus, eDahab…).", 13f, color = C.MUTED)
+    col.sectionTitle("Latest rental payments")
     val log = try { org.json.JSONArray(prefs.rentLog) } catch (e: Exception) { org.json.JSONArray() }
-    if (log.length() == 0) col.emptyState(R.drawable.ic_money, "Weli lacag kiro ah ma iman", "Marka dukaan lacag soo diro, halkan ayay ka muuqan doontaa.")
+    if (log.length() == 0) col.emptyState(R.drawable.ic_money, "No rent payments yet", "When a shop sends money, it shows here.")
     val c = col.card()
     for (i in log.length() - 1 downTo 0) {
         val r = log.getJSONObject(i)
@@ -1305,7 +1305,7 @@ fun MainActivity.buildRentMode(col: LinearLayout) {
             val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
             t.text(r.optString("tenant").ifBlank { r.optString("txid") }, 14f, bold = true)
-            t.text(if (ok) (if (r.optBoolean("dup")) "Horey ayaa loo diiwaangeliyay" else "+${r.optInt("months")} bilood")
+            t.text(if (ok) (if (r.optBoolean("dup")) "Already recorded" else "+${r.optInt("months")} months")
                 else r.optString("message"), 12f, color = if (ok) C.MUTED else C.WARNING)
             text(DateFormat.format("dd/MM HH:mm", r.optLong("time")).toString(), 12f, color = C.MUTED)
         }
@@ -1348,16 +1348,16 @@ fun MainActivity.setGoalDialog() {
     val prefs = Prefs(this)
     val inp = android.widget.EditText(this).apply {
         inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-        hint = "Tusaale 10"; if (prefs.dailyGoal > 0) setText(fmt(prefs.dailyGoal.toDouble()))
+        hint = "Example 10"; if (prefs.dailyGoal > 0) setText(fmt(prefs.dailyGoal.toDouble()))
         setPadding(dp(20), dp(14), dp(20), dp(14))
     }
     MaterialAlertDialogBuilder(this)
-        .setTitle(L("🎯 Hadafka iibka maalintii"))
-        .setMessage(L("Imisa dollar ayaad rabtaa inaad iibiso maalin kasta? Dashboard-ka ayaa kuu tusaya horumarka."))
+        .setTitle(L("🎯 Daily sales goal"))
+        .setMessage(L("How many dollars do you want to sell per day? The dashboard shows your progress."))
         .setView(inp)
-        .setPositiveButton(L("Kaydi")) { _, _ -> prefs.dailyGoal = inp.text.toString().toFloatOrNull()?.coerceAtLeast(0f) ?: 0f; refresh() }
+        .setPositiveButton(L("Save")) { _, _ -> prefs.dailyGoal = inp.text.toString().toFloatOrNull()?.coerceAtLeast(0f) ?: 0f; refresh() }
         .setNeutralButton(L("Ka saar")) { _, _ -> prefs.dailyGoal = 0f; refresh() }
-        .setNegativeButton(L("Jooji"), null).show()
+        .setNegativeButton(L("Cancel"), null).show()
 }
 
 
@@ -1505,13 +1505,13 @@ fun MainActivity.autoControl(col: LinearLayout) {
             c.opBadge(op, 38)
             val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             c.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
-            t.text("⛔ Haraaga $op wuu dhammaaday", 14.5f, bold = true, color = C.DANGER)
-            t.text("Automatic-ka $op wuu joogsaday — lacagaha cusub waxay galayaan Waiting. Ku shub, kadib sii wad.", 12f, color = C.MUTED)
+            t.text("⛔ Balance $op ran out", 14.5f, bold = true, color = C.DANGER)
+            t.text("Automation for $op stopped — new payments go to Waiting. Top up, then resume.", 12f, color = C.MUTED)
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
             t.addView(r)
             r.addView(com.google.android.material.button.MaterialButton(this).apply {
-                text = L("✅ Waan ku shubay — sii wad"); isAllCaps = false; textSize = 12.5f
-                setOnClickListener { Balance.resume(this@autoControl, op); android.widget.Toast.makeText(this@autoControl, L("Automatic-ka $op wuu bilaabmay"), android.widget.Toast.LENGTH_SHORT).show(); refresh() }
+                text = L("✅ I topped up — resume"); isAllCaps = false; textSize = 12.5f
+                setOnClickListener { Balance.resume(this@autoControl, op); android.widget.Toast.makeText(this@autoControl, L("Automation for $op started"), android.widget.Toast.LENGTH_SHORT).show(); refresh() }
             })
         }
     }
@@ -1535,20 +1535,20 @@ fun MainActivity.autoControl(col: LinearLayout) {
             setSpan(android.text.style.ForegroundColorSpan(col), length - st.length - 2, length, 0) }
         textSize = 16f; setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(C.TEXT)
     })
-    tt.text(if (on) "Lacag kasta → xirmo si toos ah ayaa loo diraa" else "Xirmo lama dirayo — lacagaha waxay galayaan Waiting", 12f, color = C.MUTED)
+    tt.text(if (on) "Every payment → bundle is sent automatically" else "No bundles sent — payments go to Waiting", 12f, color = C.MUTED)
     top.addView(com.google.android.material.materialswitch.MaterialSwitch(this).apply {
         isChecked = on
         setOnCheckedChangeListener { _, c ->
             prefs.autoEnabled = c; Audit.log(prefs, "automatic", if (c) "shid" else "dami")
             if (c) QueueManager.kick(this@autoControl)
-            android.widget.Toast.makeText(this@autoControl, L(if (c) "✅ Automatic waa la shiday" else "⏸ Automatic waa la damiyay"), android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this@autoControl, L(if (c) "✅ Automatic turned on" else "⏸ Automatic turned off"), android.widget.Toast.LENGTH_SHORT).show()
             refresh()
         }
     })
     // Shirkad kasta (haddii ay jiraan xirmooyin shirkado kala duwan)
     val ops = Db.get(this).bundles(true).map { it.operator }.filter { it.isNotBlank() }.distinct()
     if (on && ops.size > 1) {
-        card.text("Shirkad kasta:", 12f, bold = true, color = C.MUTED).setPadding(0, dp(10), 0, dp(2))
+        card.text("Per operator:", 12f, bold = true, color = C.MUTED).setPadding(0, dp(10), 0, dp(2))
         val cg = ChipGroup(this)
         card.addView(cg)
         val paused = prefs.pausedOps

@@ -312,7 +312,7 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
             d.setOnClickListener { dlg.dismiss(); danger.second() }
             r.addView(d, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        val s = btn(secondary?.first ?: "Jooji", com.google.android.material.R.attr.materialButtonOutlinedStyle, null).apply {
+        val s = btn(secondary?.first ?: "Cancel", com.google.android.material.R.attr.materialButtonOutlinedStyle, null).apply {
             setTextColor(C.TEXT); strokeColor = ColorStateList.valueOf(C.BORDER)
         }
         s.setOnClickListener { dlg.dismiss(); secondary?.second?.invoke() }

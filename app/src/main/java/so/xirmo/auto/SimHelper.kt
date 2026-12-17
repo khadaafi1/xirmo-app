@@ -63,10 +63,10 @@ object SimHelper {
 
         // SIM gacanta lagu doortay (app-ka / Settings) → had iyo jeer kaas
         val sim: Sim? = if (simIndex >= 0) {
-            all.firstOrNull { it.slot == simIndex } ?: throw IllegalStateException("SIM ${simIndex + 1} kuma jiro taleefankan")
+            all.firstOrNull { it.slot == simIndex } ?: throw IllegalStateException("SIM ${simIndex + 1} is not in this phone")
         } else if (operator.isNotBlank()) {
             simFor(ctx, operator) ?: throw IllegalStateException(
-                "SIM-ka $operator lama helin taleefankan. SIM-yada jira: " +
+                "SIM-ka $operator not found in this phone. Available SIMs: " +
                     all.joinToString { "SIM ${it.slot + 1}: ${it.carrier.ifBlank { it.display }}" }.ifBlank { "—" })
         } else null
         if (sim == null) return null
@@ -81,6 +81,6 @@ object SimHelper {
         accounts.firstOrNull { it.id == sim.subId.toString() }?.let { return it }
         // Fallback: tartiibka slot-ka
         val idx = all.indexOf(sim)
-        return accounts.getOrNull(idx) ?: throw IllegalStateException("SIM ${sim.slot + 1} (${sim.carrier}) lama garaaci karo")
+        return accounts.getOrNull(idx) ?: throw IllegalStateException("SIM ${sim.slot + 1} (${sim.carrier}) cannot be dialed")
     }
 }

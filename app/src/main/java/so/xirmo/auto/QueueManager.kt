@@ -98,10 +98,10 @@ object QueueManager {
             main.postDelayed({ kickInternal(ctx) }, 500)
         }
 
-        val b = t.bundleId?.let { db.bundle(it) } ?: return toWaiting("Xirmada lama helin")
+        val b = t.bundleId?.let { db.bundle(it) } ?: return toWaiting("Bundle not found")
         // Never send the same bundle to the same number twice within a minute (double SMS, double payment, double tap).
         // A person who approves it from Waiting ("ansixiyay" / "dib ayaa loo diray") overrides this.
-        val approved = t.note.contains("ansixiyay") || t.note.contains("dib ayaa loo diray")
+        val approved = t.note.hasAny("ansixiyay", "Approved by") || t.note.hasAny("dib ayaa loo diray", "resent")
         if (!approved) db.recentSendTo(t.phone, b.id, t.id)?.let { prev ->
             val sec = ((System.currentTimeMillis() - prev.updated) / 1000).coerceAtLeast(1)
             return toWaiting("⚠️ Possible duplicate — ${b.name} was sent to ${t.phone} ${sec}s ago. Send again only if the customer really paid twice.")
@@ -109,12 +109,12 @@ object QueueManager {
         val slot = SimHelper.slotFor(ctx, b.operator, prefs.simIndex)
         val pin = prefs.pinFor(slot)
         if (pin.isBlank()) return toWaiting("PIN not set for ${slot?.let { "SIM ${it + 1}" } ?: "this SIM"} (Settings → SIM PINs)")
-        if (t.phone.isBlank()) return toWaiting("Number-ka macmiilka ma jiro")
-        if (!hasCall(ctx)) return toWaiting("Ogolaanshaha CALL_PHONE lama siin")
+        if (t.phone.isBlank()) return toWaiting("Customer number missing")
+        if (!hasCall(ctx)) return toWaiting("CALL_PHONE permission not granted")
         if (b.operator.isNotBlank() && b.operator.lowercase() in prefs.pausedOps)
-            return toWaiting("Automatic-ka ${b.operator} waa la damiyay (Dashboard → Automatic) — gacanta u dir ama shid")
+            return toWaiting("Automation for ${b.operator} is turned off (Dashboard → Automatic) — send manually or turn it on")
         if (b.operator.isNotBlank() && Balance.isLow(prefs, b.operator))
-            return toWaiting("Haraaga ${b.operator} waa yar yahay (${Balance.valueText(prefs, b.operator)}) — ku shub, kadib dib u dir")
+            return toWaiting("Balance ${b.operator} is low (${Balance.valueText(prefs, b.operator)}) — top up, then resend")
 
         fun fill(s: String) = s
             .replace("{phone}", t.phone)
@@ -130,8 +130,8 @@ object QueueManager {
             // The bundle needs the USSD popup, but Android switched off the app's "USSD service" (often at night).
             // Don't leave the payment stuck in the queue: wait 3 minutes for it to come back, then Waiting with the reason.
             if (System.currentTimeMillis() - t.created > 3 * 60_000L)
-                return toWaiting("🔧 USSD service is off on this phone (Android turned it off). Open Xirmo → Setup check → Fix \"USSD service\", then Send again.")
-            if (System.currentTimeMillis() - lastA11yWarn > 10 * 60_000L) { lastA11yWarn = System.currentTimeMillis(); Notif.waiting(ctx, "USSD service is off — open Xirmo → Setup check") }
+                return toWaiting("🔧 USSD service is off on this phone (Android turned it off). Open Bundle → Setup check → Fix \"USSD service\", then Send again.")
+            if (System.currentTimeMillis() - lastA11yWarn > 10 * 60_000L) { lastA11yWarn = System.currentTimeMillis(); Notif.waiting(ctx, "USSD service is off — open Bundle → Setup check") }
             main.postDelayed({ kickInternal(ctx) }, 30_000)
             return
         }
@@ -151,14 +151,14 @@ object QueueManager {
         val op = Refund.origin(ctx, t)
         fun fail(reason: String) {
             db.update(t.id, Status.WAITING, reason)
-            Notif.waiting(ctx, "Lacag celin: $reason")
+            Notif.waiting(ctx, "Refund: $reason")
             main.postDelayed({ kickInternal(ctx) }, 500)
         }
         if (check == null) return fail("Refund for $op is not set up — portal: Settings → Refund")
         val slot = picked.second ?: SimHelper.slotFor(ctx, check.operator, -1)
         val pin = prefs.pinFor(slot)
         if (pin.isBlank()) return fail("PIN not set for ${slot?.let { "SIM ${it + 1}" } ?: "this SIM"} (Settings → SIM PINs)")
-        if (!hasCall(ctx)) return fail("Ogolaanshaha CALL_PHONE lama siin")
+        if (!hasCall(ctx)) return fail("CALL_PHONE permission not granted")
         fun fill(s: String) = s.replace("{phone}", payer).replace("{amount*}", ussdAmount(t.amount))
             .replace("{amount}", fmt(t.amount)).replace("{pin}", pin)
         val code = fill(check.ussd.trim())
@@ -167,14 +167,14 @@ object QueueManager {
         if (!silent && !serviceAlive) {
             // was: a silent return → the refund stayed "Refunding…" forever with no message
             if (System.currentTimeMillis() - t.updated > 3 * 60_000L)
-                return fail("🔧 USSD service is off on this phone (Android turned it off). Open Xirmo → Setup check → Fix \"USSD service\", then Refund again.")
-            if (System.currentTimeMillis() - lastA11yWarn > 10 * 60_000L) { lastA11yWarn = System.currentTimeMillis(); Notif.waiting(ctx, "USSD service is off — the refund waits. Open Xirmo → Setup check") }
+                return fail("🔧 USSD service is off on this phone (Android turned it off). Open Bundle → Setup check → Fix \"USSD service\", then Refund again.")
+            if (System.currentTimeMillis() - lastA11yWarn > 10 * 60_000L) { lastA11yWarn = System.currentTimeMillis(); Notif.waiting(ctx, "USSD service is off — the refund waits. Open Bundle → Setup check") }
             main.postDelayed({ kickInternal(ctx) }, 30_000)
             return
         }
         db.update(t.id, Status.REFUNDING, "")
         current = Job(t.id, replies, prefs.successList(), pin, "refund", check.operator, silent,
-            "Lacag celin $${fmt(t.amount)} → $payer")
+            "Refund $${fmt(t.amount)} → $payer")
         current?.log?.append("↩ ")?.append(current!!.mask(code))?.append(" · SIM ")?.append(slot?.let { "${it + 1}" } ?: "auto")?.append('\n')
         refundSlot = slot
         start(ctx, prefs, code, check.operator)
@@ -189,7 +189,7 @@ object QueueManager {
         if (!silent && !serviceAlive) return
         Balance.markChecked(prefs, check.operator)
         current = Job(-1, replies, emptyList(), pin, "balance", check.operator, silent,
-            "Hubinta haraaga ${check.operator}")
+            "Balance check ${check.operator}")
         start(ctx, prefs, fill(check.ussd.trim()), check.operator)
     }
 
@@ -209,10 +209,10 @@ object QueueManager {
             if (current?.silent == true) sendSilent(ctx, prefs, code, operator, simIdx)
             else dial(ctx, code, operator, simIdx)
         } catch (e: Exception) {
-            finish(ctx, false, "Lama garaacin: ${e.message}")
+            finish(ctx, false, "Not dialed: ${e.message}")
             return
         }
-        timeoutTask = Runnable { finish(ctx, false, "Waqtigii wuu dhamaaday — jawaab USSD lama helin") }
+        timeoutTask = Runnable { finish(ctx, false, "Timed out — no USSD response") }
             .also { main.postDelayed(it, prefs.timeoutSec * 1000L) }
     }
 
@@ -222,9 +222,9 @@ object QueueManager {
         main.post {
             val job = current ?: return@post
             job.cancelled = true
-            job.log.append("⛔ Dealer ayaa joojiyay\n")
+            job.log.append("⛔ Cancelled by dealer\n")
             UssdService.instance?.dismissUssd()
-            finish(app, false, "⛔ Dealer ayaa joojiyay (Jooji)")
+            finish(app, false, "⛔ Cancelled by dealer (Cancel)")
         }
     }
 
@@ -244,17 +244,17 @@ object QueueManager {
                 if (ph.isNotBlank() && Incoming.confirmedRecently(ph)) success = true // SMS-ka shirkadda ayaa xaqiijiyay
                 // Jawaab dhab ah (popup-kii ugu dambeeyay) oo aan khalad ahayn → waa la diray
                 else if (Prefs(app).lenientSuccess && job.log.contains("▸") && message.isNotBlank() &&
-                    UssdErrors.explain(message) == null && !message.contains("Waqtigii") && !message.contains("Lama garaacin")
-                    && !message.contains("USSD qarsoon wuu fashilmay")) success = true
+                    UssdErrors.explain(message) == null && !message.hasAny("Waqtigii", "Timed out") && !message.hasAny("Lama garaacin", "Not dialed")
+                    && !message.hasAny("USSD qarsoon wuu fashilmay", "Silent USSD failed")) success = true
             }
             if (!success && job.kind == "refund" && message.isNotBlank() && UssdErrors.explain(message) == null &&
-                !message.contains("Waqtigii") && !message.contains("Lama garaacin") && !message.contains("USSD qarsoon wuu fashilmay") && !message.contains("Dealer ayaa joojiyay")) {
+                !message.hasAny("Waqtigii", "Timed out") && !message.hasAny("Lama garaacin", "Not dialed") && !message.hasAny("USSD qarsoon wuu fashilmay", "Silent USSD failed") && !message.hasAny("Dealer ayaa joojiyay", "Cancelled by dealer")) {
                 // the wallet's last reply is not an error → the money went back ("$1 ayaad u dirtay 61…", "sent", "transferred")
                 if (Regex("(?i)(u dirtay|u wareejisay|ayaad dirtay|transferred|sent|success|guul|waad ku guul|received by|lacagta waa)").containsMatchIn(message) ||
                     job.log.contains("▸") || job.silent) success = true
             }
             val why = if (success) null else UssdErrors.explain(message)
-            UssdService.instance?.hideProgress(success, if (success) null else (why?.text ?: "Lama hubin — Waiting list"))
+            UssdService.instance?.hideProgress(success, if (success) null else (why?.text ?: "Unconfirmed — Waiting list"))
             if (why?.kind == "pin") { Prefs(app).pinBlocked = true; Notif.waiting(app, why.text) }
             if (why?.kind == "balance" && job.kind == "send") Balance.markEmpty(app, job.operator, job.mask(message))
             if (job.kind == "balance") {
@@ -266,13 +266,13 @@ object QueueManager {
 
             val db = Db.get(app)
             val msg = job.mask(message)
-            val steps = if (job.log.isNotEmpty()) "\n\n— Tallaabooyinka USSD —\n${job.log}" else ""
+            val steps = if (job.log.isNotEmpty()) "\n\n— USSD steps —\n${job.log}" else ""
             if (job.kind == "refund") {
-                if (success) { db.update(job.txnId, Status.REFUNDED, "Lacagta waa loo celiyay ✓\n$msg$steps"); Notif.cancelPayment(app, job.txnId) }
+                if (success) { db.update(job.txnId, Status.REFUNDED, "Money refunded ✓\n$msg$steps"); Notif.cancelPayment(app, job.txnId) }
                 else {
                     // Dib si automatic ah looma celinayo (laba jeer ha noqon) — dealer-ka ayaa EVC-ga ka hubinaya
-                    db.update(job.txnId, Status.WAITING, (why?.let { "${it.text}\n" } ?: "Lacag celinta lama hubin — EVC ka hubi ka hor intaadan mar kale celin:\n") + "$msg$steps")
-                    Notif.waiting(app, why?.text ?: "Lacag celinta lama hubin: $msg")
+                    db.update(job.txnId, Status.WAITING, (why?.let { "${it.text}\n" } ?: "Refund not confirmed — check EVC before refunding again:\n") + "$msg$steps")
+                    Notif.waiting(app, why?.text ?: "Refund not confirmed: $msg")
                 }
                 SyncManager.syncSoon(app)
                 main.postDelayed({ kickInternal(app) }, 4000)
@@ -286,14 +286,14 @@ object QueueManager {
             } else if ((why == null || why.kind in setOf("service", "timeout", "thirdparty", "mmi", "nonetwork")) && Balance.inCall(app) &&
                 db.txn(job.txnId)?.note?.contains("↻ Retried") != true) {
                 // a phone call interrupted the USSD → try once more after the call (the duplicate guard still applies)
-                db.update(job.txnId, Status.QUEUED, "↻ Retried automatically: a phone call interrupted the USSD\n\n— hore —\n$msg$steps")
+                db.update(job.txnId, Status.QUEUED, "↻ Retried automatically: a phone call interrupted the USSD\n\n— earlier —\n$msg$steps")
                 SyncManager.syncSoon(app)
                 main.postDelayed({ kickInternal(app) }, 20_000)
                 return@post
             } else {
                 // Si aan labo jeer loo dirin, automatic dib ugama dirno — dealer-ka ayaa hubinaya
-                db.update(job.txnId, Status.WAITING, (why?.let { "${it.text}\n\nJawaabta: " } ?: "Fashil ama lama hubo — akhri jawaabta:\n") + "$msg$steps")
-                Notif.waiting(app, why?.text ?: "Dirista ma hubsana: $msg")
+                db.update(job.txnId, Status.WAITING, (why?.let { "${it.text}\n\nReply: " } ?: "Failed or unconfirmed — read the reply:\n") + "$msg$steps")
+                Notif.waiting(app, why?.text ?: "Send not confirmed: $msg")
                 Sounds.fail(app)
             }
             SyncManager.syncSoon(app)
@@ -306,9 +306,9 @@ object QueueManager {
     private fun sendSilent(ctx: Context, prefs: Prefs, code: String, operator: String, simIdx: Int) {
         var tm = ctx.getSystemService(TelephonyManager::class.java)
         val sim = if (simIdx >= 0) SimHelper.sims(ctx).firstOrNull { it.slot == simIdx }
-            ?: throw IllegalStateException("SIM ${simIdx + 1} kuma jiro taleefankan")
+            ?: throw IllegalStateException("SIM ${simIdx + 1} is not on this phone")
         else if (operator.isNotBlank()) SimHelper.simFor(ctx, operator) ?: throw IllegalStateException(
-            "SIM-ka $operator lama helin taleefankan. SIM-yada jira: " +
+            "SIM-ka $operator not found in this phone. Available SIMs: " +
                 SimHelper.sims(ctx).joinToString { "SIM ${it.slot + 1}: ${it.carrier.ifBlank { it.display }}" }.ifBlank { "—" })
         else null
         if (sim != null) tm = tm.createForSubscriptionId(sim.subId)
@@ -326,15 +326,15 @@ object QueueManager {
 
             override fun onReceiveUssdResponseFailed(t: TelephonyManager, request: String, failureCode: Int) {
                 if (current !== job) return
-                val why = if (failureCode == TelephonyManager.USSD_ERROR_SERVICE_UNAVAIL) "adeegga USSD lama heli karo" else "shirkaddu jawaab ma soo celin / koodhku menu buu furay"
-                job.log.append("⚠ USSD qarsoon wuu fashilmay ($failureCode: $why)\n")
+                val why = if (failureCode == TelephonyManager.USSD_ERROR_SERVICE_UNAVAIL) "adeegga USSD lama heli karo" else "the operator did not reply / the code opened a menu"
+                job.log.append("⚠ Silent USSD failed ($failureCode: $why)\n")
                 // auto: popup ku celi — xirmo diris kaliya marka aan la hubin inaan wax la dirin (service unavailable)
                 val safe = job.kind == "balance" || failureCode == TelephonyManager.USSD_ERROR_SERVICE_UNAVAIL
                 if (Prefs(ctx).ussdMode == "auto" && serviceAlive && safe) {
                     job.silent = false
-                    job.log.append("↪ Popup (Accessibility) ayaa lagu celinayaa\n")
+                    job.log.append("↪ Retrying with popup (Accessibility)\n")
                     try { dial(ctx, code, operator, simIdx) }
-                    catch (e: Exception) { finish(ctx, false, "Lama garaacin: ${e.message}") }
+                    catch (e: Exception) { finish(ctx, false, "Not dialed: ${e.message}") }
                 } else if (job.kind == "send" && Prefs(ctx).ussdMode == "auto" && serviceAlive) {
                     // -1: the operator may still have sent the bundle (busy network at night, lost reply).
                     // Wait up to 60 s for its confirmation SMS → Sent. No SMS → try once more with the popup (handles menus).
@@ -352,13 +352,13 @@ object QueueManager {
                         job.silent = false
                         job.log.append("↪ No SMS — trying the popup (Accessibility)\n")
                         try { dial(ctx, code, operator, simIdx) }
-                        catch (e: Exception) { finish(ctx, false, "Lama garaacin: ${e.message}"); return }
-                        timeoutTask = Runnable { finish(ctx, false, "Waqtigii wuu dhamaaday — jawaab USSD lama helin") }
+                        catch (e: Exception) { finish(ctx, false, "Not dialed: ${e.message}"); return }
+                        timeoutTask = Runnable { finish(ctx, false, "Timed out — no USSD response") }
                             .also { main.postDelayed(it, Prefs(ctx).timeoutSec * 1000L) }
                     }
                     main.postDelayed({ check() }, 5_000L)
                 } else {
-                    finish(ctx, false, "USSD qarsoon wuu fashilmay ($why). Haddii xirmadu u baahan tahay menu tallaabo-tallaabo ah, Settings → Habka USSD → Popup dooro.")
+                    finish(ctx, false, "Silent USSD failed ($why). If the bundle needs a step-by-step menu, choose Settings → USSD mode → Popup.")
                 }
             }
         }, main)

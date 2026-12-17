@@ -116,7 +116,7 @@ object Balance {
             if (v != null) it.put("value", v).put("est", false).put("low", c != null && c.low > 0 && v < c.low)
         }
         val nowLow = isLow(p, op)
-        if (nowLow && !wasLow) Notif.waiting(ctx, "Haraaga $op waa yar yahay: ${valueText(p, op)}. Automatic-ka $op wuu joogsaday — ku shub.")
+        if (nowLow && !wasLow) Notif.waiting(ctx, "$op balance is low: ${valueText(p, op)}. Automatic sending for $op has stopped — top up.")
     }
 
     /** USSD-gu wuxuu yiri "haraag kuma filna" → shirkaddaas automatic-keeda jooji; 15 daqiiqo kadib dib u hubi. */
@@ -126,7 +126,7 @@ object Balance {
         val was = isLow(p, op)
         edit(p, op) { it.put("low", true).put("empty", true).put("msg", message.take(200)).put("time", System.currentTimeMillis())
             .put("checked", System.currentTimeMillis() - EVERY_MS + 15 * 60_000L) }
-        if (!was) Notif.waiting(ctx, "⛔ Haraaga $op wuu dhammaaday — automatic-ka $op wuu joogsaday. Ku shub, kadib riix \"Waan ku shubay\".")
+        if (!was) Notif.waiting(ctx, "⛔ $op balance is finished — automatic sending for $op has stopped. Top up, then tap \"I topped up\".")
     }
 
     /** Dealer-ka: "Waan ku shubay" → sii wad (haraaga dib ayaa loo hubinayaa haddii hubin la dejiyay). */

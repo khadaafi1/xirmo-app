@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity() {
 
         // Badhanka sabaynaya (Extended FAB): dir xirmo gacanta
         fab = ExtendedFloatingActionButton(this).apply {
-            text = "Dir xirmo"
+            text = "Send bundle"
             icon = ContextCompat.getDrawable(context, R.drawable.ic_send)
             isAllCaps = false
             setOnClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); manualSend() }
@@ -306,18 +306,18 @@ class MainActivity : AppCompatActivity() {
         val p = Prefs(this)
         val inp = android.widget.EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            hint = L("PIN-ka mobile money (EVC, eDahab…)")
+            hint = L("Mobile money PIN (EVC, eDahab…)")
         }
         val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(dp(22), dp(6), dp(22), 0); addView(inp) }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(L("🔐 Geli PIN-ka"))
-            .setMessage(L("Xirmooyinka si automatic ah loogu diro waxaa loo baahan yahay PIN-ka SIM-ka. Taleefankan keliya ayuu ku kaydsanaanayaa (qarsoon), weligiisna server looma diro. Logout kadib ma lumayo."))
+            .setTitle(L("🔐 Enter PIN"))
+            .setMessage(L("To send bundles automatically the SIM PIN is needed. It is stored only on this phone (encrypted), never sent to the server, and kept after logout."))
             .setView(box)
-            .setPositiveButton(L("Kaydi")) { _, _ ->
+            .setPositiveButton(L("Save")) { _, _ ->
                 val v = inp.text.toString().trim()
-                if (v.length >= 3) { p.pin = v; android.widget.Toast.makeText(this, L("✅ PIN-ka waa la kaydiyay"), android.widget.Toast.LENGTH_SHORT).show(); refresh() }
+                if (v.length >= 3) { p.pin = v; android.widget.Toast.makeText(this, L("✅ PIN saved"), android.widget.Toast.LENGTH_SHORT).show(); refresh() }
             }
-            .setNegativeButton(L("Hadda maya"), null).show()
+            .setNegativeButton(L("Not now"), null).show()
     }
 
     override fun onPause() {
@@ -351,7 +351,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.centerRing).visibility = View.GONE
         findViewById<View>(R.id.navWrap).visibility = View.VISIBLE
         drawer.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
-        fab.visibility = View.GONE // "Dir xirmo" → badhanka dhexe ee bar-ka hoose
+        fab.visibility = View.GONE // "Send bundle" → badhanka dhexe ee bar-ka hoose
         if (tab == R.id.nav_customers) {
             fab.text = L("Add customer"); fab.icon = ContextCompat.getDrawable(this, R.drawable.ic_add)
             fab.setOnClickListener { editCustomer(null) }; fab.visibility = View.VISIBLE
@@ -368,7 +368,7 @@ class MainActivity : AppCompatActivity() {
         toolbar.title = L(when (tab) {
             R.id.nav_waiting -> "Waiting list"
             R.id.nav_history -> "Taariikhda"
-            R.id.nav_bundles -> "Xirmooyinka"
+            R.id.nav_bundles -> "Bundles"
             R.id.nav_billing -> "Billing"
             R.id.nav_customers -> "Customers"
             else -> ""
@@ -419,21 +419,21 @@ class MainActivity : AppCompatActivity() {
         col.text(License.message(prefs, s), 15f, color = C.MUTED).gravity = android.view.Gravity.CENTER
         if (prefs.licenseName.isNotBlank() || prefs.licenseExpires > 0) {
             val c = col.card()
-            c.text("Shirkadda: ${prefs.licenseName.ifBlank { "—" }}", 14f, bold = true)
+            c.text("Operator: ${prefs.licenseName.ifBlank { "—" }}", 14f, bold = true)
             if (prefs.licenseExpires > 0)
-                c.text("Kiradu waxay dhacaysaa / dhacday: ${android.text.format.DateFormat.format("dd/MM/yyyy", prefs.licenseExpires)}", 13f, color = C.MUTED)
-            c.text("Automatic-ku wuu joogsaday. Lacagaha soo gala waxay galayaan Waiting list.", 13f, color = C.MUTED)
+                c.text("Rental expires / dhacday: ${android.text.format.DateFormat.format("dd/MM/yyyy", prefs.licenseExpires)}", 13f, color = C.MUTED)
+            c.text("Automation stopped. Incoming payments go to the Waiting list.", 13f, color = C.MUTED)
         }
         Announce.visible(prefs).forEach { a -> Announce.card(this, col, a, null) }
         if (prefs.contact.isNotBlank()) col.button("Wac: ${prefs.contact}", R.drawable.ic_send) {
             startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + prefs.contact.filter { it.isDigit() || it == '+' })))
         }
-        col.button("Isku day mar kale", R.drawable.ic_history, outlined = true) {
+        col.button("Try again", R.drawable.ic_history, outlined = true) {
             SyncManager.syncNow(this)
-            android.widget.Toast.makeText(this, L("Waa la hubinayaa…"), android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, L("Checking…"), android.widget.Toast.LENGTH_SHORT).show()
             handler.postDelayed({ refresh() }, 4000)
         }
-        col.button("Ka bax", R.drawable.ic_error, outlined = true) {
+        col.button("Log out", R.drawable.ic_error, outlined = true) {
             prefs.logout()
             startActivity(Intent(this, LoginActivity::class.java))
             finish()
@@ -470,28 +470,28 @@ class MainActivity : AppCompatActivity() {
         val prefs = Prefs(this)
         val db = Db.get(this)
         val out = mutableListOf<Pair<String, () -> Unit>>()
-        if (!allPermsGranted()) out.add("Sii ogolaanshaha (SMS, Call, Phone)" to {
+        if (!allPermsGranted()) out.add("Grant permissions (SMS, Call, Phone)" to {
             ActivityCompat.requestPermissions(this, perms(), 1)
         })
         val sends = prefs.deviceRole != "receive"
-        if (sends && !a11yEnabled()) out.add("Shid USSD access (Accessibility)" to {
+        if (sends && !a11yEnabled()) out.add("Enable USSD access (Accessibility)" to {
             startActivity(Intent(this, PermissionsActivity::class.java))
         })
-        if (!batteryOk()) out.add("Battery: ha joojin app-ka" to {
+        if (!batteryOk()) out.add("Battery: don't stop the app" to {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         })
-        if (sends && prefs.pinBlocked) out.add("🔑 PIN-ka waa khaldan yahay — dirista waa la joojiyay. Riix si aad u saxdo" to { pinSheet { refresh() } })
+        if (sends && prefs.pinBlocked) out.add("🔑 Wrong PIN — sending paused. Tap to fix" to { pinSheet { refresh() } })
         if (sends) SimHelper.missingPins(this, prefs).takeIf { it.isNotEmpty() }?.let { miss ->
             out.add("🔑 Set the PIN: ${miss.joinToString()}" to { pinSheet { refresh() } }) }
-        if (prefs.deviceRole != "send" && prefs.senderList().isEmpty()) out.add("Geli short code-ka operator-ka" to {
+        if (prefs.deviceRole != "send" && prefs.senderList().isEmpty()) out.add("Enter the operator's short code" to {
             startActivity(Intent(this, AdvancedSettingsActivity::class.java))
         })
         if (sends) db.bundles(true).map { it.operator }.filter { it.isNotBlank() }.distinct().forEach { op ->
-            if (SimHelper.simFor(this, op) == null) out.add("SIM-ka $op lama helin — geli SIM $op ama beddel xirmooyinka" to {
+            if (SimHelper.simFor(this, op) == null) out.add("No $op SIM found — insert a $op SIM or change the bundles" to {
                 startActivity(Intent(this, SettingsActivity::class.java))
             })
         }
-        if (db.bundles(true).isEmpty()) out.add("Xirmooyin ma jiraan — ku dar portal-ka" to { selectTab(R.id.nav_bundles) })
+        if (db.bundles(true).isEmpty()) out.add("No bundles — add them" to { selectTab(R.id.nav_bundles) })
         if (prefs.lastSyncError.isNotBlank()) out.add("Portal: ${prefs.lastSyncError}" to {
             SyncManager.syncNow(this)
         })

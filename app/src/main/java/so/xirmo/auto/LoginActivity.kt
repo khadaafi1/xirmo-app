@@ -162,7 +162,7 @@ class LoginActivity : AppCompatActivity() {
                         null
                     } else res.optString("message", "Login-ku wuu fashilmay")
                 } catch (e: Exception) {
-                    e.message ?: "Internet ama portal lama gaari karo"
+                    e.message ?: "Can't reach internet or portal"
                 }
                 main.post {
                     btn.isEnabled = true

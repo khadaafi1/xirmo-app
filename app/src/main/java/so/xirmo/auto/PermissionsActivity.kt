@@ -50,22 +50,22 @@ class PermissionsActivity : AppCompatActivity() {
         val sends = prefs.deviceRole != "receive"
         val receives = prefs.deviceRole != "send"
         val out = mutableListOf<Step>()
-        if (receives) out.add(Step(R.drawable.ic_sms, "SMS-ka lacagta", "Si app-ku u akhriyo SMS-ka EVC / eDahab / Zaad marka macmiil lacag soo diro.",
+        if (receives) out.add(Step(R.drawable.ic_sms, "Payment SMS", "So the app can read EVC / eDahab / Zaad SMS when a customer pays.",
             granted(Manifest.permission.RECEIVE_SMS), true) { ask(Manifest.permission.RECEIVE_SMS) })
-        if (sends) out.add(Step(R.drawable.ic_send, "Wicitaan (USSD)", "Si app-ku u garaaco code-ka USSD-ga (tusaale *707#) ee xirmada lagu diro.",
+        if (sends) out.add(Step(R.drawable.ic_send, "Wicitaan (USSD)", "So the app can dial the bundle USSD code (e.g. *707#).",
             granted(Manifest.permission.CALL_PHONE), true) { ask(Manifest.permission.CALL_PHONE) })
-        out.add(Step(R.drawable.ic_queue, "Taleefanka & SIM-yada", "Si app-ku u garto SIM 1 iyo SIM 2 (Hormuud, Somtel…) oo xirmada ugu diro SIM-ka saxda ah.",
+        out.add(Step(R.drawable.ic_queue, "Phone & SIMs", "So the app can tell SIM 1 from SIM 2 (Hormuud, Somtel…) and send from the right SIM.",
             granted(Manifest.permission.READ_PHONE_STATE), true) { ask(Manifest.permission.READ_PHONE_STATE) })
         if (sends) out.add(Step(R.drawable.ic_check, "USSD access (Accessibility)",
-            "Muhiim! App-ku wuxuu akhriyaa popup-ka USSD-ga oo ku jawaabaa (menu, number, PIN). Wax kale ma akhriyo.",
+            "Important! The app reads and answers the USSD popup (menu, number, PIN). It reads nothing else.",
             a11yOn(), true) { a11yDisclosure() })
-        if (Build.VERSION.SDK_INT >= 33) out.add(Step(R.drawable.ic_warning, "Ogeysiisyada", "Waiting list, haraag yar, ogeysiisyada iyo promotion-ka.",
+        if (Build.VERSION.SDK_INT >= 33) out.add(Step(R.drawable.ic_warning, "Announcements", "Waiting list, low balance, announcements and promotions.",
             granted(Manifest.permission.POST_NOTIFICATIONS), false) { ask(Manifest.permission.POST_NOTIFICATIONS) })
-        out.add(Step(R.drawable.ic_history, "Battery: ha joojin", "Si Android uusan u xirin app-ka marka shaashaddu xiran tahay.",
+        out.add(Step(R.drawable.ic_history, "Battery: don't stop", "So Android doesn't stop the app when the screen is off.",
             getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName), true) {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         })
-        out.add(Step(R.drawable.ic_download, "Update-ka app-ka", "Si app-ku isu cusboonaysiiyo (Install unknown apps).",
+        out.add(Step(R.drawable.ic_download, "App update", "So the app can update itself (Install unknown apps).",
             packageManager.canRequestPackageInstalls(), false) {
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
         })
@@ -79,19 +79,19 @@ class PermissionsActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle("USSD access")
             .setMessage(
-                "Xirmo Data wuxuu isticmaalaa Accessibility si uu:\n\n" +
-                    "• u akhriyo qoraalka popup-ka USSD-ga (tusaale \"Geli number\", \"Geli PIN\")\n" +
-                    "• ugu jawaabo popup-kaas oo riixo \"Send\"\n\n" +
-                    "Kaliya popup-ka USSD-ga ayuu akhriyaa, marka xirmo la dirayo. Ma akhriyo fariimahaaga, apps-ka kale iyo password-yada. " +
+                "Xirmo Data uses Accessibility to:\n\n" +
+                    "• read the USSD popup text (e.g. \"Enter number\", \"Enter PIN\")\n" +
+                    "• reply to that popup and tap \"Send\"\n\n" +
+                    "It only reads the USSD popup while a bundle is being sent. It never reads your messages, other apps or passwords. " +
                     "Xogtaas meelna looma diro.\n\n" +
-                    (if (Build.VERSION.SDK_INT >= 33) "Haddii \"Restricted setting\" kuu soo baxdo: marka hore riix \"Fur App info\", ⋮ (sare midig), kadib \"Allow restricted settings\".\n\n" else "") +
-                    "Settings: Accessibility, Xirmo Data, Shid."
+                    (if (Build.VERSION.SDK_INT >= 33) "If \"Restricted setting\" appears: first tap \"Open App info\", ⋮ (top right), then \"Allow restricted settings\".\n\n" else "") +
+                    "Settings: Accessibility, Xirmo Data, On."
             )
             .setPositiveButton("Fur Accessibility") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             .setNeutralButton("Fur App info") { _, _ ->
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             }
-            .setNegativeButton("Hadda maya", null)
+            .setNegativeButton("Not now", null)
             .show()
     }
 

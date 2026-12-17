@@ -90,11 +90,11 @@ fun MainActivity.buildBundles2(col: LinearLayout) {
     val meta = BundleInfo.meta(prefs)
     val bundles = db.bundles()
 
-    if (admin) col.button("Ku dar xirmo", R.drawable.ic_add) { editBundle(null) }
+    if (admin) col.button("Add bundle", R.drawable.ic_add) { editBundle(null) }
     if (prefs.bundleErrors.isNotBlank()) {
         val e = col.card(bg = alpha(C.DANGER, 26))
-        e.text("Portal-ku wuu diiday:\n${prefs.bundleErrors}", 13f, bold = true, color = C.DANGER)
-        e.button("Waan fahmay", outlined = true) { prefs.bundleErrors = ""; refresh() }
+        e.text("The portal rejected:\n${prefs.bundleErrors}", 13f, bold = true, color = C.DANGER)
+        e.button("Got it", outlined = true) { prefs.bundleErrors = ""; refresh() }
     }
     // Waiting for approval / not approved (own bundles made by the admin)
     val pend = try { JSONArray(prefs.pendingBundlesJson) } catch (e: Exception) { JSONArray() }
@@ -109,7 +109,7 @@ fun MainActivity.buildBundles2(col: LinearLayout) {
         }
     }
 
-    if (bundles.isEmpty()) { col.emptyState(R.drawable.ic_tag, "Weli xirmo ma jirto", if (admin) "Riix \"Ku dar xirmo\"." else "Admin-ka ayaa xirmooyinka ku daraya."); return }
+    if (bundles.isEmpty()) { col.emptyState(R.drawable.ic_tag, "No bundles yet", if (admin) "Press \"Add bundle\"." else "The admin adds the bundles."); return }
 
     // filter chips: All / On / Off / Not selling
     val f = prefs.bundleSeg
@@ -126,8 +126,8 @@ fun MainActivity.buildBundles2(col: LinearLayout) {
 
     list.groupBy { it.operator }.forEach { (op, items) ->
         val hdr = col.row().apply { setPadding(dp(2), dp(14), 0, dp(8)) }
-        hdr.opBadge(op.ifBlank { "Xirmo" }, 26)
-        hdr.text("  " + op.ifBlank { "Xirmo" } + "  ·  ${items.size}", 15f, bold = true)
+        hdr.opBadge(op.ifBlank { "Bundle" }, 26)
+        hdr.text("  " + op.ifBlank { "Bundle" } + "  ·  ${items.size}", 15f, bold = true)
         val card = col.card(stroke = true)
         card.setPadding(dp(14), dp(4), dp(14), dp(4))
         val fams = items.groupBy { BundleSort.family(it.name) }
@@ -144,7 +144,7 @@ fun MainActivity.buildBundles2(col: LinearLayout) {
             }
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(10)) }
             card.addView(r)
-            r.opBadge(b.operator.ifBlank { "Xirmo" }, 34)
+            r.opBadge(b.operator.ifBlank { "Bundle" }, 34)
             val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
             r.addView(mid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             mid.addView(TextView(this).apply {

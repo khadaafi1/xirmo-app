@@ -56,10 +56,10 @@ object Status {
 
     fun label(s: String) = when (s) {
         QUEUED -> "Safka ku jira"
-        SENDING -> "Waa la dirayaa"
-        DONE -> "Waa la diray ✅"
+        SENDING -> "Sending"
+        DONE -> "Sent ✅"
         WAITING -> "Sugaya dealer ⏳"
-        REJECTED -> "La celiyay ❌"
+        REJECTED -> "Rejected ❌"
         else -> s
     }
 }
@@ -553,7 +553,7 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
     fun resetStuckSending() {
         val v = ContentValues().apply {
             put("status", Status.WAITING)
-            put("note", "App-ku wuu istaagay inta la dirayay — hubi in la diray ka hor intaadan dib u dirin")
+            put("note", "The app stopped while sending — check whether it was sent before resending")
             put("updated", System.currentTimeMillis())
         }
         writableDatabase.update("txns", v, "status=?", arrayOf(Status.SENDING))
@@ -565,7 +565,7 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         }, "status=?", arrayOf(Status.REFUNDING))
         val r = ContentValues().apply {
             put("status", Status.WAITING)
-            put("note", "App-ku wuu istaagay inta lacagta la celinayay — hubi (EVC) ka hor intaadan mar kale celin")
+            put("note", "The app stopped while refunding — check (EVC) before refunding again")
             put("updated", System.currentTimeMillis())
         }
         writableDatabase.update("txns", r, "status=?", arrayOf(Status.REFUNDING))

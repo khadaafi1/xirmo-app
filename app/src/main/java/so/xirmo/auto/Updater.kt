@@ -61,7 +61,7 @@ object Updater {
     fun check(act: Activity, silent: Boolean = false, done: (() -> Unit)? = null) {
         val p = Prefs(act)
         if (silent && System.currentTimeMillis() - p.lastUpdateCheck < 6 * 3600_000L) return
-        if (!silent) Toast.makeText(act, L("Waa la hubinayaa…"), Toast.LENGTH_SHORT).show()
+        if (!silent) Toast.makeText(act, L("Checking…"), Toast.LENGTH_SHORT).show()
         Thread {
             val err = fetchLatest(p)
             act.runOnUiThread {
@@ -70,15 +70,15 @@ object Updater {
                 when {
                     available(p) && silent && p.autoUpdate -> {}   // AutoUpdate installs it when the phone is quiet
                     available(p) -> com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
-                        .setTitle("Nooc cusub: ${latestVersion(p)}")
+                        .setTitle("New version: ${latestVersion(p)}")
                         .setIcon(R.drawable.ic_download)
-                        .setMessage("Waxaad haysataa ${Config.APP_VERSION}. Ma soo dejisaa oo ma rakibtaa hadda?\nXogtaada (xirmooyin, macaamiil, taariikh) waa ay sii jiraysaa.")
+                        .setMessage("You have ${Config.APP_VERSION}. Download and install now?\nYour data (bundles, customers, history) is kept.")
                         .setPositiveButton("Cusboonaysii") { _, _ -> start(act) }
-                        .setNegativeButton("Hadda maya", null)
+                        .setNegativeButton("Not now", null)
                         .show()
                     silent -> {}
-                    err != null -> Toast.makeText(act, L("Lama hubin karo: $err"), Toast.LENGTH_LONG).show()
-                    else -> Toast.makeText(act, L("✅ Waxaad haysataa nooca ugu dambeeyay (${Config.APP_VERSION})"), Toast.LENGTH_LONG).show()
+                    err != null -> Toast.makeText(act, L("Can't be verified: $err"), Toast.LENGTH_LONG).show()
+                    else -> Toast.makeText(act, L("✅ You have the latest version (${Config.APP_VERSION})"), Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
@@ -110,7 +110,7 @@ object Updater {
             if (tag.isNotBlank()) { p.ghVersion = tag; p.ghUrl = "" }
             p.lastUpdateCheck = System.currentTimeMillis()
         } catch (e: Exception) {
-            err = if (e is java.net.UnknownHostException) "internet-ka ama DNS-ka taleefanka (github.com lama gaari karo)" else (e.message ?: "internet")
+            err = if (e is java.net.UnknownHostException) "the phone's internet or DNS (github.com unreachable)" else (e.message ?: "internet")
         }
         return err
     }
@@ -120,7 +120,7 @@ object Updater {
         val url = latestUrl(p)
         val ver = latestVersion(p)
         if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(act, L("Ogolow \"Install unknown apps\" Xirmo Data, kadib mar kale riix Cusboonaysii"), Toast.LENGTH_LONG).show()
+            Toast.makeText(act, L("Allow \"Install unknown apps\" for Xirmo Data, then tap Update again"), Toast.LENGTH_LONG).show()
             act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}")))
             return
         }
@@ -145,7 +145,7 @@ object Updater {
     }
 
     private fun install(ctx: Context, file: File) {
-        if (!file.exists()) { Toast.makeText(ctx, L("Soo dejintu way fashilantay"), Toast.LENGTH_LONG).show(); return }
+        if (!file.exists()) { Toast.makeText(ctx, L("Download failed"), Toast.LENGTH_LONG).show(); return }
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
         ctx.startActivity(Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")

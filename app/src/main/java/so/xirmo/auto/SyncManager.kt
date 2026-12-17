@@ -56,7 +56,7 @@ object SyncManager {
             try {
                 doSync(app)
             } catch (e: Exception) {
-                prefs.lastSyncError = e.message ?: "Internet ama portal lama gaari karo"
+                prefs.lastSyncError = e.message ?: "Can't reach internet or portal"
                 if (e !is java.io.IOException && e !is org.json.JSONException) Crash.log(app, "sync", e)
             } finally {
                 running = false
@@ -189,7 +189,7 @@ object SyncManager {
         if (sentBCount > 0) {
             val errs = res.optJSONArray("bundleErrors")
             prefs.bundleErrors = if (errs == null) "" else (0 until errs.length()).joinToString("\n") { errs.getString(it) }
-            if (prefs.bundleErrors.isNotBlank()) Notif.waiting(app, "Xirmo lama kaydin: ${prefs.bundleErrors}")
+            if (prefs.bundleErrors.isNotBlank()) Notif.waiting(app, "Bundle not saved: ${prefs.bundleErrors}")
         }
         prefs.pendingAudit = "[]"
         Announce.save(app, res.optJSONArray("announcements"))
@@ -274,8 +274,8 @@ object SyncManager {
                             } else {
                                 val t = db.txn(localId)
                                 if (t != null && (t.status == Status.WAITING || t.status == Status.REJECTED)) {
-                                    if (t.attempts > 0 || t.note.contains("Fashil")) db.bumpAttempts(localId)
-                                    db.update(localId, Status.sendStatus(prefs), "Portal: dib ayaa loo diray (retry)", b.id, phone)
+                                    if (t.attempts > 0 || t.note.hasAny("Fashil", "Failed")) db.bumpAttempts(localId)
+                                    db.update(localId, Status.sendStatus(prefs), "Portal: resent (retry)", b.id, phone)
                                     changed = true
                                 }
                             }
@@ -284,28 +284,28 @@ object SyncManager {
                     "bonus" -> {  // N xirmo kadib → xirmo bilaash ah (portal-ka ayaa go'aamiya)
                         val b = bundleId?.let { db.bundle(it) }
                         if (b != null && phone.isNotBlank()) {
-                            db.insertTxn("B$id", phone, 0.0, b.id, Status.sendStatus(prefs), "🎁 Bonus — macmiil daacad ah", "")
+                            db.insertTxn("B$id", phone, 0.0, b.id, Status.sendStatus(prefs), "🎁 Bonus — loyal customer", "")
                             changed = true
                         }
                     }
                     "done" -> {   // fariinta shirkadda ayaa xaqiijisay inay baxday → dib ha loo dirin
                         val t = localId?.let { db.txn(it) }
                         if (t != null && t.status == Status.WAITING) {
-                            db.update(t.id, Status.DONE, "Portal: gacan ahaan waa la xaqiijiyay (waa la diray)")
+                            db.update(t.id, Status.DONE, "Portal: manually confirmed (sent)")
                             changed = true
                         }
                     }
                     "refund" -> {  // lacagta macmiilka u celi (USSD)
                         val t = localId?.let { db.txn(it) }
                         if (t != null && (t.status == Status.WAITING || t.status == Status.REJECTED)) {
-                            db.update(t.id, Status.REFUND_QUEUED, "Portal: lacag celin ayaa la amray")
+                            db.update(t.id, Status.REFUND_QUEUED, "Portal: refund ordered")
                             changed = true
                         }
                     }
                     "reject" -> {
                         val t = localId?.let { db.txn(it) }
                         if (t != null && t.status == Status.WAITING) {
-                            db.update(t.id, Status.REJECTED, "Portal ayaa celiyay")
+                            db.update(t.id, Status.REJECTED, "Rejected by portal")
                             changed = true
                         }
                     }

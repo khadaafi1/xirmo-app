@@ -77,8 +77,8 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
             if (fresh) l.sortedByDescending { it.custId == justAdded } else l }
     if (custSeg == "absent" && list.isNotEmpty()) col.text("Bought before, nothing for 14+ days — call or message them", 12.5f, color = C.MUTED).setPadding(dp(4), dp(2), 0, dp(6))
     if (list.isEmpty()) {
-        col.emptyState(R.drawable.ic_people, if (all.isEmpty()) "Weli macmiil ma jiro" else "Lama helin",
-            "Ku dar macmiil: number-ka data-da, xirmada uu rabo iyo numbarada uu lacagta ka soo diro (EVC, eDahab…).")
+        col.emptyState(R.drawable.ic_people, if (all.isEmpty()) "No customers yet" else "Not found",
+            "Add a customer: data number, preferred bundle and the numbers they pay from (EVC, eDahab…).")
     }
 
     for (g in list) {

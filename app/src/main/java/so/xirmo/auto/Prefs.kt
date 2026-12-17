@@ -39,9 +39,9 @@ class Prefs(ctx: Context) {
         const val OLD_AMOUNT = "\\$\\s?([0-9]+(?:[.,][0-9]+)?)"
         const val DEF_PHONE = "(?<![0-9])(\\+?252[0-9]{9}|0?[0-9]{9})(?![0-9])"
         const val DEF_TXID = "(?i)(?:tix|tixraac|ref|txn|trans(?:action)? ?id|id)\\s*[:#]?\\s*([A-Za-z0-9]{4,})"
-        const val OLD_SUCCESS = "guul,waad ku guuleysatay,waxaad u dirtay,la diray,successful,success"
+        const val OLD_SUCCESS = "guul,waad ku guuleysatay,waxaad u dirtay,sent,successful,success"
         // Erayada guusha ee shirkadaha Soomaaliya (Hormuud, Somtel, Telesom, Golis, Amtel, SomLink…) — dealer-ku wuu ku dari karaa
-        const val DEF_SUCCESS = "guul,guuleystay,guulaysatay,guuleysatay,waxaad u dirtay,waad u dirtay,la diray,waad u shubtay,waxaad ku shubtay," +
+        const val DEF_SUCCESS = "guul,guuleystay,guulaysatay,guuleysatay,waxaad u dirtay,waad u dirtay,sent,waad u shubtay,waxaad ku shubtay," +
             "lagu shubay,la shubay,waad iibsatay,waxaad iibsatay,la iibsaday,waa la hawlgeliyay,la hawlgeliyay,activated,ansixiyay," +
             "successful,successfully,success,completed,confirmed,has been sent,you have sent,you have bought,purchased"
         /** Magacyada (sender) caadiga ah ee SMS-ka lacagta Soomaaliya */
@@ -283,7 +283,7 @@ class Prefs(ctx: Context) {
         get() = try {
             val id = android.provider.Settings.Secure.getString(app.contentResolver, android.provider.Settings.Secure.ANDROID_ID).orEmpty()
             if (id.isBlank() || id == "9774d56d682e549c") "" else java.security.MessageDigest.getInstance("SHA-256")
-                .digest("xirmo|$id|${app.packageName}".toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+                .digest("bundles|$id|${app.packageName}".toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
         } catch (_: Exception) { "" }
 
     /** New installs use the phone's hardware id, so a reinstall is the same phone in the portal (no new phone counted). */

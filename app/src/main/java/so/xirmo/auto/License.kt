@@ -46,16 +46,16 @@ object License {
     }
 
     fun title(s: State) = when (s) {
-        State.EXPIRED -> "Kirada app-ka waa dhacday"
-        State.OFFLINE -> "Ku xir internet-ka"
-        State.CLOCK -> "Saacadda taleefanka ma saxna"
+        State.EXPIRED -> "The app rental has expired"
+        State.OFFLINE -> "Connect to the internet"
+        State.CLOCK -> "The phone's clock is wrong"
         State.OK -> ""
     }
 
     fun message(p: Prefs, s: State) = when (s) {
-        State.EXPIRED -> p.licenseMsg.ifBlank { "Cusboonaysii kirada sanadka si app-ku dib u shaqeeyo." }
-        State.OFFLINE -> "App-ku ${p.graceHours} saacadood kama badnaan karo internet la'aan. Ku xir internet-ka si kirada loo hubiyo, kadib riix \"Isku day mar kale\"."
-        State.CLOCK -> "Taariikhda iyo saacadda taleefanka dib ayaa loo celiyay. Settings ka shid \"Automatic date & time\"."
+        State.EXPIRED -> p.licenseMsg.ifBlank { "Renew the yearly rental so the app works again." }
+        State.OFFLINE -> "The app can't run more than ${p.graceHours} hours without internet. Connect to the internet so the rental can be checked, then tap \"Try again\"."
+        State.CLOCK -> "The phone's date and time were set back. Turn on \"Automatic date & time\" in Settings."
         State.OK -> ""
     }
 }

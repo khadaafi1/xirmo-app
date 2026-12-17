@@ -1122,5 +1122,9 @@ object I18n {
     fun t(s: CharSequence?): CharSequence? = if (!en || s == null || s !is String) s else t(s)
 }
 
+/** A note written by an old (Somali) or new (English) app version. */
+fun String.hasAny(vararg k: String) = k.any { contains(it) }
+fun String.startsAny(vararg k: String) = k.any { startsWith(it) }
+
 /** Tarjun (Soomaali → English haddii luqadda English tahay). */
 fun L(s: String): String = I18n.t(s)
