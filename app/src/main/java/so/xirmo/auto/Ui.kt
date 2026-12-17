@@ -136,9 +136,11 @@ fun Activity.scrollPage(title: String = ""): LinearLayout {
     androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
         val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.ime())
         (bar ?: sv).setPadding(0, b.top, 0, 0)
-        sv.setPadding(0, if (bar == null) b.top else 0, 0, b.bottom)
-        // 3-button phones (tall bar): content stops above the buttons instead of sliding under them
-        sv.clipToPadding = b.bottom < dp(30)
+        // 3-button phones (tall bar): the whole page stops above the buttons (plain page colour behind them);
+        // gesture phones: content may scroll under the thin handle as before
+        val tall = b.bottom >= dp(30)
+        root.setPadding(0, 0, 0, if (tall) b.bottom else 0)
+        sv.setPadding(0, if (bar == null) b.top else 0, 0, if (tall) 0 else b.bottom)
         insets
     }
     return col
