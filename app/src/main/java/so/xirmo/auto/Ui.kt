@@ -125,9 +125,12 @@ fun Activity.scrollPage(title: String = ""): LinearLayout {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(12), dp(16), dp(24))
     }
-    val sv = androidx.core.widget.NestedScrollView(this).apply { addView(col); clipToPadding = false }
+    // a rebuilt page (a switch, back from a sub-screen) keeps its place instead of jumping to the top
+    val oldY = (findViewById<View>(android.R.id.content) as? android.view.ViewGroup)?.findViewWithTag<View>("xpage")?.scrollY ?: 0
+    val sv = androidx.core.widget.NestedScrollView(this).apply { addView(col); clipToPadding = false; tag = "xpage" }
     root.addView(sv, LinearLayout.LayoutParams(MATCH, 0, 1f))
     setContentView(root)
+    if (oldY > 0) sv.post { sv.scrollTo(0, oldY) }
     androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
         val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.ime())
         (bar ?: sv).setPadding(0, b.top, 0, 0)

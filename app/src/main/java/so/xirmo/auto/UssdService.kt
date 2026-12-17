@@ -15,6 +15,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 class UssdService : AccessibilityService() {
 
     companion object {
+        /** A popup that asks for the PIN (Somali or English operator text). */
+        val PIN_ASK = Regex("(?i)\\bpin\\b|lambarka sirta|furaha sirta|number-ka sirta")
         @Volatile var instance: UssdService? = null
             private set
     }
@@ -99,7 +101,9 @@ class UssdService : AccessibilityService() {
 
         if (edit != null) {
             lastHandled = message
+            // no planned answer left but the popup asks for the PIN ("Geli PIN-kaaga", "Enter PIN") → the SIM's saved PIN
             val reply = job.replies.removeFirstOrNull()
+                ?: job.pin.takeIf { it.isNotBlank() && PIN_ASK.containsMatchIn(message) && !job.pinUsed && job.pin !in job.plan }?.also { job.pinUsed = true }
             job.step(message, reply ?: "(no reply — cancelled)")
             overlay?.step(message, reply != null)
             if (reply == null) {
