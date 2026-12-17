@@ -186,7 +186,8 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(dp(6), dp(8), dp(6), dp(14)); elevation = dp(12f)
         }.also { b -> tileBar = b; wrap.addView(b, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)) }
-        bar.background = android.graphics.drawable.LayerDrawable(arrayOf(
+        val navy = !C.dark
+        bar.background = if (navy) android.graphics.drawable.ColorDrawable(C.PRIMARY2) else android.graphics.drawable.LayerDrawable(arrayOf(
             android.graphics.drawable.ColorDrawable(C.BORDER), android.graphics.drawable.ColorDrawable(C.CARD))).apply { setLayerInset(1, 0, dp(1), 0, 0) }
         bar.removeAllViews()
         data class T(val id: Int, val icon: Int, val label: String, val color: Int)
@@ -207,9 +208,14 @@ class MainActivity : AppCompatActivity() {
             val tile = android.widget.ImageView(this).apply {
                 setImageResource(it.icon); scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
                 setPadding(dp(if (send) 10 else 9), dp(if (send) 10 else 8), dp(if (send) 10 else 9), dp(if (send) 10 else 8))
-                imageTintList = android.content.res.ColorStateList.valueOf(if (send || on) C.WHITE else (if (C.dark) C.shade(it.color, 0.35f) else it.color))
+                imageTintList = android.content.res.ColorStateList.valueOf(when {
+                    navy && send -> C.WHITE; navy && on -> C.PRIMARY2; navy -> alpha(C.WHITE, 220)
+                    send || on -> C.WHITE; else -> if (C.dark) C.shade(it.color, 0.35f) else it.color })
                 background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(if (send) 15f else 13f)
-                    if (send) { orientation = android.graphics.drawable.GradientDrawable.Orientation.TL_BR; colors = intArrayOf(C.PRIMARY2, C.shade(C.PRIMARY2, -0.28f)) }
+                    if (send) { orientation = android.graphics.drawable.GradientDrawable.Orientation.TL_BR
+                        colors = if (navy) intArrayOf(0xFF3B82F6.toInt(), 0xFF2563EB.toInt()) else intArrayOf(C.PRIMARY2, C.shade(C.PRIMARY2, -0.28f))
+                        if (navy) setStroke(dp(3), C.WHITE) }
+                    else if (navy) setColor(if (on) C.WHITE else 0x00000000)
                     else setColor(if (on) it.color else alpha(it.color, if (C.dark) 60 else 32)) }
                 if (send) elevation = dp(6f)
             }
@@ -217,12 +223,12 @@ class MainActivity : AppCompatActivity() {
             if (it.id == R.id.nav_waiting && waiting > 0) tileBox.addView(TextView(this).apply {
                 text = if (waiting > 99) "99+" else waiting.toString(); textSize = 10.5f; setTextColor(C.WHITE); typeface = C.boldFace
                 gravity = android.view.Gravity.CENTER; setPadding(dp(5), 0, dp(5), 0); minWidth = dp(20)
-                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(10f); setColor(C.DANGER); setStroke(dp(2), C.CARD) }
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(10f); setColor(C.DANGER); setStroke(dp(2), if (navy) C.PRIMARY2 else C.CARD) }
             }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(20), android.view.Gravity.TOP or android.view.Gravity.END).apply { topMargin = -dp(6); marginEnd = -dp(8) })
             tileBox.clipChildren = false; cell.clipChildren = false
             cell.addView(TextView(this).apply {
                 text = L(it.label); textSize = 12.5f; typeface = C.boldFace; gravity = android.view.Gravity.CENTER; maxLines = 1
-                setTextColor(if (on) (if (C.dark) C.shade(it.color, 0.35f) else it.color) else C.TEXT); setPadding(0, dp(4), 0, 0)
+                setTextColor(if (navy) (if (on) C.WHITE else alpha(C.WHITE, 190)) else if (on) (if (C.dark) C.shade(it.color, 0.35f) else it.color) else C.TEXT); setPadding(0, dp(4), 0, 0)
                 androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 9, if (Prefs(context).bigText) 16 else 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(if (Prefs(this).bigText) 26 else 22)))
             cell.setOnClickListener { v ->
