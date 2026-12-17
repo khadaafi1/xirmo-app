@@ -141,7 +141,7 @@ fun Activity.scrollPage(title: String = ""): LinearLayout {
         val ig = androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)
             ?.getInsetsIgnoringVisibility(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
         val nb = maxOf(b.bottom, ig, threeButtonNavHeight())
-        val tall = nb >= dp(30)
+        val tall = nb >= dp(30) || threeButtonNavHeight() > 0   // 3-button mode: always stop above the buttons
         root.setPadding(0, 0, 0, if (tall) nb else 0)
         sv.setPadding(0, if (bar == null) b.top else 0, 0, if (tall) 0 else b.bottom)
     }
