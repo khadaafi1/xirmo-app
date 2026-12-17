@@ -5,7 +5,7 @@ package so.xirmo.auto
  * Liiska waxaa laga helaa portal-ka (superadmin → Settings); kan hoose waa default (ITU/NCA).
  */
 object Operators {
-    const val DEFAULT = "Hormuud:61,68,77;Somtel:62,65,66,76;Telesom:63,67,73;Golis:60,70,72,90;Amtel:71,75;SomLink:64,74;NationLink:69"
+    const val DEFAULT = "Hormuud:61,77;Somtel:62,65,66,76;Telesom:63,67,73;Golis:60,70,72,90;Amtel:71,75;SomLink:64,74;NationLink:69;Somnet:68"
 
     data class Op(val name: String, val prefixes: List<String>, val sim: List<String> = emptyList())
 
@@ -36,4 +36,23 @@ object Operators {
     }
 
     fun same(a: String?, b: String?) = a != null && b != null && a.equals(b, ignoreCase = true)
+
+    /** Mobile-money wallet of each company. */
+    private val WALLETS = mapOf("hormuud" to "EVC", "somtel" to "eDahab", "telesom" to "Zaad", "golis" to "Sahal", "amtel" to "MyCash", "somnet" to "Jeeb", "premier" to "Premier Wallet")
+    private val WALLET_WORDS = listOf("evc" to "EVC", "edahab" to "eDahab", "zaad" to "Zaad", "sahal" to "Sahal", "jeeb" to "Jeeb", "mycash" to "MyCash", "premier" to "Premier Wallet")
+    fun walletOfOp(op: String?): String? = op?.let { WALLETS[it.lowercase()] ?: it }
+    /** "EVC · Hormuud" — the wallet the money came from (wallet word in the SMS, else the payer's prefix). */
+    fun walletLabel(prefs: Prefs, sms: String, payer: String): String {
+        val op = of(prefs, payer)
+        val w = WALLET_WORDS.firstOrNull { sms.lowercase().contains(it.first) }?.second ?: walletOfOp(op)
+        return listOfNotNull(w, op?.takeIf { !it.equals(w, true) }).joinToString(" · ")
+    }
+    /** Warning when the data number is on another company than the bundle (null = fine or unknown). */
+    fun mismatch(prefs: Prefs, bundleOp: String?, phone: String): String? {
+        val bo = bundleOp?.trim().orEmpty(); if (bo.isEmpty()) return null
+        val po = of(prefs, phone) ?: return null
+        if (po.equals(bo, ignoreCase = true)) return null
+        val pre = list(prefs).firstOrNull { it.name.equals(bo, true) }?.prefixes.orEmpty().joinToString(", ") { "$it…" }
+        return "This is a $bo bundle — this is a $po number. Type the customer's $bo number" + (if (pre.isNotBlank()) " ($pre)" else "") + "."
+    }
 }

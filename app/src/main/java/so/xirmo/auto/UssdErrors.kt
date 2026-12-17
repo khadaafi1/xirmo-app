@@ -9,7 +9,7 @@ object UssdErrors {
     data class Reason(val kind: String, val text: String, val notSent: Boolean)
 
     private val rules: List<Triple<String, Regex, Pair<String, Boolean>>> = listOf(
-        Triple("cancel", Regex("Dealer ayaa joojiyay"),
+        Triple("cancel", Regex("Dealer ayaa joojiyay|Cancelled by dealer"),
             "⛔ Cancelled — check that the bundle didn't go out before resending." to false),
         Triple("thirdparty", Regex("(?i)(third[- ]?party|times? out|return(s|ed)? an error|request (has )?failed|transaction (has )?failed|operation (has )?failed|could not be (processed|completed))"),
             "🔌 The telecom company's system did not answer (third-party error). The bundle was NOT confirmed — check with the customer, then Send again." to true),

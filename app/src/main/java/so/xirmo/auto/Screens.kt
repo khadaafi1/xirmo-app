@@ -839,13 +839,13 @@ fun MainActivity.decideSheet(t: Txn) {
     val bundles = db.bundles(true)
     val payer = t.payer.ifBlank { t.phone }
     val retry = t.attempts > 0 || t.note.hasAny("Fashil", "Failed") || t.note.hasAny("lama hubin", "unconfirmed") || t.note.hasAny("Jawaabta:", "Reply:")
-    val f = FormSheet(this, "Payment received", "From $payer  •  ${DateFormat.format("dd/MM HH:mm", t.created)}",
+    val f = FormSheet(this, "Payment received", "From $payer" + Operators.walletLabel(prefs, t.sms, payer).let { if (it.isNotBlank()) " ($it)" else "" } + "  •  ${DateFormat.format("dd/MM HH:mm", t.created)}",
         R.drawable.ic_money, C.WARNING, badge = "$" + fmt(t.amount))
     if (t.note.isNotBlank()) {
         f.info("Why it's waiting: " + plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount), C.WARNING, bold = true)
         f.info(BundleInfo.mask(Prefs(this), t.note.substringBefore("— Tallaabooyinka").trim()), C.MUTED)
     }
-    if (retry) f.info("⚠️ Already attempted${if (t.attempts > 0) " (${t.attempts + 1} jeer)" else ""}. First check with the customer or the operator message that the bundle wasn't delivered.", C.DANGER, bold = true)
+    if (retry) f.info("⚠️ Already attempted${if (t.attempts > 0) " (${t.attempts + 1}×)" else ""}. First check with the customer or the operator message that the bundle wasn't delivered.", C.DANGER, bold = true)
     if (t.sms.isNotBlank()) f.info("💬 " + t.sms, C.MUTED)
     // Haddii lacag-bixiyaha hadda la diiwaangeliyay → number-ka datadiisa iyo xirmadiisa ayaa hore loo doortaa
     val cust = db.customerFor(SmsParser.normalizePhone(prefs, payer))
@@ -863,12 +863,13 @@ fun MainActivity.decideSheet(t: Txn) {
         val num = SmsParser.normalizePhone(prefs, phone.text.toString())
         val b = bundles.getOrNull(pick())
         when {
-            num.length < 7 -> { f.error("📞 Geli number-ka data-da"); false }
-            b == null -> { f.error("🏷 Dooro xirmada"); false }
+            num.length < 7 -> { f.error("📞 Enter the data number"); false }
+            b == null -> { f.error("🏷 Choose a bundle"); false }
+            Operators.mismatch(prefs, b.operator, num) != null && f.body.tag != "force" -> { f.error("⚠ " + Operators.mismatch(prefs, b.operator, num) + " Tap again to send anyway."); f.body.tag = "force"; false }
             else -> {
                 MaterialAlertDialogBuilder(this)
                     .setTitle(if (retry) "Resend?" else "Confirm")
-                    .setMessage("Send to ${b.name} number-ka $num?" + if (retry) "\n\nMake sure it didn't go out the first time — otherwise the customer gets two bundles." else "")
+                    .setMessage("Send ${b.name} to $num?" + if (retry) "\n\nMake sure it didn't go out the first time — otherwise the customer gets two bundles." else "")
                     .setPositiveButton("Yes, send") { _, _ ->
                         if (retry) db.bumpAttempts(t.id)
                         if (reg?.isChecked == true) registerCustomer(SmsParser.normalizePhone(prefs, payer), num, b.id)
@@ -905,7 +906,7 @@ fun MainActivity.moreActions(t: Txn, payer: String) {
          else "↩  Reject + refund (portal Settings: refund not set up)") to {
             if (!canRefund) {
                 android.widget.Toast.makeText(this, L("The admin must set up \"Refund\" (portal → Settings)"), android.widget.Toast.LENGTH_LONG).show()
-            } else confirm("Refund $${fmt(t.amount)} number-ka $payer?",
+            } else confirm("Refund $${fmt(t.amount)} to $payer?",
                 "The money is refunded via USSD (${Operators.of(prefs, payer) ?: ""}) with your PIN. Check the number and amount.") {
                 db.update(t.id, Status.REFUND_QUEUED, "Dealer: refund"); Notif.cancelPayment(this, t.id)
                 Audit.log(prefs, "celi+lacag", "$payer $${fmt(t.amount)}")
@@ -978,14 +979,14 @@ fun MainActivity.manualSend(pre: Xirmo? = null, prePhone: String = "") {
         val prev = if (b != null && num.length >= 7) Db.get(this).recentSendTo(num, b.id, -1L) else null
         when {
             num.length < 7 -> { f.error("📞 Enter the customer's number"); false }
-            b == null -> { f.error("🏷 Dooro xirmada"); false }
+            b == null -> { f.error("🏷 Choose a bundle"); false }
             prev != null && dupOk != "$num:${b.id}" -> {
                 dupOk = "$num:${b.id}"
                 f.error("⚠️ ${b.name} was sent to $num ${((System.currentTimeMillis() - prev.updated) / 1000).coerceAtLeast(1)}s ago. Tap \"Send now\" again to send it twice.")
                 false
             }
             else -> {
-                Db.get(this).insertTxn("M" + System.currentTimeMillis(), num, b.price, b.id, Status.sendStatus(prefs), if (prev != null) "Gacanta (dealer) — ansixiyay laba jeer" else "Gacanta (dealer)", "")
+                Db.get(this).insertTxn("M" + System.currentTimeMillis(), num, b.price, b.id, Status.sendStatus(prefs), if (prev != null) "Manual (dealer) — confirmed twice" else "Manual (dealer)", "")
                 Audit.log(prefs, "dir:gacan", "$num → ${b.name}")
                 SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
                 android.widget.Toast.makeText(this, L("➤ ${b.name} → $num"), android.widget.Toast.LENGTH_SHORT).show()
@@ -1143,7 +1144,7 @@ fun MainActivity.editBundle(b: Xirmo?) {
         val op = ops.getOrElse(opPick()) { "" }
         val nm = name.text.toString().trim()
         val problem = when {
-            nm.isBlank() -> "Geli magaca xirmada"
+            nm.isBlank() -> "Enter the bundle name"
             p == null || p <= 0 -> "Enter the amount (e.g. 1 or 0.10)"
             !hide && !validUssd(u) -> "The USSD must start with * and end with # — e.g. *928*{phone}*{amount*}#"
             else -> null
@@ -1162,10 +1163,10 @@ fun MainActivity.editBundle(b: Xirmo?) {
         android.widget.Toast.makeText(this, L(if (approval) "Sent for approval" else "Saved"), android.widget.Toast.LENGTH_SHORT).show()
         refresh()
         true
-    }, danger = b?.let { bb -> "Tirtir" to {
+    }, danger = b?.let { bb -> "Delete" to {
         MaterialAlertDialogBuilder(this)
             .setMessage("Are you sure you want to delete ${bb.name}?")
-            .setPositiveButton("Tirtir") { _, _ ->
+            .setPositiveButton("Delete") { _, _ ->
                 db.deleteBundle(bb.id)
                 if (prefs.loggedIn) queueBundleOp(prefs, org.json.JSONObject().put("op", "del").put("id", bb.id).put("localId", bb.id))
                 Audit.log(prefs, "xirmo:tirtir", bb.name)

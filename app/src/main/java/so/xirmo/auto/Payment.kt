@@ -69,7 +69,8 @@ fun MainActivity.decide(t: Txn) {
     val src = Operators.of(prefs, payer)?.let { "$it · " } ?: ""
     amt.text(src + (if (android.text.format.DateUtils.isToday(t.created)) "today " + DateFormat.format("H:mm", t.created) else DateFormat.format("dd/MM H:mm", t.created)), 13.5f, color = C.MUTED).gravity = Gravity.CENTER
     amt.text("$" + "%.2f".format(t.amount), 38f, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(2)) }
-    amt.text("from ${spaced(payer)} · " + (cust?.let { it.name.ifBlank { "registered" } } ?: "not registered yet"), 13.5f, color = C.MUTED).gravity = Gravity.CENTER
+    val wallet = Operators.walletLabel(prefs, t.sms, payer)
+    amt.text("💳 from ${spaced(payer)}" + (if (wallet.isNotBlank()) " · $wallet" else "") + " · " + (cust?.let { it.name.ifBlank { "registered" } } ?: "not registered yet"), 13.5f, color = C.MUTED).gravity = Gravity.CENTER
 
     // why it's waiting
     val failed = failedSend(t)
@@ -94,16 +95,23 @@ fun MainActivity.decide(t: Txn) {
     // SEND TO number (tap to change)
     val to = TextView(this).apply { textSize = 13.5f; setTextColor(C.MUTED); setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = 0.04f; setPadding(dp(4), dp(18), dp(4), dp(8)) }
     col.addView(to)
-    fun drawTo() { to.text = "SEND TO ${spaced(sendTo)}   ✎" }
-    drawTo()
+    val toWarn = TextView(this).apply { textSize = 13f; setTextColor(C.DANGER); setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(dp(4), 0, dp(4), dp(8)); visibility = View.GONE }
+    fun warnNow(): String? = Operators.mismatch(prefs, sel?.operator, sendTo)
+    fun drawTo() {
+        val op = Operators.of(prefs, sendTo); val w = warnNow()
+        to.text = "📶 DATA GOES TO ${spaced(sendTo)}" + (op?.let { " · $it " + if (w == null) "✓" else "✕" } ?: "") + "   ✎"
+        to.setTextColor(if (w != null) C.DANGER else C.MUTED)
+        toWarn.text = "⚠ " + (w ?: ""); toWarn.visibility = if (w != null) View.VISIBLE else View.GONE
+    }
     to.setOnClickListener {
         val e = EditText(this).apply { inputType = InputType.TYPE_CLASS_PHONE; setText(sendTo); setSelection(text.length) }
         val w = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(e) }
         MaterialAlertDialogBuilder(this).setTitle("Number that gets the data").setView(w)
-            .setPositiveButton("OK") { _, _ -> SmsParser.normalizePhone(prefs, e.text.toString()).takeIf { it.length >= 7 }?.let { sendTo = it; drawTo() } }
+            .setPositiveButton("OK") { _, _ -> SmsParser.normalizePhone(prefs, e.text.toString()).takeIf { it.length >= 7 }?.let { sendTo = it; drawReg() } }
             .setNegativeButton("Cancel", null).show()
     }
 
+    col.addView(toWarn)
     // bundle radio cards
     val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(list)
@@ -115,7 +123,9 @@ fun MainActivity.decide(t: Txn) {
     val regSub = TextView(this).apply { textSize = 13.5f; setTextColor(C.PRIMARY) }
     lateinit var primary: MaterialButton
     fun drawReg() {
-        regSub.text = "$" + fmt(t.amount) + " → " + (sel?.name ?: "this bundle") + ", always"
+        val dop = Operators.of(prefs, sendTo)
+        regSub.text = "Data ${spaced(sendTo)}" + (dop?.let { " ($it)" } ?: "") + " · pays" + (if (wallet.isNotBlank()) " with ${wallet.substringBefore(" ·")}" else "") + " ${spaced(payer)} · $" + fmt(t.amount) + " → " + (sel?.name ?: "this bundle")
+        drawTo()
         primary.text = "✓  " + when { retry -> "Send again"; canReg && sw.isChecked -> if (known) "Send & remember" else "Register & send"; else -> "Send bundle" }
     }
     fun drawList() {
@@ -204,10 +214,16 @@ fun MainActivity.decide(t: Txn) {
                     if (doReg) try { Incoming.recheckUnregistered(this) } catch (_: Exception) {}
                     after()
                 }
-                if (retry) MaterialAlertDialogBuilder(this).setTitle("Send again?")
-                    .setMessage("${b.name} → ${spaced(num)}\n\nMake sure the first try did not arrive — otherwise the customer gets two bundles.")
-                    .setPositiveButton("Send") { _, _ -> go() }.setNegativeButton("Cancel", null).show()
-                else go()
+                val mm = Operators.mismatch(prefs, b.operator, num)
+                val next = {
+                    if (retry) MaterialAlertDialogBuilder(this).setTitle("Send again?")
+                        .setMessage("${b.name} → ${spaced(num)}\n\nMake sure the first try did not arrive — otherwise the customer gets two bundles.")
+                        .setPositiveButton("Send") { _, _ -> go() }.setNegativeButton("Cancel", null).show()
+                    else go()
+                }
+                if (mm != null) MaterialAlertDialogBuilder(this).setTitle("Wrong company?").setMessage("⚠ $mm")
+                    .setPositiveButton("Change number") { _, _ -> to.performClick() }.setNegativeButton("Send anyway") { _, _ -> next() }.show()
+                else next()
             }
         }
     }
