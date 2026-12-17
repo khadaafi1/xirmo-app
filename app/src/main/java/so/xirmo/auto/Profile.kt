@@ -28,6 +28,7 @@ fun MainActivity.showCustomer(g: CustomerGroup) {
     d.window?.apply {
         setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT); statusBarColor = C.BG
         if (!C.dark) decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        solidNav()
     }
     val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(10), dp(8), dp(6)) }
     root.addView(top)

@@ -137,9 +137,18 @@ fun Activity.scrollPage(title: String = ""): LinearLayout {
         val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.ime())
         (bar ?: sv).setPadding(0, b.top, 0, 0)
         sv.setPadding(0, if (bar == null) b.top else 0, 0, b.bottom)
+        // 3-button phones (tall bar): content stops above the buttons instead of sliding under them
+        sv.clipToPadding = b.bottom < dp(30)
         insets
     }
     return col
+}
+
+/** Full-screen dialog windows: plain page-coloured navigation bar with matching button colour (no black strip). */
+fun android.view.Window.solidNav(color: Int = C.BG) {
+    navigationBarColor = color
+    if (android.os.Build.VERSION.SDK_INT >= 29) isNavigationBarContrastEnforced = false
+    androidx.core.view.WindowCompat.getInsetsController(this, decorView).isAppearanceLightNavigationBars = !C.dark
 }
 
 private fun Activity.onBackPressedDispatcherCompat() {
