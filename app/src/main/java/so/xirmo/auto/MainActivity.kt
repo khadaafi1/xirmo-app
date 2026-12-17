@@ -106,7 +106,9 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             toolbar.setPadding(0, b.top, 0, 0)
-            insetTop = b.top; insetBottom = b.bottom   // bar-ka hoose ee sabaynaya → ka sarreeya navigation bar-ka
+            val changed = insetBottom != b.bottom
+            insetTop = b.top; insetBottom = b.bottom   // bottom bar sits above the phone's navigation buttons
+            if (changed) v.post { try { refresh() } catch (_: Exception) {} }
             insets
         }
 
@@ -180,14 +182,25 @@ class MainActivity : AppCompatActivity() {
 
     private var tileBar: LinearLayout? = null
     /** Bottom bar (2.5): a coloured tile per tab, bold dark labels — easy to read and to tell apart. */
+    /** System navigation bar: transparent, no white scrim, so our navy bar runs to the bottom edge.
+     *  Light (white) buttons over the navy bar; dark buttons when the bar is hidden on a white page. */
+    private fun navIcons(barShown: Boolean) {
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !C.dark && !barShown
+    }
+
     private fun drawTileNav(waiting: Int) {
         val wrap = findViewById<FrameLayout>(R.id.navWrap)
         val bar = tileBar ?: LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(8), dp(6), dp(14)); elevation = dp(12f)
+            elevation = dp(12f)
         }.also { b -> tileBar = b; wrap.addView(b, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)) }
         val navy = !C.dark
-        bar.background = if (navy) android.graphics.drawable.ColorDrawable(C.PRIMARY2) else android.graphics.drawable.LayerDrawable(arrayOf(
+        // labels sit above the phone's own buttons (3-button nav ≈ 48dp); navy fills behind them
+        bar.setPadding(dp(6), dp(10), dp(6), insetBottom + dp(if (insetBottom > dp(30)) 6 else 12))
+        bar.background = if (navy) android.graphics.drawable.GradientDrawable().apply {
+            setColor(C.PRIMARY2); val r = dp(22f); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) } else android.graphics.drawable.LayerDrawable(arrayOf(
             android.graphics.drawable.ColorDrawable(C.BORDER), android.graphics.drawable.ColorDrawable(C.CARD))).apply { setLayerInset(1, 0, dp(1), 0, 0) }
         bar.removeAllViews()
         data class T(val id: Int, val icon: Int, val label: String, val color: Int)
@@ -348,6 +361,7 @@ class MainActivity : AppCompatActivity() {
         if (lic != License.State.OK) {      // 🔒 kirada ama internet
             nav.visibility = android.view.View.GONE
             findViewById<View>(R.id.navWrap).visibility = View.GONE
+            navIcons(false)
             fab.visibility = View.GONE
             toolbar.title = "Xirmo Data"
             drawer.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
@@ -357,6 +371,7 @@ class MainActivity : AppCompatActivity() {
         nav.visibility = android.view.View.GONE
         findViewById<View>(R.id.centerRing).visibility = View.GONE
         findViewById<View>(R.id.navWrap).visibility = View.VISIBLE
+        navIcons(true)
         drawer.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
         fab.visibility = View.GONE // "Send bundle" → badhanka dhexe ee bar-ka hoose
         if (tab == R.id.nav_customers) {

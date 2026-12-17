@@ -322,7 +322,8 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             val c = col.card()
             c.row().apply {
                 text("Last 7 days", 15f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-                if (prev > 0) { val g = Math.round((now7 - prev) / prev * 100).toInt()
+                val g0 = if (prev >= 1.0) Math.round((now7 - prev) / prev * 100).toInt() else Int.MAX_VALUE
+                if (kotlin.math.abs(g0) <= 500) { val g = g0
                     text((if (g >= 0) "▲ " else "▼ ") + kotlin.math.abs(g) + "%", 13f, bold = true, color = if (g >= 0) C.SUCCESS else C.DANGER) }
                 else text("$" + fmt(Math.round(now7 * 100) / 100.0), 13f, bold = true, color = C.PRIMARY)
             }
