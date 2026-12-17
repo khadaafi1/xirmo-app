@@ -182,7 +182,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     left2.text("Today's sales", 13f, color = alpha(C.WHITE, 215))
     val amtRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
     left2.addView(amtRow)
-    amtRow.text("$" + "%.2f".format(todaySum), 36f, bold = true, color = C.WHITE).apply { letterSpacing = -0.02f; includeFontPadding = false; setPadding(0, dp(4), 0, dp(4)); countUp("$" + "%.2f".format(todaySum), "hero:today") }
+    amtRow.text("$" + "%,.2f".format(todaySum), fitSize("$" + "%,.2f".format(todaySum), 34f), bold = true, color = C.WHITE).apply { letterSpacing = -0.02f; includeFontPadding = false; setPadding(0, dp(4), 0, dp(4)); countUp("$" + "%.2f".format(todaySum), "hero:today") }
     val info = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, 0) }
     left2.addView(info)
     info.text("$todayCount bundle${if (todayCount == 1) "" else "s"} · profit $${fmt(db.profitBetween(today, Long.MAX_VALUE))}", 14f, color = alpha(C.WHITE, 225)).maxLines = 1
@@ -384,8 +384,8 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             Metric(R.drawable.ic_queue, "Queue", "${db.count(Status.QUEUED) + db.count(Status.SENDING)}", "sending now", 0xFF6366F1.toInt()),
             Metric(R.drawable.ic_warning, "Rejected", "$rej", "refund: $refd", 0xFFF43F5E.toInt()) { selectTab(R.id.nav_history) },
             Metric(R.drawable.ic_people, "Customers", "${db.customerGroups().size}", "registered", 0xFFA855F7.toInt()) { selectTab(R.id.nav_customers) },
-            Metric(R.drawable.ic_trending, "7 days", "$" + "%.2f".format(wSum0), "$wCount0 bundles", 0xFF14B8A6.toInt()),
-            Metric(R.drawable.ic_calendar, "This month", "$" + "%.2f".format(mSum0), "$mCount0 bundles", 0xFF1E3A8A.toInt())
+            Metric(R.drawable.ic_trending, "7 days", "$" + "%,.2f".format(wSum0), "$wCount0 bundles", 0xFF14B8A6.toInt()),
+            Metric(R.drawable.ic_calendar, "This month", "$" + "%,.2f".format(mSum0), "$mCount0 bundles", 0xFF1E3A8A.toInt())
         ))
     }
 
@@ -1409,7 +1409,7 @@ fun MainActivity.homeBalance(col: LinearLayout) {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(b.color) }
             }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(7) })
             top.text(b.title + " · " + b.sub, 12.5f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-            card.text(b.value, 22f, bold = true, color = if (b.low) C.DANGER else C.TEXT).apply { setPadding(0, dp(7), 0, 0); maxLines = 1 }
+            card.text(b.value, fitSize(b.value, 22f), bold = true, color = if (b.low) C.DANGER else C.TEXT).apply { setPadding(0, dp(7), 0, 0); maxLines = 1 }
             card.text(b.foot, 11f, bold = b.low, color = if (b.low) C.DANGER else C.MUTED).maxLines = 1
         }
         if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(9) })

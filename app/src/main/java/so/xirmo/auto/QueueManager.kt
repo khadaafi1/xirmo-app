@@ -25,7 +25,7 @@ object QueueManager {
         val txnId: Long,
         val replies: ArrayDeque<String>,
         val successWords: List<String>,
-        private val pin: String,
+        val pin: String,
         val kind: String = "send",
         val operator: String = "",
         var silent: Boolean = false,
@@ -33,6 +33,8 @@ object QueueManager {
         val title: String = ""
     ) {
         @Volatile var cancelled = false
+        /** The saved PIN was typed once for a PIN question that had no planned answer. */
+        @Volatile var pinUsed = false
         /** The planned replies (for the "Sending now" progress on Home) and when the send started. */
         val plan: List<String> = replies.toList()
         val startedAt = System.currentTimeMillis()
@@ -185,7 +187,8 @@ object QueueManager {
         if (!hasCall(ctx) || pin.isBlank()) return
         val fill = { s: String -> s.replace("{pin}", pin) }
         val replies = ArrayDeque(check.replies.split("|").map { it.trim() }.filter { it.isNotEmpty() }.map(fill))
-        val silent = useSilent(prefs, replies)
+        // a balance code may ask for the PIN — popup mode lets the app answer it (silent mode can't)
+        val silent = useSilent(prefs, replies) && !serviceAlive
         if (!silent && !serviceAlive) return
         Balance.markChecked(prefs, check.operator)
         current = Job(-1, replies, emptyList(), pin, "balance", check.operator, silent,

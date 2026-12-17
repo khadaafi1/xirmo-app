@@ -52,7 +52,8 @@ object Updater {
     }
 
     fun latestUrl(p: Prefs): String =
-        if (ghNewer(p) && (!portalNewer(p) || newer(p.ghVersion, p.updateVersion))) p.ghUrl.ifBlank { Config.APK_URL } else p.updateUrl
+        if (BuildConfig.RENTAL) Config.RENTAL_APK_URL
+        else if (ghNewer(p) && (!portalNewer(p) || newer(p.ghVersion, p.updateVersion))) p.ghUrl.ifBlank { Config.APK_URL } else p.updateUrl
 
     /**
      * Check update: GitHub-ka weydii nooca ugu dambeeyay.
@@ -89,7 +90,7 @@ object Updater {
         var err: String? = null
         // 1) Portal-ka (Google) — link Google Drive ah; taleefannada aan gaari karin github.com
         val portalOk = try {
-            if (p.serverUrl.isBlank()) false else {
+            if (p.serverUrl.isBlank() || BuildConfig.RENTAL) false else {   // the portal only knows the company app
                 val r = Api.post(p.serverUrl, org.json.JSONObject().put("action", "update").put("build", Config.APP_BUILD))
                 val v = r.optString("version"); val u = r.optString("url")
                 if (r.optBoolean("ok") && v.isNotBlank() && u.startsWith("https://")) {
@@ -120,7 +121,7 @@ object Updater {
         val url = latestUrl(p)
         val ver = latestVersion(p)
         if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(act, L("Allow \"Install unknown apps\" for Xirmo Data, then tap Update again"), Toast.LENGTH_LONG).show()
+            Toast.makeText(act, L("Allow \"Install unknown apps\" for " + (if (BuildConfig.RENTAL) "XIRMO Rental" else "Xirmo Data") + ", then tap Update again"), Toast.LENGTH_LONG).show()
             act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}")))
             return
         }
@@ -129,11 +130,11 @@ object Updater {
         val bar = android.widget.ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
         val msg = android.widget.TextView(act).apply { text = L("Downloading $ver… your data stays."); setPadding(0, 0, 0, 16) }
         val box = android.widget.LinearLayout(act).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(60, 30, 60, 10); addView(msg); addView(bar) }
-        val dlg = com.google.android.material.dialog.MaterialAlertDialogBuilder(act).setTitle("Xirmo Data $ver").setView(box).setCancelable(false).show()
+        val dlg = com.google.android.material.dialog.MaterialAlertDialogBuilder(act).setTitle((if (BuildConfig.RENTAL) "XIRMO Rental " else "Xirmo Data ") + ver).setView(box).setCancelable(false).show()
         Thread {
             val res = try {
                 val f = AutoUpdate.apkFor(app, ver)
-                if (!(f.exists() && f.length() > 100_000)) AutoUpdate.download(url, f)
+                if (!(f.exists() && f.length() > 100_000)) AutoUpdate.downloadAny(url, f)
                 if (!AutoUpdate.valid(app, f)) { f.delete(); "The downloaded file is not a newer XIRMO DATA" } else { AutoUpdate.installNow(app, f, ver); null }
             } catch (e: Exception) { e.message ?: "internet" }
             act.runOnUiThread {

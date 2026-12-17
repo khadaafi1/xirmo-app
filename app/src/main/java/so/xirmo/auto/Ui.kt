@@ -125,9 +125,12 @@ fun Activity.scrollPage(title: String = ""): LinearLayout {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(12), dp(16), dp(24))
     }
-    val sv = androidx.core.widget.NestedScrollView(this).apply { addView(col); clipToPadding = false }
+    // a rebuilt page (a switch, back from a sub-screen) keeps its place instead of jumping to the top
+    val oldY = (findViewById<View>(android.R.id.content) as? android.view.ViewGroup)?.findViewWithTag<View>("xpage")?.scrollY ?: 0
+    val sv = androidx.core.widget.NestedScrollView(this).apply { addView(col); clipToPadding = false; tag = "xpage" }
     root.addView(sv, LinearLayout.LayoutParams(MATCH, 0, 1f))
     setContentView(root)
+    if (oldY > 0) sv.post { sv.scrollTo(0, oldY) }
     androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
         val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.ime())
         (bar ?: sv).setPadding(0, b.top, 0, 0)
@@ -407,6 +410,14 @@ fun LinearLayout.quickActions(items: List<Triple<Int, String, () -> Unit>>) {
 
 
 /** Kaar tirakoob (Xirmo style): gradient midab leh, icon-ka sanduuq hufan oo geeska sare, lambar weyn oo cad. */
+/** Smaller text for longer numbers so "$2,013.50" fits a half-width tile. */
+fun fitSize(v: String, max: Float): Float = when {
+    v.length <= 4 -> max
+    v.length <= 6 -> max * 0.86f
+    v.length <= 8 -> max * 0.74f
+    else -> max * 0.64f
+}
+
 data class Metric(val icon: Int, val label: String, val value: String, val sub: String, val color: Int, val onClick: (() -> Unit)? = null)
 
 private fun darker(c: Int, f: Float): Int {
@@ -489,7 +500,7 @@ fun LinearLayout.metricGrid(items: List<Metric>) {
             frame.addView(t, android.widget.FrameLayout.LayoutParams(MATCH, WRAP))
             val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             t.addView(top)
-            top.text(m.value, 25f, bold = true, color = C.WHITE).apply { maxLines = 1; letterSpacing = -0.02f; countUp(m.value, m.label) }
+            top.text(m.value, fitSize(m.value, 25f), bold = true, color = C.WHITE).apply { maxLines = 1; letterSpacing = -0.02f; ellipsize = android.text.TextUtils.TruncateAt.END; countUp(m.value, m.label) }
                 .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
             top.addView(ImageView(ctx).apply {
                 setImageResource(m.icon); setColorFilter(C.WHITE); val p = ctx.dp(7); setPadding(p, p, p, p)

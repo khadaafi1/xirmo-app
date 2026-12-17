@@ -161,6 +161,7 @@ class RentalActivity : AppCompatActivity() {
         super.onResume()
         if (!::col.isInitialized || demoMode || !Rental.active(this)) return
         Rental.onChange = { if (Rental.active(this)) draw() }
+        if (System.currentTimeMillis() - Prefs(this).lastUpdateCheck > 6 * 3600_000L) checkUpdate(false)
         ui.removeCallbacks(tick); tick.run()
     }
     override fun onPause() { super.onPause(); ui.removeCallbacks(tick); Rental.onChange = null }
@@ -229,6 +230,13 @@ class RentalActivity : AppCompatActivity() {
         head.addView(TextView(this).apply { text = "⚙"; textSize = 18f; gravity = Gravity.CENTER; background = round(C.CARD, 12f, C.BORDER); setOnClickListener { menu() } },
             LinearLayout.LayoutParams(dp(42), dp(42)))
 
+        if (Updater.available(Prefs(this))) {
+            val u = TextView(this).apply {
+                text = "⬆  Update ${Updater.latestVersion(Prefs(this@RentalActivity))} is ready — tap to install"; textSize = 14f; setTextColor(C.WHITE); typeface = C.boldFace
+                pad(this, 14, 12, 14, 12); background = round(0xFF2563EB.toInt(), 14f); setOnClickListener { Updater.start(this@RentalActivity) }
+            }
+            col.addView(u, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) })
+        }
         // hero: rent this month
         val hero = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; pad(this, 18, 16, 18, 16)
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(GREEN, 0xFF065F46.toInt())).apply { cornerRadius = dp(22f) } }
@@ -290,10 +298,29 @@ class RentalActivity : AppCompatActivity() {
         col.text("Reads only payment SMS from official senders · sends no bundles", 11.5f, color = C.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) }
     }
 
+    /** Ask GitHub for the newest XIRMO Rental; one tap downloads and installs it (the link and data stay). */
+    private fun checkUpdate(ask: Boolean) {
+        val p = Prefs(this)
+        if (ask) toast("Checking for update…")
+        Thread {
+            val err = Updater.fetchLatest(p)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                when {
+                    Updater.available(p) -> if (ask) MaterialAlertDialogBuilder(this).setTitle("Update ${Updater.latestVersion(p)}")
+                        .setMessage("A new XIRMO Rental is ready. It installs over this one — the link and your data stay.")
+                        .setPositiveButton("Update") { _, _ -> Updater.start(this) }.setNegativeButton("Later", null).show() else draw()
+                    ask && err != null -> toast("Could not check: $err")
+                    ask -> toast("✓ You have the latest (${Config.APP_VERSION})")
+                }
+            }
+        }.start()
+    }
+
     private fun menu() {
         val p = Prefs(this)
         MaterialAlertDialogBuilder(this).setTitle("XIRMO Rental")
-            .setItems(arrayOf("↻  Refresh now", "🔋  Battery: keep running", "📨  Payment SMS senders", "Unlink this phone")) { _, w ->
+            .setItems(arrayOf("↻  Refresh now", "🔋  Battery: keep running", "📨  Payment SMS senders", "⬆  Check for update  (v${Config.APP_VERSION})", "Unlink this phone")) { _, w ->
                 when (w) {
                     0 -> Rental.flush(this) { err -> if (err != null) toast(err); draw() }
                     1 -> try { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))) }
@@ -306,7 +333,8 @@ class RentalActivity : AppCompatActivity() {
                             .setPositiveButton("Save") { _, _ -> p.senders = e.text.toString().trim(); toast("Saved") }
                             .setNegativeButton("Cancel", null).show()
                     }
-                    3 -> MaterialAlertDialogBuilder(this).setTitle("Unlink this phone?").setMessage("Rent SMS will no longer open companies until you link a phone again.")
+                    3 -> checkUpdate(true)
+                    4 -> MaterialAlertDialogBuilder(this).setTitle("Unlink this phone?").setMessage("Rent SMS will no longer open companies until you link a phone again.")
                         .setPositiveButton("Unlink") { _, _ -> Rental.unlink(this); drawLink() }
                         .setNegativeButton("Cancel", null).show()
                 }
