@@ -28,6 +28,7 @@ object SyncManager {
     }
 
     private fun loop(app: Context) {
+        XirmoApp.ensureZone()
         syncNow(app)
         QueueManager.kick(app) // hubinta haraaga iyo safka
         try { XirmoWidget.update(app); Nightly.schedule(app) } catch (_: Throwable) {}

@@ -7,6 +7,7 @@ import android.provider.Telephony
 
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
+        XirmoApp.ensureZone()
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         Crash.install(ctx)
         val msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
