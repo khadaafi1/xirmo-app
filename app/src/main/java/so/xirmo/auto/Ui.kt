@@ -108,6 +108,7 @@ fun alpha(color: Int, a: Int) = ColorUtils.setAlphaComponent(color, a)
  * Bog edge-to-edge ah (Android 15+): toolbar sare (leh badhan dib) + scroll.
  * Padding-ka status bar-ka iyo navigation bar-ka si toos ah ayaa loo xisaabiyaa.
  */
+var dbgN = 0
 fun Activity.scrollPage(title: String = ""): LinearLayout {
     if (this is androidx.activity.ComponentActivity) enableEdgeToEdge()
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C.BG) }
@@ -143,6 +144,8 @@ fun Activity.scrollPage(title: String = ""): LinearLayout {
         val nb = maxOf(b.bottom, ig, threeButtonNavHeight())
         val tall = nb >= dp(30)
         root.setPadding(0, 0, 0, if (tall) nb else 0)
+        if (BuildConfig.DEBUG) { dbgN++; (col.getTag(0x7f0f0001) as? TextView ?: TextView(this).also { col.addView(it, 0); col.setTag(0x7f0f0001, it) }).text =
+            "DBG#$dbgN b=${b.bottom} ig=$ig 3b=${threeButtonNavHeight()} dp30=${dp(30)} pad=${root.paddingBottom} mode=${try { android.provider.Settings.Secure.getInt(contentResolver, "navigation_mode", -1) } catch (_: Exception) { -2 }}" }
         sv.setPadding(0, if (bar == null) b.top else 0, 0, if (tall) 0 else b.bottom)
     }
     androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets -> fit(insets.getInsets(T)); insets }
