@@ -40,7 +40,7 @@ object AutoUpdate {
     @Volatile private var quietSince = 0L
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "upd").apply { mkdirs() }
-    fun apkFor(ctx: Context, ver: String) = File(dir(ctx), "XirmoAuto-" + ver.replace(Regex("[^0-9A-Za-z.\\-]"), "") + ".apk")
+    fun apkFor(ctx: Context, ver: String) = File(dir(ctx), (if (BuildConfig.RENTAL) "XirmoRental-" else "XirmoAuto-") + ver.replace(Regex("[^0-9A-Za-z.\\-]"), "") + ".apk")
 
     /** Sync-loop hook (every ~30 s). Cheap when there is nothing to do. */
     fun tick(ctx: Context) {
