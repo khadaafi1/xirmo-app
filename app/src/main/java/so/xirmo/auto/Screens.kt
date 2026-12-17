@@ -130,7 +130,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     // --- SIM-ka xirmada (beddel halkan) ---
     // SIM-ka xirmada → drawer-ka (menu) ayaa laga beddelaa
     // Setup check: haddii wax qasab ah xun yihiin → banner casaan ah
-    Health.problems(this).let { bad ->
+    (if (BuildConfig.DEBUG && getSharedPreferences("demo", MODE_PRIVATE).getBoolean("seeded", false)) emptyList() else Health.problems(this)).let { bad ->
         if (bad.isNotEmpty()) {
             val w = col.card(bg = alpha(C.DANGER, 30), stroke = false)
             w.setPadding(dp(14), dp(10), dp(12), dp(10))
