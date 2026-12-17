@@ -74,8 +74,10 @@ object C {
             // "Light nadiif": white cards on a soft grey-blue, navy brand, darker text for daylight
             PRIMARY = 0xFF2563EB.toInt(); PRIMARY2 = 0xFF1D4ED8.toInt(); SUCCESS = 0xFF059669.toInt(); WARNING = 0xFFD97706.toInt()
             DANGER = 0xFFDC2626.toInt(); INFO = 0xFF1D4ED8.toInt(); PURPLE = 0xFF9333EA.toInt()
-            TEXT = 0xFF0F172A.toInt(); MUTED = 0xFF5B6B82.toInt(); BORDER = 0xFFE3E8F2.toInt(); CARD = 0xFFFFFFFF.toInt()
-            BG = 0xFFF4F7FD.toInt(); ROSE = 0xFFEAF1FF.toInt(); ACCENT = 0xFF2563EB.toInt()
+            // crisp light: white page, outlined cards, navy text — clear in daylight, no grey haze
+            PRIMARY2 = 0xFF0F2E6E.toInt()
+            TEXT = 0xFF0A1633.toInt(); MUTED = 0xFF3E4B63.toInt(); BORDER = 0xFFD3DBE6.toInt(); CARD = 0xFFFFFFFF.toInt()
+            BG = 0xFFFFFFFF.toInt(); ROSE = 0xFFEEF3FF.toInt(); ACCENT = 0xFF2563EB.toInt()
         }
         try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.jakarta)?.let { boldFace = Typeface.create(it, Typeface.BOLD) } } catch (_: Exception) {}
         // the owner's color from the portal (Settings → Color)
@@ -239,7 +241,8 @@ fun LinearLayout.card(
     val card = MaterialCardView(context).apply {
         radius = context.dp(28f)
         cardElevation = 0f
-        strokeWidth = if (stroke) context.dp(1) else 0
+        // light theme: every white card gets a clear outline (the page is white too)
+        strokeWidth = if (stroke || (!C.dark && bg == C.CARD)) context.dp(1.5f).toInt().coerceAtLeast(2) else 0
         strokeColor = C.BORDER
         setCardBackgroundColor(bg)
         layoutParams = if (weight > 0f)
