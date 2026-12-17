@@ -134,7 +134,7 @@ object Updater {
         Thread {
             val res = try {
                 val f = AutoUpdate.apkFor(app, ver)
-                if (!(f.exists() && f.length() > 100_000)) AutoUpdate.download(url, f)
+                if (!(f.exists() && f.length() > 100_000)) AutoUpdate.downloadAny(url, f)
                 if (!AutoUpdate.valid(app, f)) { f.delete(); "The downloaded file is not a newer XIRMO DATA" } else { AutoUpdate.installNow(app, f, ver); null }
             } catch (e: Exception) { e.message ?: "internet" }
             act.runOnUiThread {

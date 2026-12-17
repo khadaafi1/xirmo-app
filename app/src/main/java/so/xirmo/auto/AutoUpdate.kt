@@ -63,7 +63,7 @@ object AutoUpdate {
                 if (!Updater.available(p)) { cleanup(app, keep = null); return@execute }
                 val ver = Updater.latestVersion(p)
                 val f = apkFor(app, ver)
-                if (!(f.exists() && f.length() > 100_000)) { cleanup(app, keep = null); download(Updater.latestUrl(p), f) }
+                if (!(f.exists() && f.length() > 100_000)) { cleanup(app, keep = null); downloadAny(Updater.latestUrl(p), f) }
                 if (!valid(app, f)) { f.delete(); return@execute }
                 // the phone refused a silent install of this version (Play Protect / Auto Blocker) → only the "Tap to update" notification
                 if (AutoUpdate.st(app).getString("updBlocked", "") == ver) { if (System.currentTimeMillis() - AutoUpdate.st(app).getLong("updAsked", 0L) > 12 * 3600_000L) askUser(app, f, ver); return@execute }
@@ -83,6 +83,14 @@ object AutoUpdate {
             Db.get(ctx).let { it.nextQueued() == null && it.countSince(Status.REFUND_QUEUED, 0L) == 0 }
     } catch (_: Exception) { false }
 
+    /** Try the given link, then GitHub: some hosts answer with a small web page (bot check) instead of the APK. */
+    fun downloadAny(url: String, f: File) {
+        val urls = listOf(url, if (BuildConfig.RENTAL) Config.RENTAL_APK_URL else Config.APK_URL).filter { it.startsWith("https://") }.distinct()
+        var last: Exception? = null
+        for (u in urls) { try { download(u, f); if (f.exists() && f.length() > 100_000) return } catch (e: Exception) { last = e } }
+        throw last ?: IllegalStateException("download failed")
+    }
+
     fun download(url: String, f: File) {
         val part = File(f.path + ".part"); part.delete()
         var u = URL(url); var c: HttpURLConnection
@@ -97,6 +105,7 @@ object AutoUpdate {
                 u = URL(u, loc); if (u.protocol != "https") throw IllegalStateException("not https"); c.disconnect(); continue
             }
             if (code != 200) throw IllegalStateException("HTTP $code")
+            if ((c.contentType ?: "").startsWith("text/")) { c.disconnect(); throw IllegalStateException("got a web page, not the APK") }
             break
         }
         c.inputStream.use { i -> part.outputStream().use { o -> i.copyTo(o) } }
