@@ -106,8 +106,8 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             toolbar.setPadding(0, b.top, 0, 0)
-            val changed = insetBottom != b.bottom
-            insetTop = b.top; insetBottom = b.bottom   // bottom bar sits above the phone's navigation buttons
+            val changed = insetBottom != maxOf(b.bottom, threeButtonNavHeight())
+            insetTop = b.top; insetBottom = maxOf(b.bottom, threeButtonNavHeight())   // bottom bar sits above the phone's navigation buttons
             if (changed) v.post { try { refresh() } catch (_: Exception) {} }
             insets
         }

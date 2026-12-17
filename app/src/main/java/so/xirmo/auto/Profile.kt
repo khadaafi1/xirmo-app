@@ -25,6 +25,7 @@ fun MainActivity.showCustomer(g: CustomerGroup) {
     val d = Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar)
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C.BG) }
     d.setContentView(root)
+    root.navPad()
     d.window?.apply {
         setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT); statusBarColor = C.BG
         if (!C.dark) decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR

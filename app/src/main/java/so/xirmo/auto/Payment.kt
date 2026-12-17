@@ -41,6 +41,7 @@ fun MainActivity.decide(t: Txn) {
     val d = Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar)
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C.BG) }
     d.setContentView(root)
+    root.navPad()
     d.window?.apply {
         setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         statusBarColor = C.BG
