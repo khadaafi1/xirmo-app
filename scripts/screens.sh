@@ -29,6 +29,7 @@ for dir in right left; do
 done
 # settings: Sound & display section
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es demo settings; sleep 7
+adb exec-out screencap -p > shots/settings_top.png
 adb shell input swipe 540 1800 540 700 400; sleep 2; close_dlg; adb exec-out screencap -p > shots/settings.png
 # big text mode (last: it stays on)
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es demo big; sleep 10
