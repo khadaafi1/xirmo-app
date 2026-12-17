@@ -95,6 +95,7 @@ fun MainActivity.decide(t: Txn) {
     // SEND TO number (tap to change)
     val to = TextView(this).apply { textSize = 13.5f; setTextColor(C.MUTED); setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = 0.04f; setPadding(dp(4), dp(18), dp(4), dp(8)) }
     col.addView(to)
+    var regRefresh: (() -> Unit)? = null
     val toWarn = TextView(this).apply { textSize = 13f; setTextColor(C.DANGER); setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(dp(4), 0, dp(4), dp(8)); visibility = View.GONE }
     fun warnNow(): String? = null // the bundle's company is the SIM that dials — it can load any number, so no company check
     fun drawTo() {
@@ -107,7 +108,7 @@ fun MainActivity.decide(t: Txn) {
         val e = EditText(this).apply { inputType = InputType.TYPE_CLASS_PHONE; setText(sendTo); setSelection(text.length) }
         val w = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(e) }
         MaterialAlertDialogBuilder(this).setTitle("Number that gets the data").setView(w)
-            .setPositiveButton("OK") { _, _ -> SmsParser.normalizePhone(prefs, e.text.toString()).takeIf { it.length >= 7 }?.let { sendTo = it; drawReg() } }
+            .setPositiveButton("OK") { _, _ -> SmsParser.normalizePhone(prefs, e.text.toString()).takeIf { it.length >= 7 }?.let { sendTo = it; drawTo(); regRefresh?.invoke() } }
             .setNegativeButton("Cancel", null).show()
     }
 
@@ -227,6 +228,7 @@ fun MainActivity.decide(t: Txn) {
             }
         }
     }
+    regRefresh = { drawReg() }
     drawList(); drawReg()
     d.show()
 }
