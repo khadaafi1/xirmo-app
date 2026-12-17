@@ -96,10 +96,10 @@ fun MainActivity.decide(t: Txn) {
     val to = TextView(this).apply { textSize = 13.5f; setTextColor(C.MUTED); setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = 0.04f; setPadding(dp(4), dp(18), dp(4), dp(8)) }
     col.addView(to)
     val toWarn = TextView(this).apply { textSize = 13f; setTextColor(C.DANGER); setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(dp(4), 0, dp(4), dp(8)); visibility = View.GONE }
-    fun warnNow(): String? = Operators.mismatch(prefs, sel?.operator, sendTo)
+    fun warnNow(): String? = null // the bundle's company is the SIM that dials — it can load any number, so no company check
     fun drawTo() {
         val op = Operators.of(prefs, sendTo); val w = warnNow()
-        to.text = "📶 DATA GOES TO ${spaced(sendTo)}" + (op?.let { " · $it " + if (w == null) "✓" else "✕" } ?: "") + "   ✎"
+        to.text = "📶 DATA GOES TO ${spaced(sendTo)}" + (op?.let { " · $it" } ?: "") + "   ✎"
         to.setTextColor(if (w != null) C.DANGER else C.MUTED)
         toWarn.text = "⚠ " + (w ?: ""); toWarn.visibility = if (w != null) View.VISIBLE else View.GONE
     }
@@ -214,7 +214,7 @@ fun MainActivity.decide(t: Txn) {
                     if (doReg) try { Incoming.recheckUnregistered(this) } catch (_: Exception) {}
                     after()
                 }
-                val mm = Operators.mismatch(prefs, b.operator, num)
+                val mm: String? = null
                 val next = {
                     if (retry) MaterialAlertDialogBuilder(this).setTitle("Send again?")
                         .setMessage("${b.name} → ${spaced(num)}\n\nMake sure the first try did not arrive — otherwise the customer gets two bundles.")

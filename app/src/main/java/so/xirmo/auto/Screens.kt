@@ -865,7 +865,6 @@ fun MainActivity.decideSheet(t: Txn) {
         when {
             num.length < 7 -> { f.error("📞 Enter the data number"); false }
             b == null -> { f.error("🏷 Choose a bundle"); false }
-            Operators.mismatch(prefs, b.operator, num) != null && f.body.tag != "force" -> { f.error("⚠ " + Operators.mismatch(prefs, b.operator, num) + " Tap again to send anyway."); f.body.tag = "force"; false }
             else -> {
                 MaterialAlertDialogBuilder(this)
                     .setTitle(if (retry) "Resend?" else "Confirm")
