@@ -6,6 +6,7 @@ APK=$(ls app/build/outputs/apk/company/debug/*.apk | head -1)
 PKG=so.xirmo.auto
 adb install -r -g "$APK"
 adb shell settings put global hide_error_dialogs 1 || true
+adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton 2>/dev/null; sleep 3
 adb shell am force-stop com.google.android.apps.nexuslauncher || true
 close_dlg() { adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true; sleep 1; }
 for perm in POST_NOTIFICATIONS RECEIVE_SMS READ_SMS READ_PHONE_STATE CALL_PHONE; do adb shell pm grant $PKG android.permission.$perm 2>/dev/null; done
