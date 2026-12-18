@@ -68,7 +68,7 @@ object Rental {
         arr.put(JSONObject().put("sender", sender).put("body", body).put("amount", parsed.amount).put("phone", parsed.phone)
             .put("txid", parsed.txid).put("at", System.currentTimeMillis()))
         sp(ctx).edit().putString("pending", arr.toString()).apply()
-        flush(ctx)
+        flush(ctx) { err -> if (err != null) RentalBeat.schedule(ctx, 60_000L) }   // no internet now (screen off) → try again soon
     }
 
     /** Send what is waiting (and refresh the list). Safe to call often. */
@@ -150,7 +150,7 @@ class RentalActivity : AppCompatActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
         if (checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(android.Manifest.permission.RECEIVE_SMS, android.Manifest.permission.READ_SMS), 8)
-        Rental.loop(this)
+        Rental.loop(this); RentalBeat.schedule(this)
         draw()
     }
 
@@ -201,7 +201,7 @@ class RentalActivity : AppCompatActivity() {
             btn.isEnabled = false; btn.text = "Linking…"; err.text = ""
             Rental.link(this, code) { msg ->
                 btn.isEnabled = true; btn.text = "Link this phone"
-                if (msg != null) err.text = msg else { Rental.loop(this); draw() }
+                if (msg != null) err.text = msg else { Rental.loop(this); RentalBeat.schedule(this); draw() }
             }
         }
     }
@@ -230,6 +230,17 @@ class RentalActivity : AppCompatActivity() {
         head.addView(TextView(this).apply { text = "⚙"; textSize = 18f; gravity = Gravity.CENTER; background = round(C.CARD, 12f, C.BORDER); setOnClickListener { menu() } },
             LinearLayout.LayoutParams(dp(42), dp(42)))
 
+        // screen off = Android sleeps the app and cuts its internet, unless it is allowed to run in the background
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
+            val w = TextView(this).apply {
+                text = "🔋  Works only while the screen is on.\nTap → Allow, so rent SMS reach the portal with the screen off."; textSize = 14f
+                setTextColor(C.WHITE); typeface = C.boldFace; pad(this, 14, 12, 14, 12); background = round(C.DANGER, 14f)
+                setOnClickListener { try { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))) }
+                    catch (_: Exception) { startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
+            }
+            col.addView(w, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) })
+        }
         if (Updater.available(Prefs(this))) {
             val u = TextView(this).apply {
                 text = "⬆  Update ${Updater.latestVersion(Prefs(this@RentalActivity))} is ready — tap to install"; textSize = 14f; setTextColor(C.WHITE); typeface = C.boldFace

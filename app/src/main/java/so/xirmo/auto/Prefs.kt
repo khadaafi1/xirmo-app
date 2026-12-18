@@ -394,6 +394,10 @@ class Prefs(ctx: Context) {
     var billingJson: String
         get() = sp.getString("billingJ", "") ?: ""
         set(v) = sp.edit().putString("billingJ", v).apply()
+    /** Pay rent from the app: amount, ways to pay (owner's USSD), a payment waiting for the owner. */
+    var rentPayJson: String
+        get() = sp.getString("rentPayJ", "") ?: ""
+        set(v) = sp.edit().putString("rentPayJ", v).apply()
     var seenNotices: Set<String>
         get() = sp.getStringSet("seenNotices", emptySet()) ?: emptySet()
         set(v) = sp.edit().putStringSet("seenNotices", v).apply()

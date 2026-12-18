@@ -146,6 +146,34 @@ object QueueManager {
 
     /** Lacagta macmiilka u celi number-kii ka soo diray (EVC/eDahab…) — SIM-ka shirkadda number-kaas. */
     @Volatile private var refundSlot: Int? = null
+    @Volatile private var rentSlot: Int? = null
+    @Volatile private var rentDone: ((Boolean, String, String) -> Unit)? = null
+
+    /**
+     * Pay rent (asked by the person on screen, also when the rental has run out).
+     * Returns null when it started, otherwise why not. [done] gets (sent?, last reply, USSD steps) on the main thread.
+     */
+    fun startRent(ctx: Context, ussd: String, repliesTpl: String, operator: String, to: String, amount: Double,
+                  done: (Boolean, String, String) -> Unit): String? {
+        val app = ctx.applicationContext
+        val prefs = Prefs(app)
+        if (current != null) return "The phone is busy with another USSD — try again in a minute"
+        if (Balance.inCall(app)) return "End the phone call first"
+        if (!hasCall(app)) return "Allow phone calls for the app (Setup check)"
+        val slot = SimHelper.slotFor(app, operator, -1) ?: return "No $operator SIM in this phone"
+        val pin = prefs.pinFor(slot)
+        if (pin.isBlank()) return "Save the PIN of SIM ${slot + 1} first (Settings → SIM PINs)"
+        fun fill(s: String) = s.replace("{to}", to).replace("{amount*}", ussdAmount(amount)).replace("{amount}", fmt(amount)).replace("{pin}", pin)
+        val code = fill(ussd.trim())
+        val replies = ArrayDeque(repliesTpl.split("|").map { it.trim() }.filter { it.isNotEmpty() }.map(::fill))
+        val silent = useSilent(prefs, replies)
+        if (!silent && !serviceAlive) return "Turn on the USSD service first (Menu → Setup check → Fix)"
+        rentSlot = slot; rentDone = done
+        current = Job(-2, replies, emptyList(), pin, "rent", operator, silent, "Rent $${fmt(amount)} → $to")
+        current?.log?.append("💳 ")?.append(current!!.mask(code))?.append(" · SIM ")?.append(slot + 1)?.append('\n')
+        start(app, prefs, code, operator)
+        return null
+    }
     private fun startRefund(ctx: Context, prefs: Prefs, db: Db, t: Txn) {
         val payer = t.payer.ifBlank { t.phone }
         val picked = Refund.pick(ctx, prefs, t)
@@ -208,7 +236,7 @@ object QueueManager {
         try {
             // "SIM for bundles" applies to bundle sends only — refunds and balance checks always use their company's SIM
             // refunds: the SIM the money came in on (Refund.pick)
-            val simIdx = when (current?.kind) { "send" -> prefs.simIndex; "refund" -> refundSlot ?: -1; else -> -1 }
+            val simIdx = when (current?.kind) { "send" -> prefs.simIndex; "refund" -> refundSlot ?: -1; "rent" -> rentSlot ?: -1; else -> -1 }
             if (current?.silent == true) sendSilent(ctx, prefs, code, operator, simIdx)
             else dial(ctx, code, operator, simIdx)
         } catch (e: Exception) {
@@ -255,6 +283,17 @@ object QueueManager {
                 // the wallet's last reply is not an error → the money went back ("$1 ayaad u dirtay 61…", "sent", "transferred")
                 if (Regex("(?i)(u dirtay|u wareejisay|ayaad dirtay|transferred|sent|success|guul|waad ku guul|received by|lacagta waa)").containsMatchIn(message) ||
                     job.log.contains("▸") || job.silent) success = true
+            }
+            if (job.kind == "rent") {
+                val why0 = UssdErrors.explain(message)
+                val bad = why0 != null || message.isBlank() || message.hasAny("Timed out", "Not dialed", "Silent USSD failed", "Cancelled by dealer")
+                val ok = success || (!bad && (job.log.contains("▸") || job.silent))
+                UssdService.instance?.hideProgress(ok, if (ok) null else (why0?.text ?: "Not confirmed"))
+                if (why0?.kind == "pin") Prefs(app).pinBlocked = true
+                val cb = rentDone; rentDone = null
+                try { cb?.invoke(ok, job.mask(message), job.log.toString()) } catch (_: Exception) {}
+                main.postDelayed({ kickInternal(app) }, 4000)
+                return@post
             }
             val why = if (success) null else UssdErrors.explain(message)
             UssdService.instance?.hideProgress(success, if (success) null else (why?.text ?: "Unconfirmed — Waiting list"))

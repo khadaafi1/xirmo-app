@@ -151,7 +151,8 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
 
     // --- Digniin: kiradu way dhowdahay ---
     val left = License.daysLeft(prefs)
-    if (prefs.licenseExpires > 0 && left <= 7) {
+    val rentShown = try { RentPay.card(this, col, prefs, locked = false) } catch (_: Exception) { false }
+    if (!rentShown && prefs.licenseExpires > 0 && left <= 7) {
         val w = col.card(bg = alpha(C.WARNING, 26), stroke = false)
         w.setPadding(dp(14), dp(10), dp(14), dp(10))
         w.row().apply {

@@ -305,6 +305,7 @@ class MainActivity : AppCompatActivity() {
                     "login" -> startActivity(Intent(this, LoginActivity::class.java))
                     "big" -> { val pp = Prefs(this); if (!pp.bigText) { pp.bigText = true; recreate() } else selectTab(R.id.nav_waiting) }
                     "profile" -> Db.get(this).customerGroups().firstOrNull { it.name == "Mustaf Ali" }?.let { showCustomer(it) }
+                    "rent", "rentsheet", "rentwait" -> { RentPay.demo(this, d); refresh(); if (d == "rentsheet") handler.postDelayed({ RentPay.openSheet(this) }, 500) }
                     "select" -> { waitSelect = true; Db.get(this).txns(Status.WAITING, 5).take(2).forEach { waitPicked.add(it.id) }; selectTab(R.id.nav_waiting) }
                 }
             }, 600) }
@@ -439,15 +440,16 @@ class MainActivity : AppCompatActivity() {
             gravity = android.view.Gravity.CENTER; setPadding(0, dp(20), 0, dp(8))
         }
         col.text(License.message(prefs, s), 15f, color = C.MUTED).gravity = android.view.Gravity.CENTER
+        if (s == License.State.EXPIRED && prefs.removedMsg.isBlank()) try { RentPay.card(this, col, prefs, locked = true) } catch (_: Exception) {}
         if (prefs.licenseName.isNotBlank() || prefs.licenseExpires > 0) {
             val c = col.card()
             c.text("Operator: ${prefs.licenseName.ifBlank { "—" }}", 14f, bold = true)
             if (prefs.licenseExpires > 0)
-                c.text("Rental expires / dhacday: ${android.text.format.DateFormat.format("dd/MM/yyyy", prefs.licenseExpires)}", 13f, color = C.MUTED)
+                c.text("Rental ended: ${android.text.format.DateFormat.format("dd/MM/yyyy", prefs.licenseExpires)}", 13f, color = C.MUTED)
             c.text("Automation stopped. Incoming payments go to the Waiting list.", 13f, color = C.MUTED)
         }
         Announce.visible(prefs).forEach { a -> Announce.card(this, col, a, null) }
-        if (prefs.contact.isNotBlank()) col.button("Wac: ${prefs.contact}", R.drawable.ic_send) {
+        if (prefs.contact.isNotBlank()) col.button("Call: ${prefs.contact}", R.drawable.ic_send) {
             startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + prefs.contact.filter { it.isDigit() || it == '+' })))
         }
         col.button("Try again", R.drawable.ic_history, outlined = true) {
