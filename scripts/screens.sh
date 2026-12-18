@@ -34,5 +34,7 @@ adb shell input swipe 540 1800 540 700 400; sleep 2; adb exec-out screencap -p >
 for d in rent rentsheet rentwait; do adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es demo $d; sleep 8; adb exec-out screencap -p > shots/$d.png; done
 # big text mode (last: it stays on)
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es demo big; sleep 10
-close_dlg; adb exec-out screencap -p > shots/big.png
+adb exec-out screencap -p > shots/big.png
+# rent ended (last: it locks the demo app)
+adb shell settings put system font_scale 1.0; adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es demo rentlock; sleep 9; adb exec-out screencap -p > shots/rentlock.png
 ls -la shots

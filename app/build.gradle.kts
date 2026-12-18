@@ -11,22 +11,14 @@ android {
         applicationId = "so.xirmo.auto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 161
-        versionName = "2.8.0"
+        versionCode = 164
+        versionName = "2.9.1"
     }
     buildFeatures { buildConfig = true }
-    // two apps from one code base: the companies' app and the owner's rent receiver
+    // one app (the separate XIRMO Rental receiver app was removed in 2.9.0)
     flavorDimensions += "app"
     productFlavors {
-        create("company") {
-            dimension = "app"
-            buildConfigField("boolean", "RENTAL", "false")
-        }
-        create("rental") {
-            dimension = "app"
-            applicationId = "so.xirmo.rental"
-            buildConfigField("boolean", "RENTAL", "true")
-        }
+        create("company") { dimension = "app" }
     }
     buildTypes {
         release {

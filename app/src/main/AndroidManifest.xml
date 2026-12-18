@@ -32,7 +32,6 @@
         <activity android:name=".LoginActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PermissionsActivity" android:exported="false" />
-        <activity android:name=".RentalActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".AdvancedSettingsActivity" android:exported="false"

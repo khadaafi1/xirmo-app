@@ -1,6 +1,7 @@
 package so.xirmo.auto
 
 import android.app.Activity
+import android.content.Context
 import android.text.format.DateFormat
 import android.widget.LinearLayout
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -55,11 +56,60 @@ object RentPay {
         return true
     }
 
+    /** Lock screen (rent ended): the amount and a big "Pay rent" button — pay right here. */
+    fun lockPay(act: MainActivity, col: LinearLayout, p: Prefs) {
+        val i = info(p)
+        val pend = i?.optJSONObject("pending")
+        if (pend != null) { card(act, col, p, locked = true); return }
+        val amount = i?.optDouble("amount", 0.0) ?: 0.0
+        val rs = routes(act, p)
+        if (i == null || amount <= 0 || rs.isEmpty()) {
+            val all = i?.optJSONArray("routes")
+            val ops = if (all == null) "" else (0 until all.length()).joinToString(", ") { all.optJSONObject(it).optString("payOp") }
+            val c = col.card(bg = alpha(C.WARNING, if (C.dark) 30 else 18))
+            c.setPadding(act.dp(16), act.dp(14), act.dp(16), act.dp(14))
+            c.text(if (amount > 0 && ops.isNotBlank()) "Pay rent: this phone has no SIM for the ways to pay ($ops)."
+                else "Pay rent is not ready yet. Tap Try again in a moment.", 13.5f, bold = true, color = C.WARNING)
+            return
+        }
+        val cyc = i.optInt("cycle", 1)
+        val box = col.card()
+        box.setPadding(act.dp(18), act.dp(16), act.dp(18), act.dp(16))
+        box.text("Rent to pay", 13f, color = C.MUTED).gravity = android.view.Gravity.CENTER
+        box.text("$" + fmt(amount), 34f, bold = true).gravity = android.view.Gravity.CENTER
+        box.text((if (cyc == 1) "1 month" else "$cyc months") + "  ·  " + rs.joinToString(" / ") { it.name }, 13f, color = C.MUTED).gravity = android.view.Gravity.CENTER
+        box.button("💳  Pay rent $" + fmt(amount), R.drawable.ic_send) { sheet(act, p, amount, rs) }
+        box.text("Opens again at once after paying.", 12.5f, color = C.MUTED).apply { gravity = android.view.Gravity.CENTER; setPadding(0, act.dp(8), 0, 0) }
+    }
+
+    /**
+     * Phone notification: 7, 3 and 1 day before the rent ends, and when it has ended (sending stopped).
+     * Each step once per end date. Called from the sync loop (also works without internet).
+     */
+    fun remind(ctx: Context) {
+        val p = Prefs(ctx)
+        if (p.licenseExpires <= 0L || p.userRole == "superadmin" || (!p.loggedIn && p.deviceKey.isBlank())) return
+        val left = License.daysLeft(p)
+        val ended = License.state(p) == License.State.EXPIRED && p.removedMsg.isBlank()
+        val level = when { ended -> 0; left <= 1 -> 1; left <= 3 -> 3; left <= 7 -> 7; else -> return }
+        val sp = ctx.getSharedPreferences("rentNotif", Context.MODE_PRIVATE)
+        val key = "${p.licenseExpires}:$level"
+        if (sp.getString("last", "") == key) return
+        sp.edit().putString("last", key).apply()
+        val amt = info(p)?.optDouble("amount", 0.0) ?: 0.0
+        val pay = if (amt > 0) "Open the app → Pay rent $" + fmt(amt) + "." else "Pay the rent to keep the app working."
+        if (level == 0) Notif.rent(ctx, "⛔ Rent ended — bundles are NOT being sent",
+            "Payments now go to the Waiting list. $pay The app starts sending again as soon as it is paid.", true)
+        else Notif.rent(ctx, "⏳ Rent ends " + (if (left <= 1) "tomorrow" else "in $left days"),
+            "Active until " + DateFormat.format("d MMM", p.licenseExpires) + ". After that the app stops sending bundles. $pay", level == 1)
+    }
+
     /** DEBUG screenshots only. */
     fun demo(act: MainActivity, what: String) {
         if (!BuildConfig.DEBUG) return
         val p = Prefs(act); val now = System.currentTimeMillis()
-        p.licenseExpires = now + 2 * 86_400_000L
+        p.licenseExpires = if (what == "rentlock") now - 86_400_000L else now + 2 * 86_400_000L
+        if (what == "rentlock") { p.licenseBlocked = true; p.licenseMsg = "The rental has expired." }
         p.rentPayJson = JSONObject().put("amount", 10.0).put("cycle", 1).put("routes", org.json.JSONArray()
             .put(JSONObject().put("id", "evc-jeeb").put("name", "EVC Plus → Jeeb").put("payOp", "Hormuud").put("to", "688014498").put("toName", "XIRMO DATA SERVICE").put("ussd", "*712*{to}*{amount}#").put("replies", "{pin}|1"))
             .put(JSONObject().put("id", "mycash").put("name", "MyCash → MyCash").put("payOp", "Amtel").put("to", "716123456").put("toName", "XIRMO DATA SERVICE").put("ussd", "*888*{to}*{amount}#").put("replies", "{pin}")))
@@ -74,7 +124,8 @@ object RentPay {
         val first = rs[0]
         val i = info(p)
         val cyc = i?.optInt("cycle", 1) ?: 1
-        f.info("To  ${first.toName.ifBlank { "XIRMO DATA" }} · ${first.to}\nAmount  $${fmt(amount)}  (${if (cyc == 1) "1 month" else "$cyc months"})", C.PRIMARY, bold = true)
+        f.info("To  ${first.toName.ifBlank { "XIRMO DATA" }}\n" + rs.joinToString("\n") { "${it.name}:  ${it.to}" } +
+            "\nAmount  $${fmt(amount)}  (${if (cyc == 1) "1 month" else "$cyc months"})", C.PRIMARY, bold = true)
         f.info("🔒 The PIN is used on this phone only. The company opens at once for a short time; the full period is added when the owner confirms the money.", C.MUTED)
         f.actions("Pay $" + fmt(amount) + " now", R.drawable.ic_send, onPrimary = {
             val r = rs.getOrNull(pick()) ?: first

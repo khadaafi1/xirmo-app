@@ -39,6 +39,25 @@ object Notif {
         try { NotificationManagerCompat.from(ctx).notify(5000 + (a.id.hashCode() and 0xFFF), n) } catch (_: SecurityException) {}
     }
 
+    /** Rent ends soon / has ended: tap opens the app (Pay rent). */
+    fun rent(ctx: Context, title: String, text: String, urgent: Boolean) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel("rent", "Rent reminders", NotificationManager.IMPORTANCE_HIGH))
+        val open = PendingIntent.getActivity(ctx, 6500, Intent(ctx, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(ctx, "rent")
+            .setSmallIcon(R.drawable.ic_launcher_mono)
+            .setContentTitle(title).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(if (urgent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(open).setAutoCancel(true).setOngoing(false)
+            .build()
+        try { NotificationManagerCompat.from(ctx).notify(6500, n) } catch (_: SecurityException) {}
+    }
+
     fun loginNeeded(ctx: Context) {
         I18n.init(ctx)
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -54,7 +73,7 @@ object Notif {
         )
         val n = NotificationCompat.Builder(ctx, CH)
             .setSmallIcon(R.drawable.ic_launcher_mono)
-            .setContentTitle(L("Portal: login mar kale"))
+            .setContentTitle(L("Portal: log in again"))
             .setContentText(L("Your session expired. Automation keeps working, but the portal is not syncing."))
             .setContentIntent(open)
             .setAutoCancel(true)
