@@ -68,6 +68,7 @@ object Rental {
         arr.put(JSONObject().put("sender", sender).put("body", body).put("amount", parsed.amount).put("phone", parsed.phone)
             .put("txid", parsed.txid).put("at", System.currentTimeMillis()))
         sp(ctx).edit().putString("pending", arr.toString()).apply()
+        RentalBeat.schedule(ctx)
         flush(ctx)
     }
 
@@ -150,7 +151,7 @@ class RentalActivity : AppCompatActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
         if (checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(android.Manifest.permission.RECEIVE_SMS, android.Manifest.permission.READ_SMS), 8)
-        Rental.loop(this)
+        Rental.loop(this); RentalBeat.schedule(this)
         draw()
     }
 
@@ -201,7 +202,7 @@ class RentalActivity : AppCompatActivity() {
             btn.isEnabled = false; btn.text = "Linking…"; err.text = ""
             Rental.link(this, code) { msg ->
                 btn.isEnabled = true; btn.text = "Link this phone"
-                if (msg != null) err.text = msg else { Rental.loop(this); draw() }
+                if (msg != null) err.text = msg else { Rental.loop(this); RentalBeat.schedule(this); draw() }
             }
         }
     }

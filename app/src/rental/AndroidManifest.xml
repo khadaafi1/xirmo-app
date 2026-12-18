@@ -5,7 +5,15 @@
     <!-- the rent receiver only reads payment SMS: no calls, no SIM details (installing is kept for its own updates) -->
     <uses-permission android:name="android.permission.CALL_PHONE" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application>
+        <receiver android:name=".RentalBeat" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="so.xirmo.rental.BEAT" />
+            </intent-filter>
+        </receiver>
         <service android:name=".UssdService" tools:node="remove" />
         <receiver android:name=".XirmoWidget" tools:node="remove" />
     </application>
