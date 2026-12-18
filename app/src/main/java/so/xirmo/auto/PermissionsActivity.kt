@@ -83,12 +83,12 @@ class PermissionsActivity : AppCompatActivity() {
                     "• read the USSD popup text (e.g. \"Enter number\", \"Enter PIN\")\n" +
                     "• reply to that popup and tap \"Send\"\n\n" +
                     "It only reads the USSD popup while a bundle is being sent. It never reads your messages, other apps or passwords. " +
-                    "Xogtaas meelna looma diro.\n\n" +
+                    "This information is never sent anywhere.\n\n" +
                     (if (Build.VERSION.SDK_INT >= 33) "If \"Restricted setting\" appears: first tap \"Open App info\", ⋮ (top right), then \"Allow restricted settings\".\n\n" else "") +
                     "Settings: Accessibility, Xirmo Data, On."
             )
-            .setPositiveButton("Fur Accessibility") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            .setNeutralButton("Fur App info") { _, _ ->
+            .setPositiveButton("Open Accessibility") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .setNeutralButton("Open App info") { _, _ ->
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             }
             .setNegativeButton("Not now", null)

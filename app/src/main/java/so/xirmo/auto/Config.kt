@@ -20,7 +20,7 @@ object Config {
     const val RELEASE_API = "https://api.github.com/repos/khadaafi1/xirmo-app/releases/latest"
     const val APK_URL = "https://github.com/khadaafi1/xirmo-app/releases/latest/download/XirmoAuto.apk"
     const val RENTAL_APK_URL = "https://github.com/khadaafi1/xirmo-app/releases/latest/download/XirmoRental.apk"
-    const val APP_VERSION = "2.7.17"
+    const val APP_VERSION = "2.7.18"
     /** Build number (= versionCode). Updates are compared by this number. */
-    const val APP_BUILD = 157
+    const val APP_BUILD = 158
 }
