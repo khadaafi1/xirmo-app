@@ -74,7 +74,8 @@ object RentPay {
         val first = rs[0]
         val i = info(p)
         val cyc = i?.optInt("cycle", 1) ?: 1
-        f.info("To  ${first.toName.ifBlank { "XIRMO DATA" }} · ${first.to}\nAmount  $${fmt(amount)}  (${if (cyc == 1) "1 month" else "$cyc months"})", C.PRIMARY, bold = true)
+        f.info("To  ${first.toName.ifBlank { "XIRMO DATA" }}\n" + rs.joinToString("\n") { "${it.name}:  ${it.to}" } +
+            "\nAmount  $${fmt(amount)}  (${if (cyc == 1) "1 month" else "$cyc months"})", C.PRIMARY, bold = true)
         f.info("🔒 The PIN is used on this phone only. The company opens at once for a short time; the full period is added when the owner confirms the money.", C.MUTED)
         f.actions("Pay $" + fmt(amount) + " now", R.drawable.ic_send, onPrimary = {
             val r = rs.getOrNull(pick()) ?: first
