@@ -18,6 +18,24 @@ object RentPay {
 
     private val exec = Executors.newSingleThreadExecutor()
 
+    /** After the USSD: wait for the wallet's SMS that the money was sent to the owner's number. */
+    private class Watch(val to: String, val amount: Double, val since: Long, val done: (String) -> Unit)
+    @Volatile private var watch: Watch? = null
+
+    /** Every incoming SMS passes here (SmsReceiver). */
+    fun onSms(ctx: Context, address: String, body: String) {
+        val w = watch ?: return
+        if (System.currentTimeMillis() - w.since > 5 * 60_000L) { watch = null; return }
+        if (!Incoming.isSentSms(ctx, address, body)) return
+        val digits = body.filter { it.isDigit() }
+        if (!digits.contains(w.to.takeLast(7))) return
+        // the amount must be in the SMS too ($1, 1.00, 1.5 …)
+        val amts = Regex("(\\d+(?:[.,]\\d{1,2})?)").findAll(body).mapNotNull { it.value.replace(',', '.').toDoubleOrNull() }.toList()
+        if (amts.none { kotlin.math.abs(it - w.amount) < 0.005 }) return
+        watch = null
+        android.os.Handler(android.os.Looper.getMainLooper()).post { w.done(body) }
+    }
+
     fun info(p: Prefs): JSONObject? = try { p.rentPayJson.takeIf { it.isNotBlank() }?.let { JSONObject(it) } } catch (_: Exception) { null }
 
     /** Ways to pay that this phone can use (it has a SIM of that wallet). */
@@ -130,11 +148,35 @@ object RentPay {
         f.actions("Pay $" + fmt(amount) + " now", R.drawable.ic_send, onPrimary = {
             val r = rs.getOrNull(pick()) ?: first
             val why = QueueManager.startRent(act, r.ussd, r.replies, r.payOp, r.to, amount) { ok, reply, steps ->
-                if (ok) report(act, p, r, amount, reply, steps) else fail(act, reply)
+                if (!ok) fail(act, reply) else waitSms(act, p, r, amount, reply, steps)
             }
             if (why != null) { f.error(why); false } else true
         })
         f.show()
+    }
+
+    /** The USSD ended without an error → only the wallet's SMS proves the money left. Wait up to 2 minutes. */
+    private fun waitSms(act: MainActivity, p: Prefs, r: Route, amount: Double, reply: String, steps: String) {
+        if (act.isFinishing) return
+        val dlg = MaterialAlertDialogBuilder(act).setTitle("Checking the payment…")
+            .setMessage("Waiting for the SMS from ${r.name.substringBefore(" →")} that $" + fmt(amount) + " was sent to ${r.to}.").setCancelable(false).show()
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        val timeout = Runnable {
+            if (watch == null) return@Runnable
+            watch = null
+            try { dlg.dismiss() } catch (_: Exception) {}
+            if (act.isFinishing) return@Runnable
+            MaterialAlertDialogBuilder(act).setTitle("Rent not paid")
+                .setMessage("No SMS came from the wallet saying $" + fmt(amount) + " was sent to ${r.to}, so nothing was recorded.\n\n" +
+                    "Check the balance on this SIM and try again. If the money did leave, show the wallet SMS to the owner.\n\nLast reply: " + reply.ifBlank { "—" })
+                .setPositiveButton("OK", null).show()
+        }
+        watch = Watch(r.to, amount, System.currentTimeMillis()) { sms ->
+            h.removeCallbacks(timeout)
+            try { dlg.dismiss() } catch (_: Exception) {}
+            report(act, p, r, amount, sms, "USSD: $reply\n$steps")
+        }
+        h.postDelayed(timeout, 120_000L)
     }
 
     private fun fail(act: MainActivity, reply: String) {

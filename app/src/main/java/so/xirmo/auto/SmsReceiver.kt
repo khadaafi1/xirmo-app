@@ -45,6 +45,13 @@ object Incoming {
         return System.currentTimeMillis() - t < withinMs
     }
 
+    /** An official wallet SMS saying money / a bundle was SENT (not received). */
+    fun isSentSms(ctx: Context, address: String, body: String): Boolean {
+        val a = address.trim()
+        val official = a.any { it.isLetter() } || a.filter { it.isDigit() }.length in 1..6 || SmsParser.senderTrusted(Prefs(ctx), a)
+        return official && SENT.containsMatchIn(body) && !RECEIVED.containsMatchIn(body)
+    }
+
     /** SMS "waxaad u dirtay / lagu shubay … 710000594" → dalabka la isku dayay ee number-kaas → DONE. */
     private fun confirmSent(ctx: Context, address: String, body: String): String? {
         // Kaliya shirkad (magac ama short code) — ma aha number caadi ah (macmiil ma been abuuri karo)
@@ -120,6 +127,7 @@ object Incoming {
     /** Waxaa loo isticmaalaa SMS dhab ah iyo tijaabada Settings-ka. Wuxuu soo celiyaa sharaxaad. */
     fun handle(ctx: Context, address: String, body: String, simName: String = ""): String {
         val prefs = Prefs(ctx)
+        try { RentPay.onSms(ctx, address, body) } catch (_: Exception) {}
         if (prefs.userRole == "superadmin") return rentSms(ctx, prefs, address, body)
         recordWallet(prefs, address, body)
         simBalance(ctx, prefs, address, body, simName)
