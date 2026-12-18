@@ -31,4 +31,6 @@ for d in rent rentsheet rentwait; do adb shell am force-stop $PKG; adb shell am 
 # big text mode (last: it stays on)
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es demo big; sleep 10
 adb exec-out screencap -p > shots/big.png
+# rent ended (last: it locks the demo app)
+adb shell settings put system font_scale 1.0; adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es demo rentlock; sleep 9; adb exec-out screencap -p > shots/rentlock.png
 ls -la shots

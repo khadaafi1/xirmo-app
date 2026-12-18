@@ -304,7 +304,7 @@ class MainActivity : AppCompatActivity() {
                     "login" -> startActivity(Intent(this, LoginActivity::class.java))
                     "big" -> { val pp = Prefs(this); if (!pp.bigText) { pp.bigText = true; recreate() } else selectTab(R.id.nav_waiting) }
                     "profile" -> Db.get(this).customerGroups().firstOrNull { it.name == "Mustaf Ali" }?.let { showCustomer(it) }
-                    "rent", "rentsheet", "rentwait" -> { RentPay.demo(this, d); refresh(); if (d == "rentsheet") handler.postDelayed({ RentPay.openSheet(this) }, 500) }
+                    "rent", "rentsheet", "rentwait", "rentlock" -> { RentPay.demo(this, d); refresh(); if (d == "rentsheet") handler.postDelayed({ RentPay.openSheet(this) }, 500) }
                     "select" -> { waitSelect = true; Db.get(this).txns(Status.WAITING, 5).take(2).forEach { waitPicked.add(it.id) }; selectTab(R.id.nav_waiting) }
                 }
             }, 600) }
@@ -435,22 +435,19 @@ class MainActivity : AppCompatActivity() {
         scroll.addView(col)
         col.icon(if (s == License.State.OFFLINE) R.drawable.ic_sms else R.drawable.ic_error, C.DANGER, 88)
             .apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 }
-        col.text(License.title(s), 22f, bold = true).apply {
+        val ended = s == License.State.EXPIRED && prefs.removedMsg.isBlank()
+        col.text(if (ended) "Rent has ended" else License.title(s), 22f, bold = true).apply {
             gravity = android.view.Gravity.CENTER; setPadding(0, dp(20), 0, dp(8))
         }
-        col.text(License.message(prefs, s), 15f, color = C.MUTED).gravity = android.view.Gravity.CENTER
-        if (s == License.State.EXPIRED && prefs.removedMsg.isBlank()) try { RentPay.card(this, col, prefs, locked = true) } catch (_: Exception) {}
-        if (prefs.licenseName.isNotBlank() || prefs.licenseExpires > 0) {
-            val c = col.card()
-            c.text("Operator: ${prefs.licenseName.ifBlank { "—" }}", 14f, bold = true)
-            if (prefs.licenseExpires > 0)
-                c.text("Rental ended: ${android.text.format.DateFormat.format("dd/MM/yyyy", prefs.licenseExpires)}", 13f, color = C.MUTED)
-            c.text("Automation stopped. Incoming payments go to the Waiting list.", 13f, color = C.MUTED)
+        if (ended) {
+            col.text("Bundles are not being sent. Payments wait in the Waiting list until the rent is paid.", 15f, color = C.MUTED).gravity = android.view.Gravity.CENTER
+            col.text(prefs.licenseName.ifBlank { "" } + (if (prefs.licenseExpires > 0) "  ·  ended " + android.text.format.DateFormat.format("d MMM yyyy", prefs.licenseExpires) else ""),
+                13f, bold = true, color = C.MUTED).apply { gravity = android.view.Gravity.CENTER; setPadding(0, dp(6), 0, dp(10)) }
+            try { RentPay.lockPay(this, col, prefs) } catch (_: Exception) {}
+        } else {
+            col.text(License.message(prefs, s), 15f, color = C.MUTED).gravity = android.view.Gravity.CENTER
         }
         Announce.visible(prefs).forEach { a -> Announce.card(this, col, a, null) }
-        if (prefs.contact.isNotBlank()) col.button("Call: ${prefs.contact}", R.drawable.ic_send) {
-            startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + prefs.contact.filter { it.isDigit() || it == '+' })))
-        }
         col.button("Try again", R.drawable.ic_history, outlined = true) {
             SyncManager.syncNow(this)
             android.widget.Toast.makeText(this, L("Checking…"), android.widget.Toast.LENGTH_SHORT).show()

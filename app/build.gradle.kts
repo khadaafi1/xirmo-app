@@ -11,8 +11,8 @@ android {
         applicationId = "so.xirmo.auto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 163
-        versionName = "2.9.0"
+        versionCode = 164
+        versionName = "2.9.1"
     }
     buildFeatures { buildConfig = true }
     // one app (the separate XIRMO Rental receiver app was removed in 2.9.0)
