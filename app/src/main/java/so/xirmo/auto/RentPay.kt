@@ -1,0 +1,114 @@
+package so.xirmo.auto
+
+import android.app.Activity
+import android.text.format.DateFormat
+import android.widget.LinearLayout
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/**
+ * Pay rent from the app. The owner sets the ways to pay (USSD) in the portal; the app dials it with the SIM of
+ * that wallet and its saved PIN, then tells the portal. The company opens for a short time at once and the
+ * owner confirms after checking the SMS on his own number.
+ */
+object RentPay {
+    data class Route(val id: String, val name: String, val payOp: String, val to: String, val toName: String, val ussd: String, val replies: String)
+
+    private val exec = Executors.newSingleThreadExecutor()
+
+    fun info(p: Prefs): JSONObject? = try { p.rentPayJson.takeIf { it.isNotBlank() }?.let { JSONObject(it) } } catch (_: Exception) { null }
+
+    /** Ways to pay that this phone can use (it has a SIM of that wallet). */
+    fun routes(act: Activity, p: Prefs): List<Route> {
+        val arr = info(p)?.optJSONArray("routes") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map {
+            Route(it.optString("id"), it.optString("name"), it.optString("payOp"), it.optString("to"), it.optString("toName"), it.optString("ussd"), it.optString("replies"))
+        }.filter { SimHelper.slotFor(act, it.payOp, -1) != null || (BuildConfig.DEBUG && p.token == "demo") }
+    }
+
+    /** Home / lock screen: the "Pay rent" card when rent is due, or the "waiting for the owner" card. */
+    fun card(act: MainActivity, col: LinearLayout, p: Prefs, locked: Boolean): Boolean {
+        val i = info(p) ?: return false
+        val pend = i.optJSONObject("pending")
+        if (pend != null) {
+            val c = col.card(bg = alpha(C.WARNING, if (C.dark) 34 else 22))
+            c.setPadding(act.dp(16), act.dp(14), act.dp(16), act.dp(14))
+            c.text("⏳ Rent $" + fmt(pend.optDouble("amount")) + " sent — waiting for the owner", 15f, bold = true, color = C.WARNING)
+            val until = pend.optLong("until")
+            c.text((if (until > 0) "Open until " + DateFormat.format("d MMM, HH:mm", until) + ". " else "") +
+                "The full period is added when the owner confirms. Ref " + pend.optString("ref"), 12.5f, color = C.MUTED)
+            return true
+        }
+        val left = License.daysLeft(p)
+        if (!locked && !(p.licenseExpires > 0 && left <= 7)) return false
+        val amount = i.optDouble("amount", 0.0)
+        val rs = routes(act, p)
+        if (amount <= 0 || rs.isEmpty()) return false
+        val c = col.card(bg = alpha(C.DANGER, if (C.dark) 30 else 16))
+        c.setPadding(act.dp(16), act.dp(14), act.dp(16), act.dp(12))
+        c.text(if (locked) "⛔ Rent has run out" else if (left <= 0) "⏳ Rent is due today" else "⏳ Rent due in $left day" + (if (left == 1) "" else "s"), 16f, bold = true, color = C.DANGER)
+        val cyc = i.optInt("cycle", 1)
+        c.text("$" + fmt(amount) + (if (cyc == 1) " / month" else " / $cyc months") +
+            (if (p.licenseExpires > 0) " · active until " + DateFormat.format("d MMM", p.licenseExpires) else ""), 13f, color = C.MUTED)
+        c.button("💳  Pay rent $" + fmt(amount)) { sheet(act, p, amount, rs) }
+        return true
+    }
+
+    /** DEBUG screenshots only. */
+    fun demo(act: MainActivity, what: String) {
+        if (!BuildConfig.DEBUG) return
+        val p = Prefs(act); val now = System.currentTimeMillis()
+        p.licenseExpires = now + 2 * 86_400_000L
+        p.rentPayJson = JSONObject().put("amount", 10.0).put("cycle", 1).put("routes", org.json.JSONArray()
+            .put(JSONObject().put("id", "evc-jeeb").put("name", "EVC Plus → Jeeb").put("payOp", "Hormuud").put("to", "688014498").put("toName", "XIRMO DATA SERVICE").put("ussd", "*712*{to}*{amount}#").put("replies", "{pin}|1"))
+            .put(JSONObject().put("id", "mycash").put("name", "MyCash → MyCash").put("payOp", "Amtel").put("to", "716123456").put("toName", "XIRMO DATA SERVICE").put("ussd", "*888*{to}*{amount}#").put("replies", "{pin}")))
+            .apply { if (what == "rentwait") put("pending", JSONObject().put("amount", 10.0).put("ref", "EVC-88213457").put("until", now + 47 * 3600_000L)) }
+            .toString()
+    }
+    fun openSheet(act: MainActivity) { val p = Prefs(act); val i = info(p) ?: return; sheet(act, p, i.optDouble("amount"), routes(act, p)) }
+
+    private fun sheet(act: MainActivity, p: Prefs, amount: Double, rs: List<Route>) {
+        val f = FormSheet(act, "Pay rent", "Sent from this phone with the saved PIN", R.drawable.ic_money)
+        val pick: () -> Int = if (rs.size > 1) { f.section("PAY WITH"); f.chips(rs.map { it.name }, 0) } else { { 0 } }
+        val first = rs[0]
+        val i = info(p)
+        val cyc = i?.optInt("cycle", 1) ?: 1
+        f.info("To  ${first.toName.ifBlank { "XIRMO DATA" }} · ${first.to}\nAmount  $${fmt(amount)}  (${if (cyc == 1) "1 month" else "$cyc months"})", C.PRIMARY, bold = true)
+        f.info("🔒 The PIN is used on this phone only. The company opens at once for a short time; the full period is added when the owner confirms the money.", C.MUTED)
+        f.actions("Pay $" + fmt(amount) + " now", R.drawable.ic_send, onPrimary = {
+            val r = rs.getOrNull(pick()) ?: first
+            val why = QueueManager.startRent(act, r.ussd, r.replies, r.payOp, r.to, amount) { ok, reply, steps ->
+                if (ok) report(act, p, r, amount, reply, steps) else fail(act, reply)
+            }
+            if (why != null) { f.error(why); false } else true
+        })
+        f.show()
+    }
+
+    private fun fail(act: MainActivity, reply: String) {
+        if (act.isFinishing) return
+        MaterialAlertDialogBuilder(act).setTitle("Rent not paid")
+            .setMessage("The wallet did not confirm the payment.\n\n" + reply.ifBlank { "No reply" } + "\n\nCheck your balance and try again.")
+            .setPositiveButton("OK", null).show()
+    }
+
+    /** The wallet said OK → tell the portal (it opens the company for a short time). */
+    private fun report(act: MainActivity, p: Prefs, r: Route, amount: Double, reply: String, steps: String) {
+        val ref = try { Regex(p.txidRegex).find(reply)?.let { m -> m.groupValues.getOrNull(1)?.ifBlank { null } ?: m.value } } catch (_: Exception) { null } ?: ""
+        exec.execute {
+            val res = try {
+                Api.post(p.serverUrl, JSONObject().put("action", "rentPaid").put("token", p.token).put("deviceKey", p.deviceKey).put("device", p.deviceId)
+                    .put("route", r.id).put("amount", amount).put("ref", ref).put("reply", (reply + "\n\n" + steps).take(800)))
+            } catch (e: Exception) { JSONObject().put("ok", false).put("message", e.message ?: "No internet") }
+            act.runOnUiThread {
+                if (act.isFinishing) return@runOnUiThread
+                val ok = res.optBoolean("ok")
+                MaterialAlertDialogBuilder(act).setTitle(if (ok) "✅ Rent paid · $" + fmt(amount) else "Paid — portal not reached")
+                    .setMessage(if (ok) res.optString("message") + (res.optString("ref").let { if (it.isNotBlank()) "\n\nRef $it" else "" })
+                        else "The money was sent, but the portal could not be told (" + res.optString("message") + ").\nShow this to the owner:\n\n" + reply)
+                    .setPositiveButton("Done") { _, _ -> SyncManager.syncNow(act); act.refresh() }.show()
+            }
+        }
+    }
+}

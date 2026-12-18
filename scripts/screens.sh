@@ -26,6 +26,8 @@ done
 # settings: Sound & display section
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es demo settings; sleep 7
 adb shell input swipe 540 1800 540 700 400; sleep 2; adb exec-out screencap -p > shots/settings.png
+# pay rent (changes the demo rental date, so near the end)
+for d in rent rentsheet rentwait; do adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es demo $d; sleep 8; adb exec-out screencap -p > shots/$d.png; done
 # big text mode (last: it stays on)
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es demo big; sleep 10
 adb exec-out screencap -p > shots/big.png

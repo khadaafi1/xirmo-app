@@ -131,6 +131,7 @@ object SyncManager {
                 // Kiradu way dhacday → app-ku wuu xirmayaa (sync-ku wuu sii socdaa si loo ogaado cusboonaysiinta)
                 License.save(prefs, res.optJSONObject("license"), res.optLong("serverTime"), false, res.optString("message"))
                 Announce.save(app, res.optJSONArray("announcements"))
+                if (res.has("rentPay")) prefs.rentPayJson = res.optJSONObject("rentPay")?.toString() ?: ""
                 prefs.lastSyncOk = System.currentTimeMillis()
                 prefs.lastSyncError = ""
                 return
@@ -153,6 +154,7 @@ object SyncManager {
 
         // ✓ Guul
         License.save(prefs, res.optJSONObject("license"), res.optLong("serverTime"), true)
+        if (res.has("rentPay")) prefs.rentPayJson = res.optJSONObject("rentPay")?.toString() ?: ""
         prefs.removedMsg = ""
         res.optJSONObject("policy")?.let { prefs.lockMinutes = it.optInt("lockMinutes", prefs.lockMinutes) }
         if (res.has("session") && !res.optBoolean("session") && prefs.loggedIn) prefs.logout()   // the person's session ended; the phone continues
