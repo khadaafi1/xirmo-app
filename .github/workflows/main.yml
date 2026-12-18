@@ -64,8 +64,7 @@ jobs:
           echo "jks size: $(stat -c%s release.jks)"
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           A=$(cl "$KEY_ALIAS"); [ -n "$A" ] || A=xirmo
-          # two apps: companies (XirmoAuto.apk) and the owner's rent receiver (XirmoRental.apk)
-          for pair in "company:XirmoAuto.apk" "rental:XirmoRental.apk"; do
+          for pair in "company:XirmoAuto.apk"; do
             FL=${pair%%:*}; OUT=${pair##*:}
             U=$(ls app/build/outputs/apk/$FL/release/*.apk | head -1)
             [ -n "$U" ] || { echo "::error::APK lama helin ($FL): $(ls -R app/build/outputs | head -20 | tr '\n' ' ')"; exit 1; }
@@ -85,7 +84,6 @@ jobs:
           name: Xirmo Auto ${{ steps.ver.outputs.version }} (build ${{ steps.ver.outputs.code }})
           files: |
             XirmoAuto.apk
-            XirmoRental.apk
           # "[test]" in the commit message → test build: not "latest", so phones don't auto-update to it
           prerelease: ${{ contains(github.event.head_commit.message, '[test]') }}
           make_latest: ${{ !contains(github.event.head_commit.message, '[test]') }}

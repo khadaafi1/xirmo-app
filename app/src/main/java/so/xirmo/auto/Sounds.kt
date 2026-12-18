@@ -27,7 +27,7 @@ object Sounds {
             mp.prepare(); mp.start()
         } catch (_: Exception) { }
     }
-    fun cash(ctx: Context) { val p = Prefs(ctx); if (p.cashSound.isNotBlank() && !quiet(p) && !BuildConfig.RENTAL) play(ctx, p.cashSound) }
+    fun cash(ctx: Context) { val p = Prefs(ctx); if (p.cashSound.isNotBlank() && !quiet(p)) play(ctx, p.cashSound) }
     fun success(ctx: Context) { val p = Prefs(ctx); if (p.okSound && !quiet(p)) play(ctx, "ok") }
     fun fail(ctx: Context) { val p = Prefs(ctx); if (p.failSound && !quiet(p)) play(ctx, "fail") }
 }

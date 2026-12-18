@@ -1,6 +1,7 @@
 package so.xirmo.auto
 
 import android.app.Activity
+import android.content.Context
 import android.text.format.DateFormat
 import android.widget.LinearLayout
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -53,6 +54,28 @@ object RentPay {
             (if (p.licenseExpires > 0) " · active until " + DateFormat.format("d MMM", p.licenseExpires) else ""), 13f, color = C.MUTED)
         c.button("💳  Pay rent $" + fmt(amount)) { sheet(act, p, amount, rs) }
         return true
+    }
+
+    /**
+     * Phone notification: 7, 3 and 1 day before the rent ends, and when it has ended (sending stopped).
+     * Each step once per end date. Called from the sync loop (also works without internet).
+     */
+    fun remind(ctx: Context) {
+        val p = Prefs(ctx)
+        if (p.licenseExpires <= 0L || p.userRole == "superadmin" || (!p.loggedIn && p.deviceKey.isBlank())) return
+        val left = License.daysLeft(p)
+        val ended = License.state(p) == License.State.EXPIRED && p.removedMsg.isBlank()
+        val level = when { ended -> 0; left <= 1 -> 1; left <= 3 -> 3; left <= 7 -> 7; else -> return }
+        val sp = ctx.getSharedPreferences("rentNotif", Context.MODE_PRIVATE)
+        val key = "${p.licenseExpires}:$level"
+        if (sp.getString("last", "") == key) return
+        sp.edit().putString("last", key).apply()
+        val amt = info(p)?.optDouble("amount", 0.0) ?: 0.0
+        val pay = if (amt > 0) "Open the app → Pay rent $" + fmt(amt) + "." else "Pay the rent to keep the app working."
+        if (level == 0) Notif.rent(ctx, "⛔ Rent ended — bundles are NOT being sent",
+            "Payments now go to the Waiting list. $pay The app starts sending again as soon as it is paid.", true)
+        else Notif.rent(ctx, "⏳ Rent ends " + (if (left <= 1) "tomorrow" else "in $left days"),
+            "Active until " + DateFormat.format("d MMM", p.licenseExpires) + ". After that the app stops sending bundles. $pay", level == 1)
     }
 
     /** DEBUG screenshots only. */
