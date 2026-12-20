@@ -4,6 +4,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
+import androidx.work.BackoffPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
@@ -11,22 +20,75 @@ class SmsReceiver : BroadcastReceiver() {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         Crash.install(ctx)
         val msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
-        // Dual SIM: SIM-kee ayuu SMS-ku ku yimid?
         val subId = intent.getIntExtra("subscription", intent.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", -1))
         val app = ctx.applicationContext
-        // SMS dheer wuxuu u yimaadaa qaybo — isku dar
         val items = msgs.groupBy { it.originatingAddress ?: "" }.map { (addr, parts) -> addr to parts.joinToString("") { it.messageBody ?: "" } }
-        // Shaqada ha ku qaban main thread-ka (UI-ga iyo USSD-ga ha istaagin); hal worker → lacagaha sida ay u yimaadeen
+        if (items.isEmpty()) return
         val pr = goAsync()
-        WORKER.execute {
+        RECEIVER.execute {
             try {
-                val simName = if (subId >= 0) SimHelper.nameOfSub(app, subId) else ""
-                items.forEach { (addr, body) -> try { Incoming.handle(app, addr, body, simName) } catch (e: Exception) { Crash.log(app, "sms", e) } }
+                val db = Db.get(app)
+                items.filter { it.second.isNotBlank() }.forEach { (addr, body) ->
+                    try {
+                        db.storeIncomingSms(addr, body, subId)
+                    } catch (e: Exception) {
+                        Crash.log(app, "sms inbox", e)
+                    }
+                }
+                enqueuePending(app)
+            } catch (e: Exception) {
+                Crash.log(app, "sms inbox", e)
             } finally { pr.finish() }
         }
     }
 
-    companion object { private val WORKER = java.util.concurrent.Executors.newSingleThreadExecutor() }
+    companion object {
+        private const val WORK_NAME = "incoming-sms"
+        private val RECEIVER = Executors.newSingleThreadExecutor()
+
+        fun resumePending(ctx: Context) {
+            val app = ctx.applicationContext
+            RECEIVER.execute { try { enqueuePending(app) } catch (e: Exception) { Crash.log(app, "sms inbox resume", e) } }
+        }
+
+        private fun enqueuePending(ctx: Context) {
+            if (Db.get(ctx).pendingIncomingSms().isEmpty()) return
+            val request = OneTimeWorkRequestBuilder<IncomingSmsWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(ctx)
+                .beginUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+                .enqueue().result.get(8, TimeUnit.SECONDS)
+        }
+    }
+}
+
+class IncomingSmsWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result {
+        val app = applicationContext
+        return try {
+            val db = Db.get(app)
+            while (true) {
+                val pending = db.pendingIncomingSms()
+                if (pending.isEmpty()) break
+                for (sms in pending) {
+                    try {
+                        val simName = if (sms.subscriptionId >= 0) SimHelper.nameOfSub(app, sms.subscriptionId) else ""
+                        Incoming.handle(app, sms.address, sms.body, simName)
+                        db.completeIncomingSms(sms.id)
+                    } catch (e: Exception) {
+                        Crash.log(app, "sms processing", e)
+                        return Result.retry()
+                    }
+                }
+            }
+            Result.success()
+        } catch (e: Exception) {
+            Crash.log(app, "sms processing", e)
+            Result.retry()
+        }
+    }
 }
 
 object Incoming {

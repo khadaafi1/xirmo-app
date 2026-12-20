@@ -18,6 +18,8 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.util.Calendar
 
+private const val FILTER_USSD_JOBS = "ussd_jobs"
+
 // ===================== Waqtiga =====================
 
 fun dayStart(offsetDays: Int): Long = Calendar.getInstance().apply {
@@ -80,35 +82,426 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     val db = Db.get(this)
     val prefs = Prefs(this)
     if (prefs.userRole == "superadmin") { buildRentMode(col); return }
-    run { // header: avatar · greeting / name · company · bell
-        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val hr0 = col.row().apply { setPadding(dp(2), insetTop + dp(6), dp(2), dp(14)) }
-        val nm = prefs.userName.ifBlank { "Dealer" }.substringBefore(' ')
-        hr0.addView(TextView(this).apply {
-            text = nm.take(1).uppercase(); textSize = 18f; setTextColor(C.PRIMARY); gravity = Gravity.CENTER
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(alpha(C.PRIMARY, 30)) }
-        }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(12) })
-        val tcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        hr0.addView(tcol, LinearLayout.LayoutParams(0, WRAP, 1f))
-        tcol.text((when (h) { in 4..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }) + " 👋", 13f, color = C.MUTED)
-        tcol.text(listOf(nm, prefs.licenseName).filter { it.isNotBlank() }.joinToString(" · "), 18f, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+    run {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(22))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF0756A5.toInt(), 0xFF07336B.toInt())).apply {
+                cornerRadius = dp(24f)
+            }
+        }
+        col.addView(header, LinearLayout.LayoutParams(MATCH, WRAP).apply {
+            topMargin = maxOf(0, insetTop - dp(14))
+            bottomMargin = dp(14)
+        })
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
+        val mark = android.widget.FrameLayout(this).apply {
+            background = GradientDrawable().apply { cornerRadius = dp(15f); setColor(0x26FFFFFF) }
+            isClickable = true
+            isFocusable = true
+            pressAnim(0.92f)
+            setOnClickListener { openMoreMenu() }
+            addView(android.widget.ImageView(context).apply {
+                setImageResource(R.drawable.ic_menu)
+                imageTintList = android.content.res.ColorStateList.valueOf(C.WHITE)
+                contentDescription = "More menu"
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+            }, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
+        }
+        top.addView(mark, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) })
+        val title = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        top.addView(title, LinearLayout.LayoutParams(0, WRAP, 1f))
+        title.text("USSD CONTROL", 11f, bold = true, color = 0xFFBFDBFE.toInt()).letterSpacing = 0.1f
+        title.text("XIRMO DATA BUNDLE APP", 17f, bold = true, color = C.WHITE).maxLines = 2
+        title.text("Send bundles · SIM balances", 11.5f, color = alpha(C.WHITE, 220))
         val wn0 = db.count(Status.WAITING)
         val bell = android.widget.FrameLayout(this).apply {
-            background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
+            background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(0x22FFFFFF) }
             isClickable = true; pressAnim(0.92f)
-            setOnClickListener { if (wn0 > 0) selectTab(R.id.nav_waiting) else startActivity(android.content.Intent(this@buildDashboard, SettingsActivity::class.java)) }
-            addView(TextView(context).apply { text = "🔔"; textSize = 19f; gravity = Gravity.CENTER },
-                android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
+            setOnClickListener { selectTab(R.id.nav_waiting) }
+            addView(android.widget.ImageView(context).apply {
+                setImageResource(R.drawable.ic_notifications)
+                imageTintList = android.content.res.ColorStateList.valueOf(C.WHITE)
+                contentDescription = "Notifications"
+                setPadding(dp(11), dp(11), dp(11), dp(11))
+            }, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
             if (wn0 > 0) addView(View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFEF4444.toInt()); setStroke(dp(2), C.CARD) } },
                 android.widget.FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(7), dp(7), 0) })
         }
-        hr0.addView(bell, LinearLayout.LayoutParams(dp(46), dp(46)))
+        top.addView(bell, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(8) })
+        val settings = android.widget.FrameLayout(this).apply {
+            background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(0x22FFFFFF) }
+            isClickable = true; isFocusable = true; pressAnim(0.92f)
+            contentDescription = "Settings"
+            setOnClickListener { startActivity(android.content.Intent(this@buildDashboard, SettingsActivity::class.java)) }
+            addView(android.widget.ImageView(context).apply {
+                setImageResource(R.drawable.ic_settings)
+                imageTintList = android.content.res.ColorStateList.valueOf(C.WHITE)
+                contentDescription = "Settings"
+                setPadding(dp(11), dp(11), dp(11), dp(11))
+            }, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
+        }
+        top.addView(settings, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(6) })
+        val simCount = SimHelper.sims(this).size
+        val jobCount = db.count(Status.QUEUED) + db.count(Status.SENDING)
+        val status = TextView(this).apply {
+            text = "${if (simCount == 1) "1 SIM" else "$simCount SIMs"} connected   ·   $jobCount USSD jobs"
+            textSize = 11f
+            setTextColor(C.WHITE)
+            typeface = C.boldFace
+            setPadding(dp(11), dp(7), dp(11), dp(7))
+            background = GradientDrawable().apply { cornerRadius = dp(20f); setColor(0x20FFFFFF) }
+        }
+        header.addView(status, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(14) })
+
+        val company = col.card { selectTab(R.id.nav_billing) }
+        company.setPadding(dp(14), dp(10), dp(14), dp(10))
+        company.row().apply {
+            addView(android.widget.ImageView(this@buildDashboard).apply {
+                setImageResource(R.drawable.ic_company)
+                imageTintList = android.content.res.ColorStateList.valueOf(C.PRIMARY)
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                background = GradientDrawable().apply { cornerRadius = dp(11f); setColor(0xFFEAF2FC.toInt()) }
+            }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) })
+            val details = LinearLayout(this@buildDashboard).apply { orientation = LinearLayout.VERTICAL }
+            addView(details, LinearLayout.LayoutParams(0, WRAP, 1f))
+            details.text(prefs.licenseName.ifBlank { "Your company" }, 14f, bold = true).maxLines = 1
+            details.text("●  ${if (License.active(prefs)) "Subscription Active" else "Subscription status unavailable"}",
+                11f, bold = true, color = if (License.active(prefs)) C.SUCCESS else C.WARNING)
+            text("›", 24f, color = C.MUTED)
+        }
     }
+    if (prefs.deviceRole != "receive") homeBalance(col)
     val today = dayStart(0)
     val (todaySum, todayCount) = db.doneBetween(today, Long.MAX_VALUE)
-    val (ySum, _) = db.doneBetween(dayStart(-1), today)
-    // --- Amount due (billing) ---
+    val (paymentsToday, paymentsCount) = db.receivedBetween(today, Long.MAX_VALUE)
+    val (paymentsYesterday, _) = db.receivedBetween(dayStart(-1), today)
+    val paymentHero = col.heroCard()
+    paymentHero.setPadding(dp(20), dp(18), dp(18), dp(18))
+    paymentHero.background = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(0xFF0756A5.toInt(), 0xFF07336B.toInt())
+    ).apply { cornerRadius = dp(22f) }
+    paymentHero.clipToOutline = true
+    paymentHero.row().apply {
+        val total = LinearLayout(this@buildDashboard).apply { orientation = LinearLayout.VERTICAL }
+        addView(total, LinearLayout.LayoutParams(0, WRAP, 1f))
+        total.text("Today's Payments", 14f, color = alpha(C.WHITE, 225))
+        val amount = "$" + "%.2f".format(paymentsToday)
+        val amountRow = LinearLayout(this@buildDashboard).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        total.addView(amountRow)
+        amountRow.text(amount, fitSize(amount, 32f), bold = true, color = C.WHITE)
+        if (paymentsYesterday > 0) {
+            val change = (((paymentsToday - paymentsYesterday) / paymentsYesterday) * 100).toInt()
+            val badge = TextView(this@buildDashboard).apply {
+                text = if (change >= 0) "↑ +$change%" else "↓ $change%"
+                textSize = 10f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(0xFFBBF7D0.toInt())
+                gravity = Gravity.CENTER
+                setPadding(dp(7), dp(3), dp(7), dp(3))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12f)
+                    setColor(0x3322C55E)
+                }
+            }
+            amountRow.addView(badge, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
+        }
+        total.text("$paymentsCount payments received", 12f, color = alpha(C.WHITE, 220))
+        addView(android.widget.ImageView(this@buildDashboard).apply {
+            setImageResource(R.drawable.ic_wallet)
+            imageTintList = android.content.res.ColorStateList.valueOf(C.WHITE)
+            contentDescription = "Payments"
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x22FFFFFF)
+            }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+    }
+
+    // Compact glanceable counters under the payment summary.
+    val waitingCount = db.count(Status.WAITING)
+    val unknownCount = db.txns(Status.UNKNOWN, 500).size
+    val failedCount = db.txns(Status.WAITING, 500).count { failedSend(it) }
+    val overviewActions = listOf<() -> Unit>(
+        { selectTab(R.id.nav_customers) },
+        { historyFilter = Status.DONE; selectTab(R.id.nav_history) },
+        { selectTab(R.id.nav_waiting) },
+        { historyFilter = FILTER_USSD_JOBS; selectTab(R.id.nav_history) }
+    )
+    val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    col.addView(overview, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) })
+    fun overviewRow(values: List<Triple<String, String, Int>>) {
+        val icons = listOf(R.drawable.ic_people, R.drawable.ic_check, R.drawable.ic_hourglass, R.drawable.ic_queue)
+        values.forEachIndexed { index, value ->
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14f)
+                    setColor(C.CARD)
+                    setStroke(dp(1), C.BORDER)
+                }
+                isClickable = true
+                isFocusable = true
+                pressAnim(0.97f)
+                setOnClickListener {
+                    it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                    overviewActions[index]()
+                }
+            }
+            overview.addView(tile, LinearLayout.LayoutParams(0, WRAP, 1f).apply {
+                if (index > 0) marginStart = dp(7)
+            })
+            tile.addView(android.widget.ImageView(this).apply {
+                setImageResource(icons[index])
+                imageTintList = android.content.res.ColorStateList.valueOf(value.third)
+                contentDescription = value.second
+            }, LinearLayout.LayoutParams(dp(19), dp(19)).apply { bottomMargin = dp(4) })
+            tile.text(value.first, 17f, bold = true, color = C.TEXT)
+            tile.text(value.second, 9.5f, bold = true, color = C.MUTED).apply {
+                setPadding(0, dp(3), 0, 0)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        }
+    }
+    overviewRow(listOf(
+        Triple("${db.customerCount()}", "Customers", C.PRIMARY),
+        Triple("$todayCount", "Delivered", C.SUCCESS),
+        Triple("$waitingCount", "Pending", C.WARNING),
+        Triple("${db.count(Status.QUEUED) + db.count(Status.SENDING)}", "USSD jobs", C.PURPLE)
+    ))
+
+    val monitorChecks = try {
+        Health.check(this)
+    } catch (e: Exception) {
+        Crash.log(this, "automation monitor", e)
+        null
+    }
+    val blocker = monitorChecks?.firstOrNull { it.required && !it.ok }
+    val batteryCheck = monitorChecks?.firstOrNull { it.key == "battery" }
+    val (pendingSms, lastSmsAt) = db.incomingSmsStats()
+    val activeJob = QueueManager.current
+    val queuedJobs = db.count(Status.QUEUED)
+    val latestTxn = db.txns(limit = 1).firstOrNull()
+    val now = System.currentTimeMillis()
+    val latestStatus = latestTxn?.status
+    val monitorTitle: String
+    val monitorDetail: String
+    val monitorColor: Int
+    when {
+        monitorChecks == null -> {
+            monitorTitle = "Automation status unavailable"
+            monitorDetail = "Open Setup check to inspect permissions and services"
+            monitorColor = C.WARNING
+        }
+        activeJob != null -> {
+            monitorTitle = when (activeJob.kind) {
+                "refund" -> "Refund in progress"
+                "balance" -> "Balance check in progress"
+                else -> "USSD send in progress"
+            }
+            monitorDetail = "Running for ${(now - activeJob.startedAt).coerceAtLeast(0) / 1000}s" +
+                (if (activeJob.operator.isNotBlank()) " · ${activeJob.operator}" else "")
+            monitorColor = C.PRIMARY
+        }
+        blocker != null -> {
+            monitorTitle = "Automation needs attention"
+            monitorDetail = "${blocker.title}: ${blocker.detail}"
+            monitorColor = C.DANGER
+        }
+        queuedJobs > 0 && !QueueManager.serviceAlive -> {
+            monitorTitle = "USSD service is inactive"
+            monitorDetail = "$queuedJobs matched payment${if (queuedJobs == 1) "" else "s"} waiting to send"
+            monitorColor = C.WARNING
+        }
+        pendingSms > 0 -> {
+            monitorTitle = "Incoming SMS processing"
+            monitorDetail = "$pendingSms message${if (pendingSms == 1) "" else "s"} waiting to be processed"
+            monitorColor = C.PRIMARY
+        }
+        queuedJobs > 0 -> {
+            monitorTitle = "$queuedJobs payment${if (queuedJobs == 1) "" else "s"} queued"
+            monitorDetail = "Payment matched and waiting for its USSD turn"
+            monitorColor = C.PRIMARY
+        }
+        batteryCheck?.ok == false -> {
+            monitorTitle = "Background reliability can improve"
+            monitorDetail = batteryCheck.detail
+            monitorColor = C.WARNING
+        }
+        else -> {
+            val statusText = when (latestStatus) {
+                Status.DONE -> "Last payment confirmed"
+                Status.FORWARD -> "Last payment forwarded"
+                Status.WAITING -> "Latest payment needs review"
+                Status.UNKNOWN -> "Latest SMS needs review"
+                Status.QUEUED -> "Latest payment is queued"
+                Status.SENDING -> "USSD send in progress"
+                Status.REJECTED -> "Latest payment rejected"
+                Status.REFUND_QUEUED -> "Refund is queued"
+                Status.REFUNDING -> "Refund in progress"
+                Status.REFUNDED -> "Latest refund completed"
+                else -> null
+            }
+            monitorTitle = statusText ?: "Ready for incoming payments"
+            monitorDetail = when {
+                latestTxn != null -> "Updated ${agoText((now - latestTxn.updated).coerceAtLeast(0))}"
+                lastSmsAt > 0 -> "Last SMS received ${agoText((now - lastSmsAt).coerceAtLeast(0))}; no payment matched"
+                else -> "Waiting for a payment SMS"
+            }
+            monitorColor = when (latestStatus) {
+                Status.WAITING, Status.UNKNOWN -> C.WARNING
+                Status.DONE -> C.SUCCESS
+                else -> C.PRIMARY
+            }
+        }
+    }
+    val monitorNeedsSetup = monitorChecks == null || blocker != null || batteryCheck?.ok == false ||
+        (queuedJobs > 0 && !QueueManager.serviceAlive)
+    val monitor = col.card {
+        when {
+            monitorNeedsSetup -> startActivity(android.content.Intent(this, PermissionsActivity::class.java))
+            latestStatus == Status.WAITING || latestStatus == Status.UNKNOWN -> selectTab(R.id.nav_waiting)
+            else -> selectTab(R.id.nav_history)
+        }
+    }
+    monitor.setPadding(dp(14), dp(12), dp(14), dp(12))
+    monitor.row().apply {
+        val indicator = TextView(this@buildDashboard).apply {
+            text = "●"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(monitorColor)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(alpha(monitorColor, 24))
+            }
+        }
+        addView(indicator, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(11) })
+        val statusText = LinearLayout(this@buildDashboard).apply { orientation = LinearLayout.VERTICAL }
+        addView(statusText, LinearLayout.LayoutParams(0, WRAP, 1f))
+        statusText.text("AUTOMATION MONITOR", 10f, bold = true, color = C.MUTED).letterSpacing = 0.06f
+        statusText.text(monitorTitle, 14f, bold = true, color = monitorColor).maxLines = 1
+        statusText.text(monitorDetail, 11.5f, color = C.MUTED).maxLines = 2
+        addView(TextView(this@buildDashboard).apply {
+            text = "›"
+            textSize = 24f
+            setTextColor(C.MUTED)
+        })
+    }
+    val stages = listOf("SMS", "Matched", "USSD", "Confirmed")
+    val stageDone = if (pendingSms > 0) listOf(true, false, false, false) else listOf(
+        lastSmsAt > 0 || latestTxn != null,
+        latestTxn?.bundleId != null || latestStatus in setOf(Status.QUEUED, Status.SENDING, Status.DONE, Status.FORWARD),
+        latestStatus == Status.DONE,
+        latestStatus == Status.DONE
+    )
+    val activeStage = when {
+        pendingSms > 0 || latestStatus == Status.UNKNOWN -> 1
+        latestStatus == Status.QUEUED || latestStatus == Status.SENDING -> 2
+        else -> -1
+    }
+    val stageRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(12), 0, 0)
+    }
+    monitor.addView(stageRow)
+    stages.forEachIndexed { index, label ->
+        val done = stageDone[index]
+        val active = index == activeStage && !done
+        val stageColor = when {
+            done -> C.SUCCESS
+            active -> C.PRIMARY
+            else -> C.MUTED
+        }
+        val stage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        stageRow.addView(stage, LinearLayout.LayoutParams(0, WRAP, 1f))
+        stage.addView(TextView(this).apply {
+            text = if (done) "✓" else if (active) "•" else ""
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(C.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (done || active) stageColor else C.BORDER)
+            }
+        }, LinearLayout.LayoutParams(dp(22), dp(22)))
+        stage.text(label, 9.5f, bold = done || active, color = stageColor).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, 0)
+        }
+    }
+
+    col.row().apply {
+        text("Quick Access", 15f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        text("See all  ›", 12f, bold = true, color = C.PRIMARY).setOnClickListener { drawer.openDrawer(androidx.core.view.GravityCompat.START) }
+    }.setPadding(dp(2), dp(14), dp(2), dp(8))
+    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    col.addView(actions)
+    data class QuickAction(val icon: Int, val label: String, val color: Int, val onClick: () -> Unit)
+    listOf(
+        QuickAction(R.drawable.ic_add, "Register", C.PRIMARY) { editCustomer(null) },
+        QuickAction(R.drawable.ic_people, "Customers", C.PRIMARY) { selectTab(R.id.nav_customers) },
+        QuickAction(R.drawable.ic_money, "Payments", C.SUCCESS) { selectTab(R.id.nav_history) },
+        QuickAction(R.drawable.ic_package, "Bundles", C.PURPLE) { selectTab(R.id.nav_bundles) }
+    ).forEachIndexed { index, action ->
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(14), dp(4), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14f)
+                setColor(if (index == 0) C.PRIMARY else C.CARD)
+                if (index != 0) setStroke(dp(1), C.BORDER)
+            }
+            isClickable = true
+            pressAnim(0.96f)
+            setOnClickListener { action.onClick() }
+        }
+        actions.addView(tile, LinearLayout.LayoutParams(0, WRAP, 1f).apply {
+            if (index > 0) marginStart = dp(7)
+        })
+        tile.addView(android.widget.ImageView(this).apply {
+            setImageResource(action.icon)
+            imageTintList = android.content.res.ColorStateList.valueOf(if (index == 0) C.WHITE else action.color)
+            contentDescription = action.label
+        }, LinearLayout.LayoutParams(dp(24), dp(24)))
+        tile.text(action.label, 10.5f, bold = true, color = if (index == 0) C.WHITE else C.TEXT).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(5), 0, 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+    }
+    val registration = col.card { selectTab(R.id.nav_bundles) }
+    registration.setPadding(dp(14), dp(12), dp(14), dp(12))
+    registration.row().apply {
+        icon(R.drawable.ic_package, C.PRIMARY, 38)
+        val labels = LinearLayout(this@buildDashboard).apply { orientation = LinearLayout.VERTICAL }
+        addView(labels, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(10) })
+        labels.text("Bundle Registration", 14f, bold = true)
+        labels.text("Assign bundles to customers quickly", 11f, color = C.MUTED)
+        text("›", 22f, color = C.PRIMARY)
+    }
+
+    // Keep billing details without interrupting the dashboard's reference-matched summary.
     try {
         val bj = org.json.JSONObject(prefs.billingJson)
         val owed = bj.optDouble("owed", 0.0)
@@ -119,32 +512,6 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             c.text((if (late) "Overdue since " else "Due ") + DateFormat.format("dd MMM", due) + "  •  Tap to pay with EVC Plus", 12.5f, color = C.MUTED)
         }
     } catch (e: Exception) {}
-
-    // --- Salaan (greeting) ---
-    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    val greet = when (hour) { in 4..11 -> "Subax wanaagsan"; in 12..16 -> "Galab wanaagsan"; else -> "Habeen wanaagsan" }
-    val greetLine = "$greet, ${prefs.userName.ifBlank { "dealer" }.substringBefore(' ')}!"
-    val dateLine = DateFormat.format("EEEE, d MMMM", System.currentTimeMillis()).toString() +
-        (if (prefs.licenseName.isNotBlank()) "  •  ${prefs.licenseName}" else "")
-
-    // --- SIM-ka xirmada (beddel halkan) ---
-    // SIM-ka xirmada → drawer-ka (menu) ayaa laga beddelaa
-    // Setup check: haddii wax qasab ah xun yihiin → banner casaan ah
-    Health.problems(this).let { bad ->
-        if (bad.isNotEmpty()) {
-            val w = col.card(bg = alpha(C.DANGER, 30), stroke = false)
-            w.setPadding(dp(14), dp(10), dp(12), dp(10))
-            w.isClickable = true; w.setOnClickListener { startActivity(android.content.Intent(this, PermissionsActivity::class.java)) }
-            w.row().apply {
-                icon(R.drawable.ic_warning, C.DANGER, 32)
-                val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
-                t.text("Setup problem: " + bad.joinToString(", ") { it.title.substringBefore(" (") }, 13.5f, bold = true, color = C.DANGER).maxLines = 2
-                t.text(bad.first().detail, 12f, color = C.MUTED).maxLines = 1
-                text("Fix ›", 13.5f, bold = true, color = C.DANGER)
-            }
-        }
-    }
 
     // --- Ogeysiisyo / promotion (superadmin) ---
     Announce.visible(prefs).forEach { a -> Announce.card(this, col, a) { Announce.dismiss(prefs, a.id); refresh() } }
@@ -165,74 +532,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         }
     }
 
-    // --- Iibka maanta ---
-    // Hero (nashqad C): salaan yar + lacagta maanta + faahfaahin bidix, goobada hadafka midig
-    val hero = col.heroCard()
-    hero.setPadding(dp(18), dp(16), dp(16), dp(16))
-    hero.background = android.graphics.drawable.LayerDrawable(arrayOf(
-        GradientDrawable(GradientDrawable.Orientation.TL_BR, C.heroColors()).apply { cornerRadius = dp(26f) },
-        GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x16FFFFFF) })).apply {
-        setLayerSize(1, dp(190), dp(190)); setLayerGravity(1, Gravity.TOP or Gravity.END)
-        setLayerInsetTop(1, -dp(50)); setLayerInsetEnd(1, -dp(40))
-    }
-    hero.clipToOutline = true
-    hero.setPadding(dp(20), dp(18), dp(16), dp(20))
-    val hr = hero.row()
-    val left2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    hr.addView(left2, LinearLayout.LayoutParams(0, WRAP, 1f))
-    left2.text("Today's sales", 13f, color = alpha(C.WHITE, 215))
-    val amtRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
-    left2.addView(amtRow)
-    amtRow.text("$" + "%,.2f".format(todaySum), fitSize("$" + "%,.2f".format(todaySum), 34f), bold = true, color = C.WHITE).apply { letterSpacing = -0.02f; includeFontPadding = false; setPadding(0, dp(4), 0, dp(4)); countUp("$" + "%.2f".format(todaySum), "hero:today") }
-    val info = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, 0) }
-    left2.addView(info)
-    info.text("$todayCount bundle${if (todayCount == 1) "" else "s"} · profit $${fmt(db.profitBetween(today, Long.MAX_VALUE))}", 14f, color = alpha(C.WHITE, 225)).maxLines = 1
-    if (ySum > 0.0) {
-        val up = todaySum >= ySum
-        info.addView(TextView(this).apply {
-            text = (if (up) "▲ $" else "▼ $") + fmt(kotlin.math.abs(todaySum - ySum)); textSize = 11f
-            setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(C.WHITE); maxLines = 1
-            setPadding(dp(7), dp(2), dp(7), dp(2))
-            background = GradientDrawable().apply { cornerRadius = dp(8f); setColor(if (up) 0x5510B981 else 0x55EF4444) }
-        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
-    }
-    // Goobada hadafka (riix → deji hadafka) — only when a goal is set
-    val goal = prefs.dailyGoal.toDouble()
-    if (goal > 0) hr.addView(GoalRing(this).apply {
-        pct = if (goal > 0) (todaySum / goal).toFloat() else -1f
-        caption = if (goal > 0) "of $${fmt(goal)} goal" else ""
-        isClickable = true; pressAnim(0.94f); setOnClickListener { setGoalDialog() }
-        contentDescription = "Daily goal"
-    }, LinearLayout.LayoutParams(dp(64), dp(64)).apply { marginStart = dp(10) })
-
-    // status + SIM balances (from the company's SMS) as chips under the hero amount
-    run {
-        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
-        fun chip(s: String) = chips.addView(TextView(this).apply {
-            text = s; textSize = 13f; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD); maxLines = 1
-            setPadding(dp(11), dp(6), dp(11), dp(6))
-            background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(0x2EFFFFFF) }
-        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8) })
-        val on = License.active(prefs) && prefs.autoEnabled
-        chips.addView(TextView(this).apply {
-            text = android.text.SpannableString((if (on) "● Sending" else "● Paused")).apply { setSpan(android.text.style.ForegroundColorSpan(if (on) 0xFF4ADE80.toInt() else 0xFFFBBF24.toInt()), 0, 1, 0) }
-            textSize = 13f; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD); maxLines = 1
-            setPadding(dp(11), dp(6), dp(11), dp(6))
-            background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(0x2EFFFFFF) }
-        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8) })
-        val ops = (Balance.checks(prefs).map { it.operator } + SimHelper.sims(this).map { it.carrier }.filter { it.isNotBlank() })
-            .distinctBy { it.lowercase().filter { ch -> ch in 'a'..'z' } }
-        val vals = Balance.list(prefs).associateBy { it.first.lowercase() }
-        // balances now have their own cards right below (2.5)
-        chips.setPadding(0, dp(14), 0, 0)
-        chips.setOnClickListener { Balance.forceAll(this); android.widget.Toast.makeText(this, L("Checking balances…"), android.widget.Toast.LENGTH_SHORT).show() }
-        hero.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
-    }
-
     // --- Badhammo degdeg ah ---
-    val wn = db.count(Status.WAITING)
-    // --- 2.5: balance first (SIM for bundles + money wallets), then what needs you, then today's numbers ---
-    if (prefs.deviceRole != "receive") homeBalance(col)
     run {
         val waitList = db.txns(Status.WAITING, 300)
         val failed = waitList.filter { failedSend(it) }
@@ -255,29 +555,6 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             "Choose a bundle or reject", 0xFFD97706.toInt(), "Open") { if (choose.size == 1) decide(choose[0]) else selectTab(R.id.nav_waiting) }
         if (failed.isNotEmpty()) needCard("${failed.size} send${if (failed.size == 1) "" else "s"} failed", failed.first().let { (if (it.phone.length == 9) it.phone.chunked(3).joinToString(" ") else it.phone) + " · " + plainReason(it.note, it.amount) },
             C.DANGER, "Check") { if (failed.size == 1) decide(failed[0]) else selectTab(R.id.nav_waiting) }
-        // today's numbers — tap one to open its list
-        val todays = db.txns(null, 600).filter { it.created >= today }
-        val sentN = todays.count { it.status == Status.DONE }
-        val custN = todays.filter { it.status == Status.DONE }.map { it.payer.ifBlank { it.phone } }.distinct().size
-        col.text("TODAY", 11.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f; setPadding(dp(4), dp(16), 0, dp(7)) }
-        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        col.addView(r)
-        listOf(
-            Triple("$sentN", "Sent", 0xFF059669.toInt()) to { historyFilter = Status.DONE; selectTab(R.id.nav_history) },
-            Triple("$wn", "Waiting", 0xFFD97706.toInt()) to { selectTab(R.id.nav_waiting) },
-            Triple("${failed.size}", "Failed", C.DANGER) to { selectTab(R.id.nav_waiting) },
-            Triple("$custN", "Customers", 0xFF7C3AED.toInt()) to { selectTab(R.id.nav_customers) }
-        ).forEachIndexed { i, (m, go) ->
-            val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(4), dp(10), dp(4), dp(10))
-                background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
-                isClickable = true; pressAnim(0.95f); setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); go() }
-            }
-            r.addView(tile, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i > 0) marginStart = dp(8) })
-            tile.text(m.first, 21f, bold = true, color = if (C.dark) C.shade(m.third, 0.35f) else m.third).gravity = Gravity.CENTER
-            tile.text(m.second, 11.5f, bold = true, color = C.MUTED).apply { gravity = Gravity.CENTER; maxLines = 1 }
-        }
-        col.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(6)))
     }
 
     // --- Sending now (live USSD steps) ---
@@ -628,7 +905,8 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
     if (!waiting) {
         val filters = listOf(
             null to "All", Status.DONE to "Sent", Status.WAITING to "Waiting",
-            Status.QUEUED to "Queue", Status.FORWARD to "Forwarded", Status.REFUNDED to "Refunded",
+            Status.QUEUED to "Queue", FILTER_USSD_JOBS to "USSD jobs",
+            Status.FORWARD to "Forwarded", Status.REFUNDED to "Refunded",
             Status.REJECTED to "Not sent"
         )
         val group = ChipGroup(this).apply { isSingleLine = true; isSingleSelection = true }
@@ -646,10 +924,16 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
         })
     }
 
-    val list = db.txns(if (waiting) Status.WAITING else historyFilter)
+    val list = when {
+        waiting -> db.txns(Status.WAITING)
+        historyFilter == FILTER_USSD_JOBS -> db.txns(listOf(Status.QUEUED, Status.SENDING))
+        else -> db.txns(historyFilter)
+    }
     if (list.isEmpty()) {
         if (waiting) col.emptyState(R.drawable.ic_check, "The waiting list is empty",
             "Any payment without a matching bundle comes here for your decision.")
+        else if (historyFilter == FILTER_USSD_JOBS) col.emptyState(R.drawable.ic_queue, "No USSD jobs",
+            "Queued and active USSD jobs will appear here.")
         else col.emptyState(R.drawable.ic_history, "Nothing found", "No activity in this section yet.")
         return
     }
@@ -1369,52 +1653,128 @@ fun MainActivity.setGoalDialog() {
 fun MainActivity.homeBalance(col: LinearLayout) {
     val prefs = Prefs(this)
     val sims = SimHelper.sims(this)
-    val ops = (Balance.checks(prefs).map { it.operator } + sims.map { it.carrier }.filter { it.isNotBlank() })
-        .distinctBy { it.lowercase().filter { ch -> ch in 'a'..'z' } }
-    val w = try { org.json.JSONObject(prefs.wallets) } catch (e: Exception) { org.json.JSONObject() }
-    data class B(val title: String, val sub: String, val value: String, val foot: String, val color: Int, val low: Boolean, val wallet: Boolean)
-    val items = mutableListOf<B>()
-    ops.forEach { op ->
-        val low = Balance.isLow(prefs, op); val has = Balance.checks(prefs).any { it.operator.equals(op, true) }
-        val sim = SimHelper.simFor(this, op); val t = Balance.time(prefs, op)
-        items.add(B(op.substringBefore("|").trim().replaceFirstChar { it.uppercase() }, sim?.let { "SIM ${it.slot + 1}" } ?: "No SIM here",
-            Balance.valueText(prefs, op), when { low -> "⚠ Low — top up"; !has -> "Balance check not set"; t > 0 -> "Checked " + agoText(System.currentTimeMillis() - t); else -> "Not checked yet" },
-            if (low) C.DANGER else OpLogo.color(prefs, op), low, false))
-    }
-    w.keys().forEach { k -> val o = w.optJSONObject(k) ?: return@forEach
-        items.add(B(k.replaceFirstChar { it.uppercase() }, "wallet", "$" + fmt(o.optDouble("v")), "From SMS · " + DateFormat.format("HH:mm", o.optLong("t")),
-            0xFF2563EB.toInt(), false, true)) }
-    if (items.isEmpty()) return
+    val checks = Balance.checks(prefs)
+    val bundleOps = Db.get(this).bundles().map { it.operator.trim() }.filter { it.isNotBlank() }.distinct()
     val hh = col.row().apply { setPadding(dp(4), dp(16), 0, dp(8)) }
-    hh.text("BALANCE", 11.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f }.layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-    if (ops.isNotEmpty()) hh.text("↻ Check now", 13f, bold = true, color = C.PRIMARY).setOnClickListener {
-        Balance.forceAll(this); android.widget.Toast.makeText(this, L("Checking balances…"), android.widget.Toast.LENGTH_SHORT).show() }
-    items.chunked(2).forEach { pair ->
-        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(9) } }
-        col.addView(r)
-        pair.forEachIndexed { i, b ->
-            val outer = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; clipToOutline = true; isClickable = true; pressAnim(0.97f)
-                background = GradientDrawable().apply { cornerRadius = dp(18f); setColor(if (b.low) alpha(C.DANGER, if (C.dark) 40 else 18) else C.CARD); setStroke(dp(1), if (b.low) alpha(C.DANGER, 140) else C.BORDER) }
-                setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
-                    if (!b.wallet) { Balance.forceAll(this@homeBalance); android.widget.Toast.makeText(this@homeBalance, L("Checking balances…"), android.widget.Toast.LENGTH_SHORT).show() }
-                    else android.widget.Toast.makeText(this@homeBalance, L("Wallet balance comes from the last payment SMS"), android.widget.Toast.LENGTH_SHORT).show() }
-            }
-            outer.addView(View(this).apply { setBackgroundColor(b.color) }, LinearLayout.LayoutParams(dp(5), MATCH))
-            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), dp(11), dp(10), dp(11)) }
-            outer.addView(card, LinearLayout.LayoutParams(0, WRAP, 1f))
-            r.addView(outer, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i == 1) marginStart = dp(9) })
-            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            card.addView(top)
-            top.addView(TextView(this).apply {
-                text = b.title.filter { it.isLetter() }.take(2).uppercase(); textSize = 10.5f; gravity = Gravity.CENTER; typeface = C.boldFace; setTextColor(C.WHITE)
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(b.color) }
-            }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(7) })
-            top.text(b.title + " · " + b.sub, 12.5f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-            card.text(b.value, fitSize(b.value, 22f), bold = true, color = if (b.low) C.DANGER else C.TEXT).apply { setPadding(0, dp(7), 0, 0); maxLines = 1 }
-            card.text(b.foot, 11f, bold = b.low, color = if (b.low) C.DANGER else C.MUTED).maxLines = 1
+    hh.text("SIM BALANCES", 11.5f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f }.layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+
+    val simRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) }
+    }
+    col.addView(simRow)
+    for (slot in 0..1) {
+        val sim = sims.firstOrNull { it.slot == slot }
+        val configuredOp = checks.firstOrNull { SimHelper.simFor(this, it.operator)?.slot == slot }?.operator
+        val bundleOp = bundleOps.firstOrNull { SimHelper.simFor(this, it)?.slot == slot }
+        val operator = configuredOp ?: bundleOp ?: sim?.carrier?.ifBlank { sim.display }?.takeIf { it.isNotBlank() }.orEmpty()
+        val hasCheck = checks.any { it.operator.equals(operator, true) }
+        val low = operator.isNotBlank() && Balance.isLow(prefs, operator)
+        val value = if (operator.isNotBlank()) Balance.valueText(prefs, operator) else "—"
+        val checkedAt = if (operator.isNotBlank()) Balance.time(prefs, operator) else 0L
+        val reading = when {
+            sim == null -> "SIM not detected"
+            operator.isBlank() -> "Company not identified"
+            !hasCheck -> "Balance check not configured"
+            checkedAt > 0 -> "${Balance.sourceText(prefs, operator)} · ${agoText(System.currentTimeMillis() - checkedAt)}"
+            else -> "Waiting for SMS or USSD balance"
         }
-        if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(9) })
+        val sendsHere = if (prefs.simIndex >= 0) prefs.simIndex == slot
+            else bundleOps.any { SimHelper.simFor(this, it)?.slot == slot }
+        val route = when {
+            sim == null && sendsHere -> "Selected for sending · SIM not detected"
+            sim == null -> "No sending SIM detected"
+            prefs.simIndex >= 0 && sendsHere -> "All bundles send from this SIM"
+            prefs.simIndex >= 0 -> "Bundles send from SIM ${prefs.simIndex + 1}"
+            sendsHere -> "Operator bundles send from this SIM"
+            else -> "No bundle operator mapped here"
+        }
+        val company = operator.ifBlank { "SIM ${slot + 1}" }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18f)
+                setColor(if (low) alpha(C.DANGER, if (C.dark) 40 else 18) else C.CARD)
+                setStroke(dp(1), if (low) alpha(C.DANGER, 150) else C.BORDER)
+            }
+            isClickable = true
+            pressAnim(0.98f)
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                if (hasCheck) {
+                    if (Balance.force(this@homeBalance, operator))
+                        android.widget.Toast.makeText(this@homeBalance, L("Checking $company balance…"), android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    android.widget.Toast.makeText(this@homeBalance, L("Set a balance check for this company in the portal first"), android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        simRow.addView(card, LinearLayout.LayoutParams(0, WRAP, 1f).apply {
+            if (slot > 0) marginStart = dp(9)
+        })
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        card.addView(top)
+        if (sim != null && operator.isNotBlank()) top.opBadge(operator, 34)
+        else top.icon(R.drawable.ic_sim, if (sim == null) C.MUTED else C.INFO, 34)
+        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        top.addView(labels, LinearLayout.LayoutParams(0, WRAP, 1f))
+        labels.text("SIM ${slot + 1}", 10.5f, bold = true, color = C.MUTED)
+        labels.text(company, 13f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        if (sendsHere) {
+            val badge = TextView(this).apply {
+                text = "SEND"
+                textSize = 9f
+                typeface = C.boldFace
+                setTextColor(C.SUCCESS)
+                setPadding(dp(6), dp(4), dp(6), dp(4))
+                background = GradientDrawable().apply { cornerRadius = dp(9f); setColor(alpha(C.SUCCESS, 25)) }
+            }
+            top.addView(badge, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(4) })
+        }
+        card.text(value, fitSize(value, 23f), bold = true, color = if (low) C.DANGER else C.TEXT)
+            .apply { setPadding(0, dp(10), 0, dp(2)); maxLines = 1 }
+        card.text(if (low) "LOW · $reading" else reading, 10.5f, bold = low, color = if (low) C.DANGER else C.MUTED)
+            .apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        card.text(if (hasCheck) "Check this SIM only ›" else "Balance check not configured", 10f,
+            bold = hasCheck, color = if (hasCheck) C.PRIMARY else C.MUTED).apply {
+            setPadding(0, dp(5), 0, 0)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        card.text(route, 10f, color = C.MUTED).apply {
+            setPadding(0, dp(5), 0, 0)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+    }
+
+    val wallets = Wallets.list(prefs)
+    if (wallets.isNotEmpty()) {
+        col.text("WALLET BALANCES", 10.5f, bold = true, color = C.MUTED)
+            .apply { letterSpacing = 0.08f; setPadding(dp(4), dp(4), 0, dp(7)) }
+        wallets.chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) }
+            }
+            col.addView(row)
+            pair.forEachIndexed { index, (name, value, time) ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(11), dp(10), dp(10), dp(10))
+                    background = GradientDrawable().apply { cornerRadius = dp(15f); setColor(C.CARD); setStroke(dp(1), C.BORDER) }
+                }
+                row.addView(card, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (index > 0) marginStart = dp(9) })
+                card.opBadge(name, 28)
+                val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                card.addView(labels, LinearLayout.LayoutParams(0, WRAP, 1f))
+                labels.text(name, 11.5f, bold = true).maxLines = 1
+                labels.text("$value · " + DateFormat.format("HH:mm", time), 10f, color = C.MUTED).maxLines = 1
+            }
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(9) })
+        }
     }
 }
 
@@ -1427,8 +1787,8 @@ fun MainActivity.balanceCards(col: LinearLayout) {
     if (ops.isEmpty()) return
     val hh = col.row().apply { setPadding(dp(2), dp(4), 0, dp(8)) }
     hh.text("SIM BALANCE", 12f, bold = true, color = C.MUTED).apply { letterSpacing = 0.08f }.layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-    hh.text("Check now ›", 12.5f, bold = true, color = C.PRIMARY).setOnClickListener {
-        Balance.forceAll(this); android.widget.Toast.makeText(this, L("Checking balances…"), android.widget.Toast.LENGTH_SHORT).show()
+    hh.text("Check all ›", 12.5f, bold = true, color = C.PRIMARY).setOnClickListener {
+        Balance.forceAll(this); android.widget.Toast.makeText(this, L("Checking configured balances one by one…"), android.widget.Toast.LENGTH_SHORT).show()
     }
     ops.chunked(2).forEach { pair ->
         val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) } }

@@ -1,15 +1,23 @@
 package so.xirmo.auto
 
 import android.content.Intent
+import android.net.Uri
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.format.DateFormat
+import android.util.Log
 import android.view.Gravity
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.io.IOException
+import java.util.concurrent.Executors
 
 /**
  * Settings, short: account + both balances, then Essentials (SIM PINs first), Customers & security, App.
@@ -20,6 +28,27 @@ class SettingsActivity : AppCompatActivity() {
     override fun onUserInteraction() { super.onUserInteraction(); AppLock.touch() }
 
     private var built = false
+    private val portalHandler = Handler(Looper.getMainLooper())
+    private var portalStatusView: TextView? = null
+    private var portalDetailView: TextView? = null
+    private var portalDotView: TextView? = null
+    private var portalProgressView: ProgressBar? = null
+    private var portalSyncButton: TextView? = null
+    private val backupWorker = Executors.newSingleThreadExecutor()
+    private val createBackupLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null) writeBackup(uri)
+        }
+    private val restoreBackupLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) readBackup(uri)
+        }
+    private val portalWatcher = object : Runnable {
+        override fun run() {
+            updatePortalSyncUi()
+            if (!isFinishing) portalHandler.postDelayed(this, 1000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,9 +60,144 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         if (built) build() // back from Setup check / Advanced / PIN → fresh values
         built = true
+        portalHandler.removeCallbacks(portalWatcher)
+        portalHandler.post(portalWatcher)
+    }
+
+    override fun onPause() {
+        portalHandler.removeCallbacks(portalWatcher)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        backupWorker.shutdown()
+        super.onDestroy()
+    }
+
+    private fun writeBackup(uri: Uri) {
+        backupWorker.execute {
+            try {
+                AppBackup.write(this@SettingsActivity, uri)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, L("Backup saved"), Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: AppBackup.BackupException) {
+                reportBackupFailure("Backup failed", e)
+            } catch (e: IOException) {
+                reportBackupFailure("Backup failed", e)
+            } catch (e: SecurityException) {
+                reportBackupFailure("Backup failed", e)
+            }
+        }
+    }
+
+    private fun readBackup(uri: Uri) {
+        backupWorker.execute {
+            try {
+                val snapshot = AppBackup.read(this@SettingsActivity, uri)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) confirmRestore(snapshot)
+                }
+            } catch (e: AppBackup.BackupException) {
+                reportBackupFailure("Restore failed", e)
+            } catch (e: IOException) {
+                reportBackupFailure("Restore failed", e)
+            } catch (e: SecurityException) {
+                reportBackupFailure("Restore failed", e)
+            }
+        }
+    }
+
+    private fun confirmRestore(snapshot: AppBackup.Snapshot) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Replace app data?")
+            .setMessage(
+                "This will replace ${snapshot.customers.size} customers, ${snapshot.bundles.size} bundles, " +
+                    "and the included settings. Existing payment history and SMS are left untouched; " +
+                    "bundle definitions needed by that history are kept inactive, and conflicting bundle IDs stop the restore. " +
+                    "PINs and portal credentials are not in the backup. Automatic sending will be turned off " +
+                    "so you can verify your SIM PINs and setup before enabling it. The backup contains customer " +
+                    "phone numbers and should be kept private."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Restore") { _, _ -> restoreBackup(snapshot) }
+            .show()
+    }
+
+    private fun restoreBackup(snapshot: AppBackup.Snapshot) {
+        backupWorker.execute {
+            try {
+                AppBackup.restore(this@SettingsActivity, snapshot)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        C.init(this)
+                        Toast.makeText(this, L("Restore complete. Automatic sending is off."), Toast.LENGTH_LONG).show()
+                        recreate()
+                    }
+                }
+            } catch (e: AppBackup.BackupException) {
+                reportBackupFailure("Restore failed", e)
+            }
+        }
+    }
+
+    private fun reportBackupFailure(action: String, error: Exception) {
+        Log.e("SettingsActivity", action, error)
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) {
+                Toast.makeText(this, "$action: ${error.message ?: "Unknown error"}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun updatePortalSyncUi() {
+        val p = Prefs(this)
+        val syncing = SyncManager.isSyncing
+        val status = portalStatusView ?: return
+        val detail = portalDetailView ?: return
+        portalProgressView?.visibility = if (syncing) android.view.View.VISIBLE else android.view.View.GONE
+        portalSyncButton?.apply {
+            isEnabled = !syncing
+            text = if (syncing) "Syncing…" else "Sync now"
+            alpha = if (syncing) 0.65f else 1f
+        }
+        when {
+            syncing -> {
+                status.text = L("Connecting securely to the portal…")
+                status.setTextColor(C.INFO)
+                detail.text = L("Sending updates and checking for new data")
+            }
+            p.lastSyncError.isNotBlank() -> {
+                status.text = L("Portal connection needs attention")
+                status.setTextColor(C.DANGER)
+                detail.text = p.lastSyncError.take(90)
+            }
+            p.lastSyncOk > 0L -> {
+                val ago = (System.currentTimeMillis() - p.lastSyncOk).coerceAtLeast(0L)
+                status.text = if (ago < 15 * 60_000L) L("Portal connected") else L("Last portal connection")
+                status.setTextColor(if (ago < 15 * 60_000L) C.SUCCESS else C.WARNING)
+                detail.text = L("Last successful sync ${agoText(ago)}")
+            }
+            else -> {
+                status.text = L("Portal not connected yet")
+                status.setTextColor(C.WARNING)
+                detail.text = L("Tap Sync now to connect")
+            }
+        }
+        val color = status.currentTextColor
+        portalDotView?.apply {
+            setTextColor(color)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(alpha(color, 42))
+            }
+        }
     }
 
     private fun build() {
+        portalHandler.removeCallbacks(portalWatcher)
         val page = scrollPage("Settings")
         val p = Prefs(this)
 
@@ -49,18 +213,45 @@ class SettingsActivity : AppCompatActivity() {
             addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
             t.text("${p.userName.ifBlank { p.userLogin }} • ${if (p.userRole == "admin") "Admin" else "Dealer"}", 16f, bold = true, color = C.WHITE)
             if (p.licenseExpires > 0) t.text("${p.licenseName} • rental ${License.daysLeft(p)} days left", 12.5f, color = alpha(C.WHITE, 220))
-            val syncT = t.text(when {
-                p.lastSyncError.isNotBlank() -> "Portal: ${p.lastSyncError.take(60)}"
-                p.lastSyncOk > 0 -> "Synced " + DateFormat.format("HH:mm", p.lastSyncOk)
-                else -> "Not synced yet"
-            }, 12.5f, color = if (p.lastSyncError.isNotBlank()) 0xFFFECACA.toInt() else alpha(C.WHITE, 220))
-            addView(TextView(context).apply {
-                text = L("⟳ Sync"); textSize = 13f; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding(dp(12), dp(7), dp(12), dp(7))
-                background = GradientDrawable().apply { cornerRadius = dp(20f); setColor(alpha(C.WHITE, 45)) }
-                setOnClickListener { SyncManager.syncNow(this@SettingsActivity); syncT.text = L("Syncing…") }
-            })
         }
+        val portalCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16f)
+                setColor(0x20FFFFFF)
+                setStroke(dp(1), 0x35FFFFFF)
+            }
+        }
+        acc.addView(portalCard, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) })
+        portalCard.row().apply {
+            val dot = TextView(this@SettingsActivity).apply {
+                text = "●"; textSize = 15f; gravity = Gravity.CENTER
+                setTextColor(C.SUCCESS)
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x26FFFFFF) }
+            }
+            portalDotView = dot
+            addView(dot, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
+            val info = LinearLayout(this@SettingsActivity).apply { orientation = LinearLayout.VERTICAL }
+            addView(info, LinearLayout.LayoutParams(0, WRAP, 1f))
+            portalStatusView = info.text("", 13f, bold = true, color = C.WHITE).apply { maxLines = 1 }
+            portalDetailView = info.text("", 11.5f, color = alpha(C.WHITE, 220)).apply { maxLines = 2 }
+            portalSyncButton = TextView(this@SettingsActivity).apply {
+                text = L("Sync now"); textSize = 12f; setTextColor(C.WHITE)
+                typeface = C.boldFace
+                setPadding(dp(11), dp(8), dp(11), dp(8))
+                background = GradientDrawable().apply { cornerRadius = dp(20f); setColor(alpha(C.WHITE, 45)) }
+                setOnClickListener { SyncManager.syncNow(this@SettingsActivity); updatePortalSyncUi() }
+            }
+            addView(portalSyncButton, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
+        }
+        portalProgressView = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(C.WHITE)
+            visibility = android.view.View.GONE
+        }
+        portalCard.addView(portalProgressView, LinearLayout.LayoutParams(MATCH, dp(3)).apply { topMargin = dp(8) })
+        updatePortalSyncUi()
 
         // ---------- the two balances ----------
         val bal = page.row().apply { (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(4) }
@@ -152,17 +343,48 @@ class SettingsActivity : AppCompatActivity() {
         page.settingsHeader("Sound & display")
         val gs = page.settingsGroup()
         val sName = { Sounds.CHOICES.firstOrNull { it.first == p.cashSound }?.second ?: "Ka-ching" }
-        gs.settingsRow(R.drawable.ic_money, C.SUCCESS, "Cash sound", "Plays when money arrives", switch = p.cashSound.isNotBlank(),
-            onSwitch = { _, c -> p.cashSound = if (c) "kaching" else ""; if (c) Sounds.play(this, "kaching"); build() })
-        if (p.cashSound.isNotBlank()) {
-            gs.settingsRow(R.drawable.ic_bolt, C.PRIMARY, "Sound", Sounds.CHOICES.joinToString(" · ") { it.second }, value = "▶ " + sName()) {
-                val names = Sounds.CHOICES.map { it.second }.toTypedArray()
-                MaterialAlertDialogBuilder(this).setTitle("Cash sound")
-                    .setSingleChoiceItems(names, Sounds.CHOICES.indexOfFirst { it.first == p.cashSound }.coerceAtLeast(0)) { _, w ->
-                        p.cashSound = Sounds.CHOICES[w].first; Sounds.play(this, p.cashSound) }
-                    .setPositiveButton("OK") { _, _ -> build() }.show()
+        var cashSoundValue: TextView? = null
+        fun chooseCashSound(onCancel: (() -> Unit)? = null) {
+            var chosen = false
+            var cancelled = false
+            fun cancelIfUnchosen() {
+                if (!chosen && !cancelled) {
+                    cancelled = true
+                    onCancel?.invoke()
+                }
             }
+            val dialog = MaterialAlertDialogBuilder(this).setTitle("Choose cash sound")
+                .setSingleChoiceItems(Sounds.CHOICES.map { it.second }.toTypedArray(),
+                    Sounds.CHOICES.indexOfFirst { it.first == p.cashSound }.coerceAtLeast(0)) { d, w ->
+                    chosen = true
+                    p.cashSound = Sounds.CHOICES[w].first
+                    cashSoundValue?.text = "▶ " + sName()
+                    Sounds.play(this, p.cashSound)
+                    d.dismiss()
+                }
+                .setNegativeButton("Cancel") { _, _ -> cancelIfUnchosen() }
+                .create()
+            dialog.setOnCancelListener { cancelIfUnchosen() }
+            dialog.show()
         }
+        lateinit var cashSoundRow: android.view.View
+        lateinit var cashSoundDivider: android.view.View
+        gs.settingsRow(R.drawable.ic_money, C.SUCCESS, "Cash sound", "Plays when money arrives", switch = p.cashSound.isNotBlank(),
+            onSwitch = { sw, c ->
+                p.cashSound = if (c) "kaching" else ""
+                val visibility = if (c) android.view.View.VISIBLE else android.view.View.GONE
+                cashSoundRow.visibility = visibility
+                cashSoundDivider.visibility = visibility
+                if (c) chooseCashSound { sw.isChecked = false }
+            })
+        val cashSoundSubtitle = gs.settingsRow(R.drawable.ic_bolt, C.PRIMARY, "Sound",
+            Sounds.CHOICES.joinToString(" · ") { it.second }, value = "▶ " + sName()) { chooseCashSound() }
+        cashSoundRow = cashSoundSubtitle.parent.parent as android.view.View
+        cashSoundDivider = gs.getChildAt(gs.indexOfChild(cashSoundRow) - 1)
+        cashSoundValue = (cashSoundRow as LinearLayout).getChildAt(2) as TextView
+        val cashSoundVisibility = if (p.cashSound.isNotBlank()) android.view.View.VISIBLE else android.view.View.GONE
+        cashSoundRow.visibility = cashSoundVisibility
+        cashSoundDivider.visibility = cashSoundVisibility
         gs.settingsRow(R.drawable.ic_moon, C.PURPLE, "Quiet at night", "No sounds 22:00 – 06:00", switch = p.quietNight,
             onSwitch = { _, c -> p.quietNight = c })
         gs.settingsRow(R.drawable.ic_check, C.SUCCESS, "Sound when a bundle is sent", "Short happy chime", switch = p.okSound,
@@ -191,6 +413,25 @@ class SettingsActivity : AppCompatActivity() {
         g3.settingsRow(R.drawable.ic_download, C.MUTED, "Updates", value = Config.APP_VERSION) { Updater.check(this) }
         g3.settingsRow(R.drawable.ic_bolt, C.PRIMARY, "Auto update", "Installs new versions when the phone is idle", switch = p.autoUpdate,
             onSwitch = { _, c -> p.autoUpdate = c })
+        g3.settingsRow(R.drawable.ic_download, C.INFO, "Back up app data",
+            "Customers, bundles and settings — no payment or SMS history") {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Create a backup?")
+                .setMessage(
+                    "The file includes customer phone numbers, bundle settings and selected app preferences. " +
+                        "Payment history, SMS, PINs, passwords and portal credentials are excluded. Keep the backup file private."
+                )
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Choose location") { _, _ ->
+                    val stamp = DateFormat.format("yyyyMMdd-HHmm", System.currentTimeMillis())
+                    createBackupLauncher.launch("XirmoData-backup-$stamp.json")
+                }
+                .show()
+        }
+        g3.settingsRow(R.drawable.ic_history, C.WARNING, "Restore app data",
+            "Replace customers, bundles and included settings") {
+            restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+        }
         g3.settingsRow(R.drawable.ic_wand, C.MUTED, "Advanced", "SMS senders, regex, USSD, test SMS") {
             startActivity(Intent(this, AdvancedSettingsActivity::class.java))
         }
@@ -209,5 +450,6 @@ class SettingsActivity : AppCompatActivity() {
                     }.setNegativeButton("Cancel", null).show()
             }
         }
+        portalHandler.post(portalWatcher)
     }
 }

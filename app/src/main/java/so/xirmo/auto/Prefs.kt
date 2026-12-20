@@ -48,6 +48,76 @@ class Prefs(ctx: Context) {
         const val SUGGEST_SENDERS = "192,EVCPlus,EVC Plus,eDahab,Zaad,ZAAD,Sahal,SAHAL,MyCash,MYCASH,Premier Wallet,Jeeb"
     }
 
+    private val backupStringKeys = setOf(
+        "senders", "must", "amount", "phone", "txid", "success", "ussd_mode",
+        "cashSound", "theme", "lang", "brandColor", "blacklist", "ops", "pausedOps"
+    )
+    private val backupBooleanKeys = setOf(
+        "onlyReg", "lenient", "nightly", "quietNight", "okSound2", "failSound",
+        "bigText", "dashMore", "autoUpd", "auto"
+    )
+    private val backupIntKeys = setOf("digits", "ussdStep", "timeout", "waitClearH")
+    private val backupFloatKeys = setOf("dailyGoal")
+    private val backupKeys = backupStringKeys + backupBooleanKeys + backupIntKeys + backupFloatKeys
+
+    fun exportBackupSettings(): org.json.JSONObject {
+        val all = sp.all
+        val json = org.json.JSONObject()
+        backupStringKeys.forEach { key ->
+            all[key]?.let { value ->
+                require(value is String) { "Invalid saved setting: $key" }
+                json.put(key, value)
+            }
+        }
+        backupBooleanKeys.forEach { key ->
+            all[key]?.let { value ->
+                require(value is Boolean) { "Invalid saved setting: $key" }
+                json.put(key, value)
+            }
+        }
+        backupIntKeys.forEach { key ->
+            all[key]?.let { value ->
+                require(value is Int) { "Invalid saved setting: $key" }
+                json.put(key, value)
+            }
+        }
+        backupFloatKeys.forEach { key ->
+            all[key]?.let { value ->
+                require(value is Float) { "Invalid saved setting: $key" }
+                json.put(key, value)
+            }
+        }
+        return json
+    }
+
+    fun validateBackupSettings(json: org.json.JSONObject) {
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = json.opt(key)
+            val valid = when (key) {
+                in backupStringKeys -> value is String
+                in backupBooleanKeys -> value is Boolean
+                in backupIntKeys -> value is Number && value.toDouble() % 1.0 == 0.0
+                in backupFloatKeys -> value is Number && value.toDouble().isFinite()
+                else -> true
+            }
+            require(valid) { "Invalid backup setting: $key" }
+        }
+    }
+
+    fun restoreBackupSettings(json: org.json.JSONObject) {
+        validateBackupSettings(json)
+        val editor = sp.edit()
+        backupKeys.forEach(editor::remove)
+        backupStringKeys.forEach { key -> if (json.has(key)) editor.putString(key, json.getString(key)) }
+        backupBooleanKeys.forEach { key -> if (json.has(key)) editor.putBoolean(key, json.getBoolean(key)) }
+        backupIntKeys.forEach { key -> if (json.has(key)) editor.putInt(key, json.getInt(key)) }
+        backupFloatKeys.forEach { key -> if (json.has(key)) editor.putFloat(key, json.getDouble(key).toFloat()) }
+        editor.putBoolean("auto", false)
+        check(editor.commit()) { "Could not save restored settings" }
+    }
+
     var pin: String
         get() {
             vault.getString("pin", null)?.let { return it }

@@ -37,20 +37,24 @@ object Balance {
     /** Hubin wakhtigeedu yimid (ama la qasbay), SIM-keeduna jiro. */
     fun due(p: Prefs): Check? {
         val st = state(p)
+        val configured = checks(p)
+        configured.firstOrNull { st.optJSONObject(it.operator.lowercase())?.optBoolean("force", false) == true }?.let { return it }
         val now = System.currentTimeMillis()
-        return checks(p).firstOrNull { c ->
+        return configured.firstOrNull { c ->
             val o = st.optJSONObject(c.operator.lowercase())
             val last = o?.optLong("checked", 0L) ?: 0L
             val sends = o?.optInt("sends", 0) ?: 0
             val soon = o?.optLong("soon", 0L) ?: 0L
             val sms = o?.optLong("smsAt", 0L) ?: 0L
-            // the company's own SMS told us the balance in the last 24 h → no USSD check (unless "Check now" was pressed)
+            // A recent carrier SMS avoids an automatic USSD check, but not a manual request.
             if (last > 0 && now - sms < 24 * 3600_000L) false
             else now - last > EVERY_MS || sends >= EVERY_SENDS || (soon > 0 && now >= soon)
         }
     }
 
-    fun markChecked(p: Prefs, op: String) = edit(p, op) { it.put("checked", System.currentTimeMillis()).put("sends", 0).put("soon", 0L) }
+    fun markChecked(p: Prefs, op: String) = edit(p, op) {
+        it.put("checked", System.currentTimeMillis()).put("sends", 0).put("soon", 0L).put("force", false)
+    }
 
     /**
      * After a bundle went out: the company's reply shows the balance → record it (no USSD).
@@ -90,10 +94,30 @@ object Balance {
         edit(p, op) { it.put("smsAt", System.currentTimeMillis()) }
     }
 
-    /** Hubin degdeg ah (badhanka "Hubi haraaga"). */
+    /** Request one operator's balance without starting checks for other SIMs. */
+    fun force(ctx: Context, operator: String): Boolean {
+        val p = Prefs(ctx)
+        val check = checks(p).firstOrNull { it.operator.equals(operator, true) } ?: return false
+        val running = QueueManager.current
+        if (running?.kind == "balance" && running.operator.equals(check.operator, true)) return true
+        edit(p, check.operator) { it.put("force", true) }
+        QueueManager.kick(ctx)
+        return true
+    }
+
+    fun isForced(p: Prefs, op: String): Boolean =
+        state(p).optJSONObject(op.lowercase())?.optBoolean("force", false) ?: false
+
+    fun clearForce(p: Prefs, op: String) = edit(p, op) { it.put("force", false) }
+
+    /** Explicitly request every configured balance check, one at a time. */
     fun forceAll(ctx: Context) {
         val p = Prefs(ctx)
-        checks(p).forEach { c -> edit(p, c.operator) { it.put("checked", 0L) } }
+        val running = QueueManager.current
+        checks(p).forEach { c ->
+            if (running?.kind != "balance" || !running.operator.equals(c.operator, true))
+                edit(p, c.operator) { it.put("force", true) }
+        }
         QueueManager.kick(ctx)
     }
 
@@ -145,6 +169,14 @@ object Balance {
     fun valueText(p: Prefs, op: String): String {
         val o = state(p).optJSONObject(op.lowercase()) ?: return "—"
         return if (o.has("value")) (if (o.optBoolean("est")) "≈ $" else "$") + fmt(o.getDouble("value")) else "—"
+    }
+
+    fun sourceText(p: Prefs, op: String): String {
+        val o = state(p).optJSONObject(op.lowercase()) ?: return "No balance yet"
+        if (!o.has("value")) return "No balance yet"
+        if (o.optBoolean("est")) return "Estimated"
+        val smsAt = o.optLong("smsAt", 0L)
+        return if (smsAt > 0 && smsAt >= o.optLong("time", 0L)) "Carrier SMS" else "USSD"
     }
 
     /** Goorta haraaga ugu dambeysay la hubiyay (ms), 0 = weli. */

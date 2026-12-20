@@ -8,6 +8,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -93,6 +94,16 @@ class LoginActivity : AppCompatActivity() {
 
         val btn = form.button("Log in", null) {}
         btn.textSize = 16f
+            val portalProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                isIndeterminate = true
+                indeterminateTintList = android.content.res.ColorStateList.valueOf(C.PRIMARY)
+                visibility = View.GONE
+            }
+            form.addView(portalProgress, LinearLayout.LayoutParams(MATCH, dp(4)).apply { topMargin = dp(12) })
+            val portalState = form.text(
+                "🔒  Secure portal · ${android.net.Uri.parse(Config.PORTAL_URL).host.orEmpty()}",
+                12f, bold = true, color = C.SUCCESS
+            ).apply { setPadding(0, dp(10), 0, dp(2)) }
         val err = form.text("", 14f, bold = true, color = C.DANGER)
         // fingerprint: fills the saved login and logs in
         if (bioOk && prefs.savedLogin.contains('\n')) form.button("☝  Log in with fingerprint", null, outlined = true) {
@@ -135,12 +146,17 @@ class LoginActivity : AppCompatActivity() {
             if (u.isBlank() || p.isBlank()) { err.text = "Enter your phone number and password"; return@setOnClickListener }
 
             btn.isEnabled = false
-            btn.text = L("Please wait…")
+            btn.text = L("Connecting…")
+            portalState.text = L("Connecting securely to the portal…")
+            portalState.setTextColor(C.INFO)
+            portalProgress.visibility = View.VISIBLE
             io.execute {
+                var portalReached = false
                 val result: String? = try {
                     val res = Api.post(url, JSONObject()
                         .put("action", "login").put("username", u).put("password", p).put("device", prefs.deviceId).put("dk", 1)
                         .put("model", android.os.Build.MODEL ?: "").put("hw", prefs.hw))
+                    portalReached = true
                     if (res.optBoolean("ok")) {
                         val usr = res.getJSONObject("user")
                         prefs.serverUrl = ""
@@ -167,6 +183,7 @@ class LoginActivity : AppCompatActivity() {
                 main.post {
                     btn.isEnabled = true
                     btn.text = L("Log in")
+                    portalProgress.visibility = View.GONE
                     if (result == null) {
                         prefs.savedLogin = if (remember.isChecked) user.text.toString().trim() + "\n" + pass.text.toString() else ""
                         AppLock.markUnlocked(this)
@@ -174,7 +191,12 @@ class LoginActivity : AppCompatActivity() {
                         startActivity(Intent(this, MainActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                         finish()
-                    } else err.text = result
+                    } else {
+                        err.text = result
+                        portalState.text = if (portalReached) L("Portal reached · check your sign-in details")
+                            else L("Could not reach the portal · check your internet")
+                        portalState.setTextColor(if (portalReached) C.WARNING else C.DANGER)
+                    }
                 }
             }
         }

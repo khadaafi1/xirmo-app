@@ -97,9 +97,9 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     label("Quick actions")
     if (prefs.can("send")) item(R.drawable.ic_send, "Send bundle manually") { manualSend() }
     if (prefs.userRole == "admin" && prefs.can("b_add")) item(R.drawable.ic_add, "New bundle") { editBundle(null) }
-    item(R.drawable.ic_money, "Check balance") {
+    item(R.drawable.ic_money, "Check all balances") {
         Balance.forceAll(this)
-        android.widget.Toast.makeText(this, L("Checking balance…"), android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, L("Checking configured balances one by one…"), android.widget.Toast.LENGTH_SHORT).show()
     }
 
     if (prefs.deviceRole != "receive") {

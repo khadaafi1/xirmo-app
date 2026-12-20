@@ -3,6 +3,9 @@ package so.xirmo.auto
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 
 /** Cash sound when money arrives, short buzz when a send fails. Quiet 22:00–06:00 if asked. */
 object Sounds {
@@ -17,15 +20,26 @@ object Sounds {
         return h >= 22 || h < 6
     }
     fun play(ctx: Context, name: String) {
-        try {
+        Handler(Looper.getMainLooper()).post {
+            val app = ctx.applicationContext
             val mp = MediaPlayer()
-            mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            ctx.applicationContext.resources.openRawResourceFd(res(name)).use { fd -> mp.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length) }
-            mp.setOnCompletionListener { it.release() }
-            mp.setOnErrorListener { m, _, _ -> m.release(); true }
-            mp.prepare(); mp.start()
-        } catch (_: Exception) { }
+            try {
+                mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                app.resources.openRawResourceFd(res(name)).use { fd -> mp.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length) }
+                mp.setOnPreparedListener { it.start() }
+                mp.setOnCompletionListener { it.release() }
+                mp.setOnErrorListener { player, what, extra ->
+                    Log.w("Sounds", "Playback failed for $name (what=$what, extra=$extra)")
+                    player.release()
+                    true
+                }
+                mp.prepareAsync()
+            } catch (e: Exception) {
+                mp.release()
+                Log.w("Sounds", "Could not play $name", e)
+            }
+        }
     }
     fun cash(ctx: Context) { val p = Prefs(ctx); if (p.cashSound.isNotBlank() && !quiet(p)) play(ctx, p.cashSound) }
     fun success(ctx: Context) { val p = Prefs(ctx); if (p.okSound && !quiet(p)) play(ctx, "ok") }

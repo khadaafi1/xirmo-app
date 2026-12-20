@@ -65,7 +65,7 @@ class MainActivity : AppCompatActivity() {
     private val ticker = object : Runnable {
         override fun run() {
             refresh()
-            handler.postDelayed(this, 5000) // shaashadda si toos ah ayay isu cusboonaysiinaysaa
+            handler.postDelayed(this, 30000)
         }
     }
 
@@ -85,6 +85,7 @@ class MainActivity : AppCompatActivity() {
         AppLock.install(application)
         try { Nightly.schedule(this) } catch (_: Throwable) {}
         setContentView(R.layout.activity_main)
+        applyScreenBackground()
         content = findViewById(R.id.content)
         nav = findViewById(R.id.nav)
         toolbar = findViewById(R.id.toolbar)
@@ -107,6 +108,7 @@ class MainActivity : AppCompatActivity() {
             toolbar.setPadding(0, b.top, 0, 0)
             val changed = insetBottom != maxOf(b.bottom, threeButtonNavHeight())
             insetTop = b.top; insetBottom = maxOf(b.bottom, threeButtonNavHeight())   // bottom bar sits above the phone's navigation buttons
+            applyScreenBackground()
             if (changed) v.post { try { refresh() } catch (_: Exception) {} }
             insets
         }
@@ -157,6 +159,7 @@ class MainActivity : AppCompatActivity() {
         }
         handleIntent(intent)
         SyncManager.start(this)
+        SmsReceiver.resumePending(this)
         Updater.check(this, silent = true) { refresh() }
     }
 
@@ -181,12 +184,23 @@ class MainActivity : AppCompatActivity() {
 
     private var tileBar: LinearLayout? = null
     /** Bottom bar (2.5): a coloured tile per tab, bold dark labels — easy to read and to tell apart. */
-    /** System navigation bar: transparent, no white scrim, so our navy bar runs to the bottom edge.
-     *  Light (white) buttons over the navy bar; dark buttons when the bar is hidden on a white page. */
+    /** Match the system navigation area to the app bar so rounded screen corners don't show a mismatched color. */
     private fun navIcons(barShown: Boolean) {
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = when {
+            !barShown -> C.BG
+            C.dark -> C.CARD
+            else -> C.PRIMARY2
+        }
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !C.dark && !barShown
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightNavigationBars = !C.dark && !barShown
+            isAppearanceLightStatusBars = !C.dark
+        }
+    }
+
+    private fun applyScreenBackground() {
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(C.BG))
+        findViewById<View>(R.id.root).setBackgroundColor(C.BG)
     }
 
     private fun drawTileNav(waiting: Int) {
@@ -207,8 +221,7 @@ class MainActivity : AppCompatActivity() {
             T(R.id.nav_dashboard, R.drawable.ic_home, "Home", C.PRIMARY2),
             T(R.id.nav_waiting, R.drawable.ic_hourglass, "Waiting", 0xFFD97706.toInt()),
             T(0, R.drawable.ic_send, "Send", C.PRIMARY2),
-            T(R.id.nav_customers, R.drawable.ic_people, "Customers", 0xFF059669.toInt()),
-            T(R.id.nav_more, R.drawable.ic_menu, "More", 0xFF7C3AED.toInt()))
+            T(R.id.nav_customers, R.drawable.ic_people, "Customers", 0xFF059669.toInt()))
         for (it in items) {
             val send = it.id == 0
             val on = it.id == tab
@@ -225,7 +238,7 @@ class MainActivity : AppCompatActivity() {
                     send || on -> C.WHITE; else -> if (C.dark) C.shade(it.color, 0.35f) else it.color })
                 background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(if (send) 15f else 13f)
                     if (send) { orientation = android.graphics.drawable.GradientDrawable.Orientation.TL_BR
-                        colors = if (navy) intArrayOf(0xFF3B82F6.toInt(), 0xFF2563EB.toInt()) else intArrayOf(C.PRIMARY2, C.shade(C.PRIMARY2, -0.28f))
+                        colors = if (navy) intArrayOf(0xFF0756A5.toInt(), 0xFF07336B.toInt()) else intArrayOf(C.PRIMARY2, C.shade(C.PRIMARY2, -0.28f))
                         if (navy) setStroke(dp(3), C.WHITE) }
                     else if (navy) setColor(if (on) C.WHITE else 0x00000000)
                     else setColor(if (on) it.color else alpha(it.color, if (C.dark) 60 else 32)) }
@@ -263,6 +276,11 @@ class MainActivity : AppCompatActivity() {
             tab = id; refresh(); return
         }
         nav.selectedItemId = id
+    }
+
+    fun openMoreMenu() {
+        buildDrawer(drawerPanel)
+        drawer.openDrawer(androidx.core.view.GravityCompat.START)
     }
 
     private var createdLang = ""
@@ -352,6 +370,7 @@ class MainActivity : AppCompatActivity() {
             finish()
             return
         }
+        applyScreenBackground()
         val keepY = if (tab == lastTab) scroll.scrollY else 0
         lastTab = tab
         scroll.removeAllViews()

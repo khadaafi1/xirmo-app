@@ -198,18 +198,46 @@ object AppLock {
         val p = Prefs(a)
         val white = C.WHITE
         val root = FrameLayout(a).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, (C.BRAND?.let { intArrayOf(C.shade(it, -0.3f), it, C.shade(it, 0.15f)) } ?: intArrayOf(0xFF1E40AF.toInt(), 0xFF2563EB.toInt(), 0xFF3B82F6.toInt())))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                (C.BRAND?.let { intArrayOf(C.shade(it, -0.38f), C.shade(it, -0.18f), C.shade(it, 0.04f)) }
+                    ?: intArrayOf(0xFF0B1730.toInt(), 0xFF12366A.toInt(), 0xFF1D4ED8.toInt())))
             isClickable = true; isFocusable = true
         }
-        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(a.dp(28), a.dp(56), a.dp(28), a.dp(28)) }
-        root.addView(box, FrameLayout.LayoutParams(-1, -1))
+        val scroll = android.widget.ScrollView(a).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+        }
+        val box = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(a.dp(24), a.dp(30), a.dp(24), a.dp(24))
+        }
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        scroll.addView(box, FrameLayout.LayoutParams(-1, -1))
         // logo
         box.addView(TextView(a).apply {
-            text = "X"; textSize = 30f; setTextColor(C.BRAND?.let { C.shade(it, -0.18f) } ?: 0xFF1D4ED8.toInt()); typeface = C.boldFace; gravity = Gravity.CENTER
-            background = GradientDrawable().apply { cornerRadius = a.dp(22).toFloat(); setColor(white) }
-        }, LinearLayout.LayoutParams(a.dp(76), a.dp(76)))
-        box.addView(TextView(a).apply { text = title; textSize = 23f; setTextColor(white); typeface = C.boldFace; gravity = Gravity.CENTER; setPadding(0, a.dp(16), 0, 0) })
-        val sub = TextView(a).apply { text = subtitle; textSize = 14f; setTextColor(0xDDFFFFFF.toInt()); gravity = Gravity.CENTER; setPadding(0, a.dp(4), 0, 0) }
+            text = "X"; textSize = 30f
+            setTextColor(C.BRAND?.let { C.shade(it, -0.28f) } ?: 0xFF1D4ED8.toInt())
+            typeface = C.boldFace; gravity = Gravity.CENTER; elevation = a.dp(10f)
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(23).toFloat()
+                setColor(white)
+                setStroke(a.dp(1), 0x66FFFFFF)
+            }
+        }, LinearLayout.LayoutParams(a.dp(72), a.dp(72)))
+        box.addView(TextView(a).apply {
+            text = "XIRMO DATA"; textSize = 11f; letterSpacing = 0.16f; setTextColor(0xBFFFFFFF.toInt())
+            typeface = C.boldFace; gravity = Gravity.CENTER; setPadding(0, a.dp(16), 0, 0)
+        })
+        box.addView(TextView(a).apply {
+            text = title; textSize = 24f; setTextColor(white); typeface = C.boldFace
+            gravity = Gravity.CENTER; setPadding(0, a.dp(7), 0, 0); maxLines = 2
+        })
+        val sub = TextView(a).apply {
+            text = subtitle; textSize = 14f; setTextColor(0xDDFFFFFF.toInt())
+            gravity = Gravity.CENTER; setPadding(0, a.dp(5), 0, 0)
+        }
         box.addView(sub)
         // live status
         if (!allowCancel && p.deviceKey.isNotBlank()) {
@@ -219,58 +247,96 @@ object AppLock {
             } catch (e: Exception) { 0 }
             box.addView(TextView(a).apply {
                 text = (if (License.active(p)) "●  Still sending · $n bundles today" else "●  Not sending — open to see why"); textSize = 12.5f; setTextColor(white)
-                setPadding(a.dp(14), a.dp(8), a.dp(14), a.dp(8))
-                background = GradientDrawable().apply { cornerRadius = a.dp(14).toFloat(); setColor(0x26FFFFFF) }
-            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(16) })
+                gravity = Gravity.CENTER
+                setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9))
+                background = GradientDrawable().apply {
+                    cornerRadius = a.dp(18).toFloat()
+                    setColor(0x24FFFFFF)
+                    setStroke(a.dp(1), 0x35FFFFFF)
+                }
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(18) })
         }
         // fingerprint
         if (!allowCancel && (bio(a) || p.passcode.isBlank() && available(a))) {
             box.addView(TextView(a).apply {
-                text = "☝"; textSize = 38f; gravity = Gravity.CENTER; setTextColor(white)
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x26FFFFFF) }
+                text = "☝   Use fingerprint or face"; textSize = 15f; gravity = Gravity.CENTER
+                setTextColor(white); typeface = C.boldFace
+                setPadding(a.dp(18), a.dp(13), a.dp(18), a.dp(13))
+                background = GradientDrawable().apply {
+                    cornerRadius = a.dp(24).toFloat()
+                    setColor(0x24FFFFFF)
+                    setStroke(a.dp(1), 0x75FFFFFF)
+                }
                 setOnClickListener { autoBio(a) }
-            }, LinearLayout.LayoutParams(a.dp(84), a.dp(84)).apply { topMargin = a.dp(26) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(20) })
         }
         // dots
-        val dots = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val showKeypad = allowCancel || p.passcode.isNotBlank()
+        val dots = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = if (showKeypad) View.VISIBLE else View.GONE
+        }
         val dotViews = (0 until 4).map { View(a) }
-        dotViews.forEach { dots.addView(it, LinearLayout.LayoutParams(a.dp(14), a.dp(14)).apply { setMargins(a.dp(8), 0, a.dp(8), 0) }) }
-        fun paint() { dotViews.forEachIndexed { i, v -> v.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(a.dp(2), white); setColor(if (i < entered.length) white else 0) } } }
+        dotViews.forEach { dots.addView(it, LinearLayout.LayoutParams(a.dp(15), a.dp(15)).apply { setMargins(a.dp(9), 0, a.dp(9), 0) }) }
+        fun paint() {
+            dotViews.forEachIndexed { i, v ->
+                v.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setStroke(a.dp(2), white)
+                    setColor(if (i < entered.length) white else 0)
+                }
+            }
+        }
         paint()
-        box.addView(dots, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(28) })
+        box.addView(dots, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(23) })
         // keypad
-        val grid = GridLayout(a).apply { columnCount = 3 }
+        val grid = GridLayout(a).apply {
+            columnCount = 3
+            visibility = if (showKeypad) View.VISIBLE else View.GONE
+        }
         val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫")
         keys.forEach { k ->
             val t = TextView(a).apply {
                 text = k; textSize = 24f; setTextColor(white); gravity = Gravity.CENTER
-                if (k.isNotEmpty()) background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x1FFFFFFF) }
+                if (k.isNotEmpty()) background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(0x1FFFFFFF)
+                    setStroke(a.dp(1), 0x55FFFFFF)
+                }
                 setOnClickListener {
                     if (k.isEmpty()) return@setOnClickListener
+                    it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     if (k == "⌫") { entered = entered.dropLast(1); paint(); return@setOnClickListener }
                     if (entered.length >= 4) return@setOnClickListener
                     entered += k; paint()
                     if (entered.length == 4) {
                         val code = entered
                         root.postDelayed({
-                            val done = onCode(code) { msg -> sub.text = msg }
+                            val done = onCode(code) { msg ->
+                                sub.text = msg
+                                sub.setTextColor(if (msg.contains("wrong", true) || msg.contains("match", true)) 0xFFFFB4AB.toInt() else 0xDDFFFFFF.toInt())
+                            }
                             if (!done) { entered = ""; paint() }
                         }, 120)
                     }
                 }
             }
-            grid.addView(t, GridLayout.LayoutParams().apply { width = a.dp(68); height = a.dp(68); setMargins(a.dp(13), a.dp(7), a.dp(13), a.dp(7)) })
+            grid.addView(t, GridLayout.LayoutParams().apply { width = a.dp(64); height = a.dp(64); setMargins(a.dp(8), a.dp(6), a.dp(8), a.dp(6)) })
         }
-        box.addView(grid, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(18) })
+        box.addView(grid, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(13) })
         // bottom link
         box.addView(TextView(a).apply {
             text = if (allowCancel) "Cancel" else "Forgot passcode? Log in with password"
-            textSize = 13.5f; setTextColor(0xEEFFFFFF.toInt()); gravity = Gravity.CENTER; setPadding(0, a.dp(22), 0, a.dp(8))
+            textSize = 13.5f; setTextColor(0xEEFFFFFF.toInt()); gravity = Gravity.CENTER
+            setPadding(0, a.dp(20), 0, a.dp(8))
             setOnClickListener { if (allowCancel) onCancel() else { hideOverlay(); toLogin(a) } }
         })
         a.addContentView(root, FrameLayout.LayoutParams(-1, -1))
         root.elevation = 100f
+        root.alpha = 0f
         overlay = root
+        root.animate().alpha(1f).setDuration(180).start()
     }
 
     private fun hideOverlay() {

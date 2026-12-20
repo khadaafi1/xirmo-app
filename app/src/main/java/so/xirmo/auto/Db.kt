@@ -40,10 +40,19 @@ data class Txn(
     val attempts: Int = 0
 )
 
+data class IncomingSms(
+    val id: Long,
+    val address: String,
+    val body: String,
+    val subscriptionId: Int
+)
+
 object Status {
     const val QUEUED = "QUEUED"     // safka ku jira, automatic ayaa loo diri doonaa
+    const val PROCESSING = "PROCESSING"
     const val SENDING = "SENDING"   // hadda ayaa la dirayaa
     const val DONE = "DONE"         // waa la diray
+    const val UNKNOWN = "UNKNOWN"
     const val WAITING = "WAITING"   // dealer-ka ayaa go'aan ka gaaraya
     const val REJECTED = "REJECTED" // dealer-ku wuu celiyay
     const val REFUND_QUEUED = "REFUND_QUEUED" // lacag celin ayaa safka ku jirta
@@ -56,8 +65,10 @@ object Status {
 
     fun label(s: String) = when (s) {
         QUEUED -> "Safka ku jira"
+        PROCESSING -> "Processing"
         SENDING -> "Sending"
         DONE -> "Sent ✅"
+        UNKNOWN -> "Unknown — review"
         WAITING -> "Sugaya dealer ⏳"
         REJECTED -> "Rejected ❌"
         else -> s
@@ -101,7 +112,11 @@ fun pricesToJson(m: Map<Long, Pair<Double, String>>): org.json.JSONObject = org.
     m.forEach { (id, v) -> put(id.toString(), org.json.JSONObject().put("p", v.first).put("r", v.second)) }
 }
 
-class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 9) {
+class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 10) {
+
+    class HistoricalBundleConflictException : IllegalStateException(
+        "A bundle used by existing payment history has different details in this backup."
+    )
 
     companion object {
         @Volatile private var inst: Db? = null
@@ -129,6 +144,22 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         )
         db.execSQL("CREATE INDEX idx_txn_status ON txns(status)")
         createCustomers(db)
+        createIncomingSms(db)
+    }
+
+    private fun createIncomingSms(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS incoming_sms(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fingerprint TEXT NOT NULL UNIQUE,
+                address TEXT NOT NULL,
+                body TEXT NOT NULL,
+                subscription_id INTEGER NOT NULL DEFAULT -1,
+                status TEXT NOT NULL DEFAULT 'PENDING',
+                created INTEGER NOT NULL,
+                updated INTEGER NOT NULL)"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_incoming_sms_status ON incoming_sms(status, id)")
     }
 
     private fun createCustomers(db: SQLiteDatabase) {
@@ -166,6 +197,54 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
                 val out = HashSet<String>(); while (c.moveToNext()) out.add(c.getString(1)); out }
             if ("prices" !in cols) db.execSQL("ALTER TABLE customers ADD COLUMN prices TEXT NOT NULL DEFAULT ''")
         }
+        if (oldVersion < 10) createIncomingSms(db)
+    }
+
+    fun storeIncomingSms(address: String, body: String, subscriptionId: Int): Long {
+        val now = System.currentTimeMillis()
+        val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$subscriptionId\u0000$address\u0000$body".toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val db = writableDatabase
+        db.delete("incoming_sms", "status=? AND created<?", arrayOf("DONE", (now - 30L * 24 * 3600_000).toString()))
+        val inserted = db.insertWithOnConflict("incoming_sms", null, ContentValues().apply {
+            put("fingerprint", fingerprint)
+            put("address", address)
+            put("body", body)
+            put("subscription_id", subscriptionId)
+            put("status", "PENDING")
+            put("created", now)
+            put("updated", now)
+        }, SQLiteDatabase.CONFLICT_IGNORE)
+        if (inserted != -1L) return inserted
+        return db.rawQuery("SELECT id FROM incoming_sms WHERE fingerprint=?", arrayOf(fingerprint)).use { c ->
+            if (c.moveToFirst()) c.getLong(0) else error("Stored SMS fingerprint disappeared")
+        }
+    }
+
+    fun pendingIncomingSms(): List<IncomingSms> =
+        readableDatabase.rawQuery(
+            "SELECT id,address,body,subscription_id FROM incoming_sms WHERE status!='DONE' ORDER BY id",
+            null
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) add(IncomingSms(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3)))
+            }
+        }
+
+    fun incomingSmsStats(): Pair<Int, Long> =
+        readableDatabase.rawQuery(
+            "SELECT COUNT(CASE WHEN status!='DONE' THEN 1 END), COALESCE(MAX(created), 0) FROM incoming_sms",
+            null
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) to c.getLong(1) else 0 to 0L }
+
+    fun completeIncomingSms(id: Long) {
+        writableDatabase.update("incoming_sms", ContentValues().apply {
+            put("status", "DONE")
+            put("address", "")
+            put("body", "")
+            put("updated", System.currentTimeMillis())
+        }, "id=?", arrayOf(id.toString()))
     }
 
     // ---------- Macaamiisha: number-ka lacagta → number-ka datada ----------
@@ -330,11 +409,13 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         return c.singleOrNull() ?: c.firstOrNull { it.operator.isBlank() } ?: c.first()
     }
 
+    private fun ContentValues.putBundle(b: Xirmo) {
+        put("name", b.name); put("price", b.price); put("ussd", b.ussd)
+        put("replies", b.replies); put("active", if (b.active) 1 else 0); put("operator", b.operator); put("cost", b.cost)
+    }
+
     fun saveBundle(b: Xirmo) {
-        val v = ContentValues().apply {
-            put("name", b.name); put("price", b.price); put("ussd", b.ussd)
-            put("replies", b.replies); put("active", if (b.active) 1 else 0); put("operator", b.operator); put("cost", b.cost)
-        }
+        val v = ContentValues().apply { putBundle(b) }
         if (b.id == 0L) writableDatabase.insert("bundles", null, v)
         else if (bundle(b.id) == null) writableDatabase.insert("bundles", null, v.apply { put("id", b.id) })
         else writableDatabase.update("bundles", v, "id=?", arrayOf(b.id.toString()))
@@ -388,6 +469,19 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         val (where, args) = if (status != null) "WHERE status=?" to arrayOf(status) else "" to null
         readableDatabase.rawQuery(
             "SELECT $txnCols FROM txns $where ORDER BY id DESC LIMIT $limit", args
+        ).use { c ->
+            val out = ArrayList<Txn>()
+            while (c.moveToNext()) out.add(c.toTxn())
+            return out
+        }
+    }
+
+    fun txns(statuses: List<String>, limit: Int = 300): List<Txn> {
+        if (statuses.isEmpty()) return emptyList()
+        val placeholders = statuses.joinToString(",") { "?" }
+        readableDatabase.rawQuery(
+            "SELECT $txnCols FROM txns WHERE status IN ($placeholders) ORDER BY id DESC LIMIT $limit",
+            statuses.toTypedArray()
         ).use { c ->
             val out = ArrayList<Txn>()
             while (c.moveToNext()) out.add(c.toTxn())
@@ -468,10 +562,50 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         try {
             db.delete("bundles", null, null)
             for (b in list) {
-                db.insert("bundles", null, ContentValues().apply {
-                    put("id", b.id); put("name", b.name); put("price", b.price); put("ussd", b.ussd)
-                    put("replies", b.replies); put("active", if (b.active) 1 else 0); put("operator", b.operator); put("cost", b.cost)
-                })
+                db.insert("bundles", null, ContentValues().apply { put("id", b.id); putBundle(b) })
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun restoreSetupData(bundles: List<Xirmo>, customers: List<Customer>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val historicalIds = db.rawQuery(
+                "SELECT DISTINCT bundle_id FROM txns WHERE bundle_id IS NOT NULL", null
+            ).use { c ->
+                buildSet { while (c.moveToNext()) add(c.getLong(0)) }
+            }
+            val localBundles = this.bundles().associateBy { it.id }
+            val incomingBundles = bundles.associateBy { it.id }
+            for (id in historicalIds) {
+                val old = localBundles[id] ?: continue
+                val incoming = incomingBundles[id] ?: continue
+                if (old.name != incoming.name || old.price != incoming.price ||
+                    old.operator != incoming.operator || old.cost != incoming.cost) {
+                    throw HistoricalBundleConflictException()
+                }
+            }
+            val retainedHistoryBundles = historicalIds
+                .filter { it !in incomingBundles }
+                .mapNotNull { localBundles[it] }
+                .map { it.copy(active = false) }
+
+            db.delete("customers", null, null)
+            db.delete("bundles", null, null)
+            for (bundle in bundles + retainedHistoryBundles) {
+                check(db.insert("bundles", null, ContentValues().apply {
+                    put("id", bundle.id)
+                    putBundle(bundle)
+                }) != -1L) { "Could not restore a bundle." }
+            }
+            for (customer in customers) {
+                check(db.insert("customers", null, ContentValues().apply { putCustomer(customer) }) != -1L) {
+                    "Could not restore a customer."
+                }
             }
             db.setTransactionSuccessful()
         } finally {

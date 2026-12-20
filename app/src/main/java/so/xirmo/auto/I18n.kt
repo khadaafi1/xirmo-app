@@ -13,7 +13,7 @@ object I18n {
 
     fun init(ctx: Context) { en = true }
 
-    private val pairs: List<Pair<Regex, String>> by lazy {
+    private val pairs: List<Triple<String, Regex, String>> by lazy {
         listOf(
             "Magaca shirkadda / dukaanka" to "Company / shop name",
             "superadmin-ka portal-kii hore" to "superadmin of the old portal",
@@ -1106,7 +1106,29 @@ object I18n {
             "Lacagta maanta ee number-kan waxay dhaaftay \$" to "Today's total for this number exceeded \$",
             "internet-ka ama DNS-ka taleefanka" to "the phone's internet or DNS",
             "github.com lama gaari karo" to "github.com can't be reached",
-        ).sortedByDescending { it.first.length }.map { (so, e) -> Regex("(?<![\\p{L}\\p{N}'-])" + Regex.escape(so) + "(?![\\p{L}\\p{N}'-])") to e }
+        ).sortedByDescending { it.first.length }.map { (so, e) ->
+            Triple(so, Regex("(?<![\\p{L}\\p{N}'-])" + Regex.escape(so) + "(?![\\p{L}\\p{N}'-])"), e)
+        }
+    }
+    private val marker = Regex("\u0001(\\d+)\u0002")
+
+    private fun hasWholePhrase(text: String, phrase: String): Boolean {
+        var index = text.indexOf(phrase)
+        while (index >= 0) {
+            val end = index + phrase.length
+            val leftBoundary = index == 0 || !isTranslationWordChar(text[index - 1])
+            val rightBoundary = end == text.length || !isTranslationWordChar(text[end])
+            if (leftBoundary && rightBoundary) return true
+            index = text.indexOf(phrase, index + 1)
+        }
+        return false
+    }
+
+    private fun isTranslationWordChar(char: Char): Boolean {
+        val type = Character.getType(char)
+        return type in Character.UPPERCASE_LETTER..Character.OTHER_LETTER ||
+            type in Character.DECIMAL_DIGIT_NUMBER..Character.OTHER_NUMBER ||
+            char == '\'' || char == '-'
     }
 
     fun t(s: String): String {
@@ -1114,9 +1136,11 @@ object I18n {
         // Laba marxaladood: weedh kasta calaamad (marker) → dabadeed English (si aan mar labaad loo tarjumin)
         var o = s
         val out = ArrayList<String>()
-        for ((re, e) in pairs) if (o.contains(re)) o = re.replace(o) { out.add(e); "\u0001${out.size - 1}\u0002" }
+        for ((source, re, e) in pairs) if (hasWholePhrase(o, source)) {
+            o = re.replace(o) { out.add(e); "\u0001${out.size - 1}\u0002" }
+        }
         if (out.isEmpty()) return o
-        return Regex("\u0001(\\d+)\u0002").replace(o) { out[it.groupValues[1].toInt()] }
+        return marker.replace(o) { out[it.groupValues[1].toInt()] }
     }
 
     fun t(s: CharSequence?): CharSequence? = if (!en || s == null || s !is String) s else t(s)

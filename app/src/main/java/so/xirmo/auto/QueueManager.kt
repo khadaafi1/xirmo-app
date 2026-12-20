@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
@@ -63,6 +64,29 @@ object QueueManager {
     private val main = Handler(Looper.getMainLooper())
     private var timeoutTask: Runnable? = null
     private var lastA11yWarn = 0L
+    private var screenWakeLock: PowerManager.WakeLock? = null
+
+    @Suppress("DEPRECATION")
+    private fun wakeScreenForUssd(ctx: Context) {
+        releaseScreenWakeLock()
+        try {
+            val timeout = (Prefs(ctx).timeoutSec * 1000L + 75_000L).coerceIn(120_000L, 600_000L)
+            screenWakeLock = ctx.getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "XirmoData:USSD")
+                .apply {
+                    setReferenceCounted(false)
+                    acquire(timeout)
+                }
+        } catch (e: RuntimeException) {
+            android.util.Log.w("QueueManager", "Unable to wake the screen for USSD", e)
+        }
+    }
+
+    private fun releaseScreenWakeLock() {
+        val lock = screenWakeLock ?: return
+        screenWakeLock = null
+        if (lock.isHeld) lock.release()
+    }
 
     fun kick(ctx: Context) {
         val app = ctx.applicationContext
@@ -86,6 +110,11 @@ object QueueManager {
         db.next(Status.REFUND_QUEUED)?.let { r -> startRefund(ctx, prefs, db, r); return }
         // a receive-only phone does refunds (the money came in on its SIM) but never sends bundles
         if (prefs.deviceRole == "receive") return
+
+        Balance.due(prefs)?.takeIf { Balance.isForced(prefs, it.operator) }?.let {
+            startBalance(ctx, prefs, it)
+            return
+        }
 
         val t = db.nextQueued()
         if (t == null) {           // safku waa madhan yahay → hubi haraaga haddii wakhtigiisu yimid
@@ -211,13 +240,24 @@ object QueueManager {
     }
 
     private fun startBalance(ctx: Context, prefs: Prefs, check: Balance.Check) {
-        val pin = prefs.pinFor(SimHelper.slotFor(ctx, check.operator, -1))
-        if (!hasCall(ctx) || pin.isBlank()) return
+        val forced = Balance.isForced(prefs, check.operator)
+        fun fail(reason: String) {
+            if (!forced) return
+            Balance.clearForce(prefs, check.operator)
+            Notif.waiting(ctx, reason)
+            if (Balance.due(prefs)?.let { Balance.isForced(prefs, it.operator) } == true)
+                main.postDelayed({ kickInternal(ctx) }, 500)
+        }
+        val slot = SimHelper.slotFor(ctx, check.operator, -1)
+        if (slot == null) return fail("No ${check.operator} SIM found in this phone")
+        val pin = prefs.pinFor(slot)
+        if (pin.isBlank()) return fail("PIN not set for SIM ${slot + 1} (Settings → SIM PINs)")
+        if (!hasCall(ctx)) return fail("Phone-call permission is required for a balance check")
         val fill = { s: String -> s.replace("{pin}", pin) }
         val replies = ArrayDeque(check.replies.split("|").map { it.trim() }.filter { it.isNotEmpty() }.map(fill))
         // a balance code may ask for the PIN — popup mode lets the app answer it (silent mode can't)
         val silent = useSilent(prefs, replies) && !serviceAlive
-        if (!silent && !serviceAlive) return
+        if (!silent && !serviceAlive) return fail("USSD service is off — enable it in Setup check to answer balance prompts")
         Balance.markChecked(prefs, check.operator)
         current = Job(-1, replies, emptyList(), pin, "balance", check.operator, silent,
             "Balance check ${check.operator}")
@@ -232,6 +272,7 @@ object QueueManager {
         Build.VERSION.SDK_INT >= 26 && prefs.ussdMode != "popup" && replies.isEmpty()
 
     private fun start(ctx: Context, prefs: Prefs, code: String, operator: String) {
+        wakeScreenForUssd(ctx)
         current?.let { j -> if (j.kind != "balance") UssdService.instance?.showProgress(j, operator) }
         try {
             // "SIM for bundles" applies to bundle sends only — refunds and balance checks always use their company's SIM
@@ -266,6 +307,7 @@ object QueueManager {
             val job0 = current ?: return@post
             val job = job0
             current = null
+            releaseScreenWakeLock()
             timeoutTask?.let { main.removeCallbacks(it) }
             timeoutTask = null
 

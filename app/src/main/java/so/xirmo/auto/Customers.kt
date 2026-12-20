@@ -17,6 +17,9 @@ import java.util.UUID
 // Macmiil: magac + number-ka data-da lagu shubo + xirmada uu rabo + numbarada lacagta uu ka soo diri karo.
 
 private var custQuery = ""
+private var restoreCustSearchFocus = false
+private var custSearchSelectionStart = 0
+private var custSearchSelectionEnd = 0
 
 /** Next automatic name: "Customer N" (numbers never repeat on this phone; the server fixes clashes). */
 fun nextCustomerName(db: Db, prefs: Prefs): String {
@@ -30,7 +33,39 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
     val names = db.bundles().associate { it.id to it }
 
     val q = col.input("Search name or number…", custQuery, InputType.TYPE_CLASS_TEXT)
-    q.setOnEditorActionListener { v, _, _ -> custQuery = v.text.toString().trim(); refresh(); true }
+    val searchHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    var searchTask: Runnable? = null
+    if (restoreCustSearchFocus) {
+        val selectionStart = custSearchSelectionStart
+        val selectionEnd = custSearchSelectionEnd
+        restoreCustSearchFocus = false
+        q.post {
+            q.requestFocus()
+            q.setSelection(
+                selectionStart.coerceIn(0, q.text?.length ?: 0),
+                selectionEnd.coerceIn(0, q.text?.length ?: 0)
+            )
+            (getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                ?.showSoftInput(q, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+    q.addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: android.text.Editable?) {
+            searchTask?.let(searchHandler::removeCallbacks)
+            val query = s?.toString()?.trim().orEmpty()
+            custSearchSelectionStart = q.selectionStart.coerceAtLeast(0)
+            custSearchSelectionEnd = q.selectionEnd.coerceAtLeast(0)
+            searchTask = Runnable {
+                if (custQuery != query) {
+                    custQuery = query
+                    restoreCustSearchFocus = true
+                    refresh()
+                }
+            }.also { searchHandler.postDelayed(it, 180) }
+        }
+    })
 
     // last 30 days per customer: sent / waiting / problem (rejected, refunded or a failed try)
     val since = System.currentTimeMillis() - 30L * 86_400_000L

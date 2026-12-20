@@ -41,7 +41,7 @@ class UssdService : AccessibilityService() {
         }
     }
     private var lastHandled = ""
-    private var lastJobId = -1L
+    private var lastJob: QueueManager.Job? = null
 
     private val negativeWords = listOf("cancel", "jooji", "ka noqo", "maya", "no", "baaji")
     private val positiveWords = listOf("send", "dir", "reply", "jawaab", "ok", "gudbi", "haa", "yes", "submit")
@@ -76,7 +76,7 @@ class UssdService : AccessibilityService() {
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val job = QueueManager.current ?: return
-        if (job.txnId != lastJobId) { lastJobId = job.txnId; lastHandled = "" }
+        if (job !== lastJob) { lastJob = job; lastHandled = "" }
 
         val pkg = e.packageName?.toString() ?: return
         if (!isUssdPackage(pkg)) return

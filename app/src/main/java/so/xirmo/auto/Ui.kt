@@ -28,8 +28,8 @@ import com.google.android.material.textfield.TextInputLayout
 
 // Midabbada app-ka — light iyo dark mode (si toos ah, sida taleefanka loo dejiyay)
 object C {
-    var PRIMARY = 0xFF1E3A8A.toInt()
-    var PRIMARY2 = 0xFF2563EB.toInt()
+    var PRIMARY = 0xFF0756A5.toInt()
+    var PRIMARY2 = 0xFF07336B.toInt()
     /** Dahab — calaamadaha iyo qiimaha */
     var ACCENT = 0xFF3B82F6.toInt()
     /** Kaararka xirmooyinka (cagaar khafiif ah) */
@@ -39,11 +39,11 @@ object C {
     var DANGER = 0xFFEF4444.toInt()
     var INFO = 0xFF0EA5E9.toInt()
     var PURPLE = 0xFFA855F7.toInt()
-    var TEXT = 0xFF0F172A.toInt()
+    var TEXT = 0xFF172B4D.toInt()
     var MUTED = 0xFF64748B.toInt()
-    var BORDER = 0xFFE2E8F0.toInt()
+    var BORDER = 0xFFDCE7F4.toInt()
     var CARD = 0xFFFFFFFF.toInt()
-    var BG = 0xFFF5F8FF.toInt()
+    var BG = 0xFFF5F8FD.toInt()
     val WHITE = 0xFFFFFFFF.toInt()
     var dark = false
         private set
@@ -66,18 +66,18 @@ object C {
         }
         if (dark) {
             // "Dark degan": one blue, quiet cards; green = ON/sent, amber = waiting, red = problem
-            PRIMARY = 0xFF60A5FA.toInt(); PRIMARY2 = 0xFF2563EB.toInt(); SUCCESS = 0xFF34D399.toInt(); WARNING = 0xFFFBBF24.toInt()
-            DANGER = 0xFFF87171.toInt(); INFO = 0xFF60A5FA.toInt(); PURPLE = 0xFFC084FC.toInt()
-            TEXT = 0xFFE8EEFC.toInt(); MUTED = 0xFF94A3B8.toInt(); BORDER = 0xFF22304D.toInt(); CARD = 0xFF131C2F.toInt()
+            PRIMARY = 0xFF3B82F6.toInt(); PRIMARY2 = 0xFF0B1220.toInt(); SUCCESS = 0xFF16A36A.toInt(); WARNING = 0xFFF59E0B.toInt()
+            DANGER = 0xFFDC3545.toInt(); INFO = 0xFF60A5FA.toInt(); PURPLE = 0xFFC084FC.toInt()
+            TEXT = 0xFFF1F5F9.toInt(); MUTED = 0xFFA7B4C7.toInt(); BORDER = 0xFF293548.toInt(); CARD = 0xFF151F30.toInt()
             BG = 0xFF0B1220.toInt(); ROSE = 0xFF16223D.toInt(); ACCENT = 0xFF60A5FA.toInt()
         } else {
             // "Light nadiif": white cards on a soft grey-blue, navy brand, darker text for daylight
-            PRIMARY = 0xFF2563EB.toInt(); PRIMARY2 = 0xFF1D4ED8.toInt(); SUCCESS = 0xFF059669.toInt(); WARNING = 0xFFD97706.toInt()
+            PRIMARY = 0xFF0756A5.toInt(); PRIMARY2 = 0xFF07336B.toInt(); SUCCESS = 0xFF16A36A.toInt(); WARNING = 0xFFF59E0B.toInt()
             DANGER = 0xFFDC2626.toInt(); INFO = 0xFF1D4ED8.toInt(); PURPLE = 0xFF9333EA.toInt()
             // crisp light: white page, outlined cards, navy text — clear in daylight, no grey haze
-            PRIMARY2 = 0xFF0F2E6E.toInt()
-            TEXT = 0xFF0A1633.toInt(); MUTED = 0xFF3E4B63.toInt(); BORDER = 0xFFD3DBE6.toInt(); CARD = 0xFFFFFFFF.toInt()
-            BG = 0xFFFFFFFF.toInt(); ROSE = 0xFFEEF3FF.toInt(); ACCENT = 0xFF2563EB.toInt()
+            PRIMARY2 = 0xFF07336B.toInt()
+            TEXT = 0xFF172B4D.toInt(); MUTED = 0xFF64748B.toInt(); BORDER = 0xFFDCE7F4.toInt(); CARD = 0xFFFFFFFF.toInt()
+            BG = 0xFFF5F8FD.toInt(); ROSE = 0xFFEAF2FC.toInt(); ACCENT = 0xFF0756A5.toInt()
         }
         try { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.jakarta)?.let { boldFace = Typeface.create(it, Typeface.BOLD) } } catch (_: Exception) {}
         // the owner's color from the portal (Settings → Color)
@@ -93,7 +93,8 @@ object C {
     /** Main color light (f > 0, towards white) or dark (f < 0, towards black). */
     fun shade(c: Int, f: Float): Int = if (f >= 0) ColorUtils.blendARGB(c, 0xFFFFFFFF.toInt(), f) else ColorUtils.blendARGB(c, 0xFF000000.toInt(), -f)
     /** Hero gradient: the brand color (or the standard blue). */
-    fun heroColors(): IntArray = BRAND?.let { intArrayOf(shade(it, 0.1f), shade(it, -0.3f)) } ?: intArrayOf(0xFF2F6BF0.toInt(), 0xFF1D3FB8.toInt())
+    fun heroColors(): IntArray = BRAND?.let { intArrayOf(shade(it, 0.1f), shade(it, -0.3f)) }
+        ?: intArrayOf(0xFF0756A5.toInt(), 0xFF07336B.toInt())
     fun dummy() {
     }
 }

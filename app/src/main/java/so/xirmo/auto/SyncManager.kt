@@ -19,6 +19,7 @@ object SyncManager {
     @Volatile private var running = false
     @Volatile private var started = false
     @Volatile private var soonPosted = false
+    val isSyncing: Boolean get() = running
 
     fun start(ctx: Context) {
         val app = ctx.applicationContext

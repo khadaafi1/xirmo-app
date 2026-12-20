@@ -7,15 +7,18 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.app.KeyguardManager
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 
 /**
- * Kaarka "processing" ee hoose (marka USSD socdo): wareeg socda, xirmada/number-ka, tallaabada hadda,
+ * Kaarka "processing" ee bartamaha shaashadda (marka USSD socdo): wareeg socda, shaqada, tallaabada hadda,
  * iyo badhanka "Jooji". Wuxuu isticmaalaa TYPE_ACCESSIBILITY_OVERLAY (ogolaansho dheeraad ah looma baahna).
  * FLAG_NOT_FOCUSABLE → popup-ka USSD-ga ayaa weli ah daaqadda firfircoon (app-ku wuu sii akhrin karaa).
  */
@@ -32,53 +35,97 @@ class ProgressOverlay(private val svc: AccessibilityService) {
     private var stepNo = 0
 
     private fun dp(v: Int) = (v * svc.resources.displayMetrics.density).toInt()
+    private fun isDeviceLocked() = svc.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     fun show(job: QueueManager.Job, operator: String) = main.post {
         C.init(svc)
         hideNow()
         stepNo = 0
+        val locked = isDeviceLocked()
         val card = LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(14))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF1E3A8A.toInt(), 0xFF2563EB.toInt())).apply {
-                cornerRadius = dp(24).toFloat()
+            setPadding(dp(20), dp(20), dp(20), dp(18))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(28).toFloat()
+                setColor(C.CARD)
+                setStroke(dp(1), C.BORDER)
             }
-            elevation = dp(12).toFloat()
+            elevation = dp(20).toFloat()
         }
         val top = LinearLayout(svc).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         card.addView(top)
+        val icon = FrameLayout(svc).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(C.PRIMARY)
+            }
+        }
         val sp = ProgressBar(svc).apply {
             isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+            indeterminateTintList = ColorStateList.valueOf(C.WHITE)
         }
-        top.addView(sp, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(14) })
-        val mk = TextView(svc).apply { textSize = 22f; visibility = View.GONE; setTextColor(0xFFFFFFFF.toInt()) }
-        top.addView(mk, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(14) })
+        icon.addView(sp, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
+        val mk = TextView(svc).apply {
+            textSize = 25f; visibility = View.GONE; gravity = Gravity.CENTER
+            setTextColor(C.WHITE)
+        }
+        icon.addView(mk, FrameLayout.LayoutParams(-1, -1))
+        top.addView(icon, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(14) })
         val col = LinearLayout(svc).apply { orientation = LinearLayout.VERTICAL }
         top.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(TextView(svc).apply {
+            text = L("USSD SESSION")
+            textSize = 10.5f; letterSpacing = 0.12f
+            setTextColor(C.PRIMARY); setTypeface(typeface, Typeface.BOLD)
+        })
         val t = TextView(svc).apply {
-            text = when (job.kind) { "refund" -> L("Refunding money…"); else -> L("Sending the bundle…") }
-            textSize = 16f; setTextColor(0xFFFFFFFF.toInt()); setTypeface(typeface, Typeface.BOLD)
+            text = if (locked) L("USSD in progress") else when (job.kind) {
+                "refund" -> L("Refunding money…")
+                else -> L("Sending the bundle…")
+            }
+            textSize = 19f; setTextColor(C.TEXT); setTypeface(typeface, Typeface.BOLD)
+            maxLines = 2
         }
         col.addView(t)
         col.addView(TextView(svc).apply {
-            text = job.title + (if (operator.isNotBlank()) "  •  $operator" else "")
-            textSize = 13f; setTextColor(0xFFDBE7FF.toInt())
+            text = if (locked) L("Phone stays locked while processing") else {
+                listOf(operator, job.title).filter { it.isNotBlank() }.joinToString("  •  ")
+                    .ifBlank { if (job.kind == "refund") L("Refund") else L("Bundle send") }
+            }
+            textSize = 13f; setTextColor(C.MUTED)
+            maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
         })
         val st = TextView(svc).apply {
             text = if (job.silent) L("Silent USSD — waiting for the reply") else L("Dialing USSD…")
-            textSize = 12.5f; setTextColor(0xFFBFDBFE.toInt()); setPadding(0, dp(10), 0, 0)
+            textSize = 14f; setTextColor(C.TEXT); setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(alpha(C.PRIMARY, if (C.dark) 48 else 18))
+                setStroke(dp(1), alpha(C.PRIMARY, 64))
+            }
         }
-        card.addView(st)
-        val bottom = LinearLayout(svc).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, 0) }
-        card.addView(bottom)
+        card.addView(st, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+        val bottom = LinearLayout(svc).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(16), 0, 0)
+        }
+        card.addView(bottom, LinearLayout.LayoutParams(-1, -2))
         bottom.addView(TextView(svc).apply {
-            text = L("Don't touch the phone while it runs"); textSize = 11.5f; setTextColor(0xB3FFFFFF.toInt())
+            text = L("Keep the phone available")
+            textSize = 12f; setTextColor(C.MUTED)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val cb = TextView(svc).apply {
-            text = L("✕  Cancel"); textSize = 14f; setTypeface(typeface, Typeface.BOLD); setTextColor(0xFF1E3A8A.toInt())
-            setPadding(dp(18), dp(9), dp(18), dp(9))
-            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xFFFFFFFF.toInt()) }
+            text = L("Cancel")
+            textSize = 14f; setTypeface(typeface, Typeface.BOLD); setTextColor(C.DANGER)
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(alpha(C.DANGER, if (C.dark) 52 else 20))
+                setStroke(dp(1), alpha(C.DANGER, 100))
+            }
             setOnClickListener {
                 it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
                 isEnabled = false; text = L("Cancelling…")
@@ -87,37 +134,54 @@ class ProgressOverlay(private val svc: AccessibilityService) {
         }
         bottom.addView(cb)
 
-        val wrap = LinearLayout(svc).apply { setPadding(dp(14), 0, dp(14), dp(18)); addView(card, LinearLayout.LayoutParams(-1, -2)) }
+        val wrap = LinearLayout(svc).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            addView(card, LinearLayout.LayoutParams(-1, -2))
+        }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.BOTTOM }
+        ).apply { gravity = Gravity.CENTER }
         try {
             wm.addView(wrap, lp)
             root = wrap; title = t; step = st; spinner = sp; mark = mk; cancelBtn = cb
-            wrap.alpha = 0f; wrap.translationY = dp(40).toFloat()
-            wrap.animate().alpha(1f).translationY(0f).setDuration(220).start()
-        } catch (e: Exception) { root = null }
+            wrap.alpha = 0f; wrap.scaleX = 0.96f; wrap.scaleY = 0.96f
+            wrap.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start()
+        } catch (e: Exception) {
+            root = null
+            Log.w("ProgressOverlay", "Could not show the USSD progress overlay", e)
+        }
     }
 
     /** Tallaabada hadda (PIN-ka lama muujiyo). */
     fun step(popup: String, replying: Boolean) = main.post {
         val s = step ?: return@post
         stepNo++
-        val short = popup.replace("\n", " ").take(70)
-        s.text = L(if (replying) "Step $stepNo: entering reply — $short" else "Reply: $short")
+        s.text = if (isDeviceLocked()) L("USSD is running — unlock to view details")
+            else L(if (replying) "Step $stepNo: entering response" else "Waiting for operator response")
     }
 
     /** Natiijada: ✓ / ✕ kadib si tartiib ah u qari. */
     fun finish(ok: Boolean, reason: String?) = main.post {
         val r = root ?: return@post
         spinner?.visibility = View.GONE
-        mark?.apply { visibility = View.VISIBLE; text = if (ok) "✓" else "!" }
-        title?.text = if (ok) L("Sent ✅") else L("Not sent / unconfirmed")
-        step?.text = L(reason ?: "Completed successfully")
+        mark?.apply {
+            visibility = View.VISIBLE
+            text = if (ok) "✓" else "!"
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (ok) C.SUCCESS else C.DANGER)
+            }
+        }
+        title?.text = if (isDeviceLocked()) L("USSD finished") else if (ok) L("Sent ✅") else L("Not sent / unconfirmed")
+        title?.setTextColor(if (ok) C.SUCCESS else C.DANGER)
+        step?.text = if (ok) L("Operation completed successfully")
+            else if (!reason.isNullOrBlank()) L("Check Waiting for the result")
+            else L("No response — check Waiting")
         cancelBtn?.visibility = View.GONE
         main.postDelayed({
             if (root === r) r.animate().alpha(0f).translationY(dp(40).toFloat()).setDuration(220)
@@ -126,7 +190,10 @@ class ProgressOverlay(private val svc: AccessibilityService) {
     }
 
     fun hideNow() {
-        root?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        root?.let {
+            try { wm.removeView(it) }
+            catch (e: Exception) { Log.w("ProgressOverlay", "Could not remove the USSD progress overlay", e) }
+        }
         root = null; title = null; step = null; spinner = null; mark = null; cancelBtn = null
     }
 }
