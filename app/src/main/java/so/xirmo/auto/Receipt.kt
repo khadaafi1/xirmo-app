@@ -8,7 +8,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.text.format.DateFormat
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -16,6 +19,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 
 internal object Receipt {
     internal fun maskNumber(number: String): String {
@@ -39,34 +43,73 @@ internal object Receipt {
     }
 
     internal fun content(context: Context, txn: Txn, shop: Prefs.ReceiptShop?, bundle: String): LinearLayout {
+        val ink = Color.rgb(27, 35, 48)
+        val muted = Color.rgb(108, 120, 136)
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
-            setPadding(56, 48, 56, 48)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(40, 60, 40, 52)
         }
-        fun text(value: String, size: Float, color: Int, bold: Boolean = false) {
-            container.addView(TextView(context).apply {
+        fun text(value: String, size: Float, color: Int, bold: Boolean = false): TextView =
+            TextView(context).apply {
                 this.text = value
-                textSize = size
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
                 setTextColor(color)
                 if (bold) setTypeface(typeface, Typeface.BOLD)
-                setPadding(0, 0, 0, 22)
-            })
-        }
-        val ink = Color.rgb(24, 37, 59)
-        val muted = Color.rgb(95, 108, 126)
+            }
         if (shop != null) {
-            if (shop.name.isNotBlank()) text(shop.name, 22f, ink, true)
-            if (shop.phone.isNotBlank()) text(shop.phone, 14f, muted)
+            if (shop.name.isNotBlank()) {
+                val initials = shop.name.trim().split(Regex("\\s+")).take(2)
+                    .joinToString("") { String(Character.toChars(it.codePointAt(0))).uppercase(Locale.ROOT) }
+                container.addView(text(initials, 44f, Color.rgb(13, 110, 82), true).apply {
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.rgb(226, 245, 236))
+                    }
+                }, LinearLayout.LayoutParams(132, 132).apply { bottomMargin = 24 })
+                container.addView(text(shop.name, 31f, ink, true).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 8 })
+            }
+            if (shop.phone.isNotBlank()) {
+                container.addView(text(shop.phone, 26f, muted).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 8 })
+            }
         }
-        text("TRANSACTION RECEIPT", 13f, muted, true)
-        text("$" + fmt(txn.amount), 30f, ink, true)
-        text(status(txn), 16f, Color.rgb(27, 85, 145), true)
-        text("Reference  #${txn.id}", 14f, ink)
-        text("Date  ${DateFormat.format("dd MMM yyyy, HH:mm", txn.created)}", 14f, ink)
-        text("Customer  ${maskNumber(txn.phone)}", 14f, ink)
-        if (bundle.isNotBlank()) text("Bundle  $bundle", 14f, ink)
-        text("This receipt reflects the status recorded in the app.", 12f, muted)
+        container.addView(text(status(txn), 34f, ink, true).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 42; bottomMargin = 14 })
+        container.addView(text("$" + String.format(Locale.US, "%.2f", txn.amount), 68f, ink, true).apply {
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 44 })
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(243, 244, 246))
+                cornerRadius = 24f
+            }
+            setPadding(30, 12, 30, 12)
+        }
+        container.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
+        fun row(label: String, value: String) {
+            val line = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.TOP
+                setPadding(0, 22, 0, 22)
+            }
+            card.addView(line, LinearLayout.LayoutParams(MATCH, WRAP))
+            line.addView(text(label, 29f, muted), LinearLayout.LayoutParams(0, WRAP, 4f))
+            line.addView(text(value, 29f, ink).apply { gravity = Gravity.END },
+                LinearLayout.LayoutParams(0, WRAP, 6f))
+        }
+        row("Transaction date", DateFormat.format("dd MMM yyyy, HH:mm", txn.created).toString())
+        row("Customer", maskNumber(txn.phone))
+        if (bundle.isNotBlank()) row("Bundle", bundle)
+        row("Reference", "#${txn.id}")
+        container.addView(text("This receipt reflects the status recorded in the app.", 23f, muted).apply {
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 32 })
         return container
     }
 

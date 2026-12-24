@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -35,6 +36,12 @@ class ReceiptTest {
     private fun response(tenant: String, name: String, phone: String) = JSONObject()
         .put("tenantId", tenant)
         .put("shop", JSONObject().put("tenantId", tenant).put("name", name).put("phone", phone))
+
+    private fun textViews(view: View): List<TextView> = when (view) {
+        is TextView -> listOf(view)
+        is ViewGroup -> (0 until view.childCount).flatMap { textViews(view.getChildAt(it)) }
+        else -> emptyList()
+    }
 
     @Test fun shopUpdatesAreScopedToSessionAndTenant() {
         val binding = prefs.authBinding()
@@ -86,22 +93,28 @@ class ReceiptTest {
 
     @Test fun receiptContentShowsOnlyShopNumberAndMaskedCustomer() {
         val txn = Txn(42, "hidden-txid", "615000111", 0.1, null, Status.WAITING,
-            "secret note", "secret sms", 1, 1)
+            "secret note", "secret sms", 1_798_150_000_000L, 1_798_150_000_000L)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val view = Receipt.content(context, txn, Prefs.ReceiptShop("T110", "Test Company", "615000222"), "Test bundle")
             view.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            view.layout(0, 0, 1000, view.measuredHeight)
             assertTrue(view.measuredHeight > 0)
-            val text = (0 until view.childCount).map { (view.getChildAt(it) as TextView).text.toString() }.joinToString("\n")
+            val text = textViews(view).joinToString("\n") { it.text.toString() }
             assertTrue(text.contains("Test Company"))
             assertTrue(text.contains("615000222"))
             assertTrue(text.contains("••••••111"))
             assertTrue(text.contains("not confirmed"))
+            assertTrue(text.contains("$0.10"))
+            assertTrue(text.contains("Transaction date"))
+            assertTrue(text.contains("Test bundle"))
             assertFalse(text.contains("615000111"))
             assertFalse(text.contains("secret"))
             assertFalse(text.contains("hidden-txid"))
             val noPhone = Receipt.content(context, txn, Prefs.ReceiptShop("T110", "Test Company", ""), "")
-            assertFalse((0 until noPhone.childCount).any { (noPhone.getChildAt(it) as TextView).text.toString().contains("615000222") })
+            assertFalse(textViews(noPhone).any { it.text.toString().contains("615000222") })
+            val noShop = Receipt.content(context, txn, null, "")
+            assertFalse(textViews(noShop).any { it.text.toString().contains("Test Company") || it.text.toString().contains("615000222") })
             val intent = Receipt.shareIntent(context, txn, Prefs.ReceiptShop("T110", "Test Company", "615000222"), "Test bundle")
             assertEquals(Intent.ACTION_SEND, intent.action)
             assertEquals("image/png", intent.type)
@@ -112,6 +125,26 @@ class ReceiptTest {
             assertEquals(1000, image.width)
             assertTrue(image.height > 0)
             image.recycle()
+        }
+    }
+
+    @Test fun longShopAndBundleWrapWithoutTruncation() {
+        val txn = Txn(43, "", "615000111", 1.0, null, Status.DONE, "", "", 1, 1)
+        val name = "A very long test shop name ".repeat(5)
+        val bundle = "A very long test bundle description ".repeat(5)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = Receipt.content(context, txn, Prefs.ReceiptShop("T110", name, ""), bundle)
+            view.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            view.layout(0, 0, 1000, view.measuredHeight)
+            val fields = textViews(view)
+            assertTrue(fields.any { it.text.toString() == "$1.00" })
+            for (value in listOf(name, bundle)) {
+                val field = fields.single { it.text.toString() == value }
+                assertTrue(field.lineCount > 1)
+                assertEquals(0, field.layout.getEllipsisCount(field.lineCount - 1))
+                assertTrue(field.height >= field.layout.height)
+            }
         }
     }
 }
