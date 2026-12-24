@@ -65,6 +65,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scroll: NestedScrollView
     private lateinit var swipe: SwipeRefreshLayout
     private lateinit var fab: ExtendedFloatingActionButton
+    private var rentWhatsapp: View? = null
     var historyFilter: String? = null
     var dashMore: Boolean
         get() = Prefs(this).dashMore
@@ -404,6 +405,12 @@ class MainActivity : AppCompatActivity() {
 
         val prefs = Prefs(this)
         val lic = License.state(prefs)
+        val rentEnded = lic == License.State.EXPIRED && prefs.removedMsg.isBlank()
+        scroll.setPadding(0, 0, 0, if (rentEnded) insetBottom + dp(96) else dp(80))
+        if (lic != License.State.EXPIRED || prefs.removedMsg.isNotBlank()) {
+            rentWhatsapp?.let { content.removeView(it) }
+            rentWhatsapp = null
+        }
         if (lic != License.State.OK) {      // 🔒 kirada ama internet
             nav.visibility = android.view.View.GONE
             findViewById<View>(R.id.navWrap).visibility = View.GONE
@@ -490,22 +497,16 @@ class MainActivity : AppCompatActivity() {
             col.text(prefs.licenseName.ifBlank { "" } + (if (prefs.licenseExpires > 0) "  ·  ended " + android.text.format.DateFormat.format("d MMM yyyy", prefs.licenseExpires) else ""),
                 13f, bold = true, color = C.MUTED).apply { gravity = android.view.Gravity.CENTER; setPadding(0, dp(6), 0, dp(10)) }
             try { RentPay.lockPay(this, col, prefs) } catch (_: Exception) {}
-            val support = col.card()
-            support.setPadding(dp(16), dp(14), dp(16), dp(14))
-            support.text("Need help with your rent?", 15f, bold = true)
-            support.text("Chat with Xirmo Data on WhatsApp.", 12.5f, color = C.MUTED)
-            support.button("Chat on WhatsApp", R.drawable.ic_chat) {
+            val widget = rentWhatsapp ?: rentWhatsappWidget(this) {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, whatsappRentUri()))
                 } catch (_: ActivityNotFoundException) {
                     android.widget.Toast.makeText(this, "No app can open the WhatsApp link.", android.widget.Toast.LENGTH_LONG).show()
                 }
-            }.apply {
-                backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF087C51.toInt())
-                setTextColor(C.WHITE)
-                iconTint = android.content.res.ColorStateList.valueOf(C.WHITE)
+            }.also { rentWhatsapp = it; content.addView(it) }
+            widget.layoutParams = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(dp(16), dp(16), dp(16), insetBottom + dp(16))
             }
-            support.text("Your message opens as a draft; you choose whether to send it.", 11.5f, color = C.MUTED)
         } else {
             col.text(License.message(prefs, s), 15f, color = C.MUTED).gravity = android.view.Gravity.CENTER
         }
