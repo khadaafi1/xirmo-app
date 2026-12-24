@@ -30,12 +30,8 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import android.view.Gravity
 import android.view.View
 
-internal fun whatsappRentUri(contact: String): Uri? {
-    val value = contact.trim()
-    if (!value.matches(Regex("\\+?[0-9][0-9 ()-]*"))) return null
-    val digits = value.filter { it in '0'..'9' }
-    if (!digits.matches(Regex("[1-9][0-9]{6,14}"))) return null
-    return Uri.Builder().scheme("https").authority("wa.me").appendPath(digits)
+internal fun whatsappRentUri(): Uri {
+    return Uri.Builder().scheme("https").authority("wa.me").appendPath("252710000594")
         .appendQueryParameter("text", "Asc walaal kusoo dhowow shirkada xirmo Data maxaan kaa caawinaa ?")
         .build()
 }
@@ -474,23 +470,22 @@ class MainActivity : AppCompatActivity() {
             col.text(prefs.licenseName.ifBlank { "" } + (if (prefs.licenseExpires > 0) "  ·  ended " + android.text.format.DateFormat.format("d MMM yyyy", prefs.licenseExpires) else ""),
                 13f, bold = true, color = C.MUTED).apply { gravity = android.view.Gravity.CENTER; setPadding(0, dp(6), 0, dp(10)) }
             try { RentPay.lockPay(this, col, prefs) } catch (_: Exception) {}
-            val whatsapp = whatsappRentUri(prefs.whatsappContact())
-            if (whatsapp != null) {
-                col.button("Contact us on WhatsApp", R.drawable.ic_phone, outlined = true) {
-                    val current = whatsappRentUri(Prefs(this).whatsappContact())
-                    if (current == null) {
-                        android.widget.Toast.makeText(this, "WhatsApp contact is unavailable. Try syncing.", android.widget.Toast.LENGTH_LONG).show()
-                        return@button
-                    }
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, current))
-                    } catch (_: ActivityNotFoundException) {
-                        android.widget.Toast.makeText(this, "No app can open the WhatsApp link.", android.widget.Toast.LENGTH_LONG).show()
-                    }
+            val support = col.card()
+            support.setPadding(dp(16), dp(14), dp(16), dp(14))
+            support.text("Need help with your rent?", 15f, bold = true)
+            support.text("Chat with Xirmo Data on WhatsApp.", 12.5f, color = C.MUTED)
+            support.button("Chat on WhatsApp", R.drawable.ic_chat) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, whatsappRentUri()))
+                } catch (_: ActivityNotFoundException) {
+                    android.widget.Toast.makeText(this, "No app can open the WhatsApp link.", android.widget.Toast.LENGTH_LONG).show()
                 }
-            } else {
-                col.text("WhatsApp contact is unavailable. Try syncing or contact the owner another way.", 12.5f, color = C.MUTED)
+            }.apply {
+                backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF087C51.toInt())
+                setTextColor(C.WHITE)
+                iconTint = android.content.res.ColorStateList.valueOf(C.WHITE)
             }
+            support.text("Your message opens as a draft; you choose whether to send it.", 11.5f, color = C.MUTED)
         } else {
             col.text(License.message(prefs, s), 15f, color = C.MUTED).gravity = android.view.Gravity.CENTER
         }

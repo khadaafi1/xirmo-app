@@ -124,8 +124,6 @@ object License {
     private fun store(p: Prefs, old: Snapshot, lic: JSONObject?, serverTime: Long, ok: Boolean,
                       message: String, clock: String, tenant: String, lastExpires: Long, tenantVerified: Boolean,
                       authBinding: String) {
-        val whatsappContact = if (tenantVerified && tenant.isNotBlank() && lic?.has("contact") == true)
-            if (lic.isNull("contact")) "" else lic.optString("contact") else null
         p.saveLicenseSnapshot(
             lic?.optLong("expires", old.expires) ?: old.expires, !ok,
             if (ok) "" else message.ifBlank { lic?.optString("message") ?: "" },
@@ -133,8 +131,7 @@ object License {
             lic?.optString("contact", old.contact) ?: old.contact,
             (lic?.optInt("graceHours", old.grace) ?: old.grace).coerceIn(1, 24 * 30),
             if (serverTime > 0) serverTime - System.currentTimeMillis() else old.offset,
-            clock, tenant, lastExpires, tenantVerified, authBinding,
-            if (whatsappContact != null) tenant else null, whatsappContact
+            clock, tenant, lastExpires, tenantVerified, authBinding
         )
     }
 
