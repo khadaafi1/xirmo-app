@@ -243,10 +243,9 @@ class MainActivity : AppCompatActivity() {
                 imageTintList = android.content.res.ColorStateList.valueOf(when {
                     navy && send -> C.WHITE; navy && on -> C.PRIMARY2; navy -> alpha(C.WHITE, 220)
                     send || on -> C.WHITE; else -> if (C.dark) C.shade(it.color, 0.35f) else it.color })
-                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(if (send) 15f else 13f)
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(if (send) 18f else 13f)
                     if (send) { orientation = android.graphics.drawable.GradientDrawable.Orientation.TL_BR
-                        colors = if (navy) intArrayOf(0xFF0756A5.toInt(), 0xFF07336B.toInt()) else intArrayOf(C.PRIMARY2, C.shade(C.PRIMARY2, -0.28f))
-                        if (navy) setStroke(dp(3), C.WHITE) }
+                        colors = intArrayOf(0xFF118A6A.toInt(), 0xFF05694F.toInt()) }
                     else if (navy) setColor(if (on) C.WHITE else 0x00000000)
                     else setColor(if (on) it.color else alpha(it.color, if (C.dark) 60 else 32)) }
                 if (send) elevation = dp(6f)
@@ -260,7 +259,7 @@ class MainActivity : AppCompatActivity() {
             tileBox.clipChildren = false; cell.clipChildren = false
             cell.addView(TextView(this).apply {
                 text = L(it.label); textSize = 12.5f; typeface = C.boldFace; gravity = android.view.Gravity.CENTER; maxLines = 1
-                setTextColor(if (navy) (if (on) C.WHITE else alpha(C.WHITE, 190)) else if (on) (if (C.dark) C.shade(it.color, 0.35f) else it.color) else C.TEXT); setPadding(0, dp(4), 0, 0)
+                setTextColor(if (navy) (if (on || send) C.WHITE else alpha(C.WHITE, 190)) else if (on) (if (C.dark) C.shade(it.color, 0.35f) else it.color) else C.TEXT); setPadding(0, dp(4), 0, 0)
                 androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 9, if (Prefs(context).bigText) 16 else 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(if (Prefs(this).bigText) 26 else 22)))
             cell.setOnClickListener { v ->

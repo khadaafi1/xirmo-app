@@ -460,8 +460,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     listOf(
         QuickAction(R.drawable.ic_add, "Register", C.PRIMARY) { editCustomer(null) },
         QuickAction(R.drawable.ic_people, "Customers", C.PRIMARY) { selectTab(R.id.nav_customers) },
-        QuickAction(R.drawable.ic_money, "Payments", C.SUCCESS) { selectTab(R.id.nav_history) },
-        QuickAction(R.drawable.ic_package, "Bundles", C.PURPLE) { selectTab(R.id.nav_bundles) }
+        QuickAction(R.drawable.ic_money, "Payments", C.SUCCESS) { selectTab(R.id.nav_history) }
     ).forEachIndexed { index, action ->
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -491,17 +490,6 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             ellipsize = TextUtils.TruncateAt.END
         }
     }
-    val registration = col.card { selectTab(R.id.nav_bundles) }
-    registration.setPadding(dp(14), dp(12), dp(14), dp(12))
-    registration.row().apply {
-        icon(R.drawable.ic_package, C.PRIMARY, 38)
-        val labels = LinearLayout(this@buildDashboard).apply { orientation = LinearLayout.VERTICAL }
-        addView(labels, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(10) })
-        labels.text("Bundle Registration", 14f, bold = true)
-        labels.text("Assign bundles to customers quickly", 11f, color = C.MUTED)
-        text("›", 22f, color = C.PRIMARY)
-    }
-
     // Keep billing details without interrupting the dashboard's reference-matched summary.
     try {
         val bj = org.json.JSONObject(prefs.billingJson)
@@ -654,8 +642,6 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         val (inSum0, inCount0) = db.receivedBetween(today, Long.MAX_VALUE)
         val rej = db.txns(Status.REJECTED, 500).count { it.created >= today }
         val refd = db.txns(Status.REFUNDED, 500).count { it.created >= today }
-        val (wSum0, wCount0) = db.doneBetween(dayStart(-6), Long.MAX_VALUE)
-        val (mSum0, mCount0) = db.doneBetween(monthStart(), Long.MAX_VALUE)
         col.sectionTitle("Today")
         col.metricGrid(listOf(
             Metric(R.drawable.ic_money, "Payment received", "$inCount0", "$" + "%.2f".format(inSum0) + " today", 0xFF2563EB.toInt()) { selectTab(R.id.nav_history) },
@@ -663,9 +649,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             Metric(R.drawable.ic_hourglass, "Waiting", "${db.count(Status.WAITING)}", "awaiting decision", 0xFFF59E0B.toInt()) { selectTab(R.id.nav_waiting) },
             Metric(R.drawable.ic_queue, "Queue", "${db.count(Status.QUEUED) + db.count(Status.SENDING)}", "sending now", 0xFF6366F1.toInt()),
             Metric(R.drawable.ic_warning, "Rejected", "$rej", "refund: $refd", 0xFFF43F5E.toInt()) { selectTab(R.id.nav_history) },
-            Metric(R.drawable.ic_people, "Customers", "${db.customerGroups().size}", "registered", 0xFFA855F7.toInt()) { selectTab(R.id.nav_customers) },
-            Metric(R.drawable.ic_trending, "7 days", "$" + "%,.2f".format(wSum0), "$wCount0 bundles", 0xFF14B8A6.toInt()),
-            Metric(R.drawable.ic_calendar, "This month", "$" + "%,.2f".format(mSum0), "$mCount0 bundles", 0xFF1E3A8A.toInt())
+            Metric(R.drawable.ic_people, "Customers", "${db.customerGroups().size}", "registered", 0xFFA855F7.toInt()) { selectTab(R.id.nav_customers) }
         ))
     }
 
@@ -732,24 +716,6 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         }
         if (kotlin.math.abs(diff) >= 0.01) x.text("Difference = received − data sent − waiting. Check History (rejected / queue).", 11.5f, color = C.MUTED)
             .setPadding(0, dp(8), 0, 0)
-    }
-
-    // --- Xirmooyinka (grid) — riix si aad gacanta ugu dirto ---
-    val shop = db.bundles(true)
-    if (shop.isNotEmpty()) {
-        val hdr = col.row()
-        hdr.text("Bundles", 17f, bold = true).apply { setPadding(dp(4), dp(8), 0, dp(10)) }
-            .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-        hdr.text("View all ›", 13f, bold = true, color = C.PRIMARY).setOnClickListener { selectTab(R.id.nav_bundles) }
-        shop.take(4).chunked(2).forEach { pair ->
-            val r = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) }
-            }
-            col.addView(r)
-            pair.forEachIndexed { i, b -> bundleTile(r, b, i == 0) { manualSend(b) } }
-            if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(6) })
-        }
     }
 
     // --- Update cusub ---
