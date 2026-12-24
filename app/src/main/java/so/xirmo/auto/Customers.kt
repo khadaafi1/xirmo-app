@@ -221,6 +221,14 @@ private fun splitPhones(prefs: Prefs, s: String): List<String> =
     s.split(',', ';', '\n', ' ', '/').map { SmsParser.normalizePhone(prefs, it.trim()) }
         .filter { it.length >= 7 }.distinct()
 
+internal fun customerOperatorWarning(bundleOperators: List<String>, numberOperator: String?): String? {
+    val operators = bundleOperators.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+    val only = operators.singleOrNull() ?: return null
+    val number = numberOperator ?: return null
+    if (number.equals(only, ignoreCase = true)) return null
+    return "This is a $number number, but only $only bundles are available. Check the number before saving."
+}
+
 /**
  * New / edit customer in 3 steps: who (name + data number), pays from (chips), bundles —
  * one tab per telecom, tick several (one per price): the amount they send picks the bundle.
@@ -257,10 +265,15 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     step(1, "Data number", "— bundles go here")
     val data = f.field("Data number", g?.dataPhone ?: "", InputType.TYPE_CLASS_PHONE, "71xxxxxxx", R.drawable.ic_send)
     val opTag = f.info("", C.MUTED).apply { visibility = android.view.View.GONE; textSize = 12.5f }
+    val opWarning = f.info("", C.WARNING).apply { visibility = android.view.View.GONE; textSize = 12.5f }
+    val activeOperators = bundles.filter { it.active }.map { it.operator }
     fun showOp() {
         val op = Operators.of(prefs, SmsParser.normalizePhone(prefs, data.text.toString()))
         opTag.visibility = if (op != null) android.view.View.VISIBLE else android.view.View.GONE
         if (op != null) { opTag.text = L("📶 $op number"); opTag.setTextColor(OpLogo.color(prefs, op)) }
+        val warning = customerOperatorWarning(activeOperators, Operators.of(prefs, data.text.toString()))
+        opWarning.visibility = if (warning == null) android.view.View.GONE else android.view.View.VISIBLE
+        if (warning != null) opWarning.text = L(warning)
     }
     data.addTextChangedListener(object : android.text.TextWatcher {
         override fun afterTextChanged(e: android.text.Editable?) { showOp() }
