@@ -7,6 +7,7 @@ import androidx.security.crypto.MasterKey
 
 class Prefs(ctx: Context) {
     private val app = ctx.applicationContext
+    internal val appContext: Context get() = app
     private val sp: SharedPreferences = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     /** Token-ka login-ka: si qarsoon (Android Keystore + AES-256). */
@@ -19,6 +20,7 @@ class Prefs(ctx: Context) {
     private val vault: SharedPreferences by lazy { enc(app, "vault") }
 
     companion object {
+        internal val authLock = Any()
         /** Fayl qarsoon; haddii furaha Keystore-ku lumo (tusaale restore) → dib u abuur, app-ku ha dhicin. */
         fun enc(app: Context, name: String): SharedPreferences {
             fun open() = EncryptedSharedPreferences.create(
@@ -222,7 +224,7 @@ class Prefs(ctx: Context) {
 
     var token: String
         get() = secure.getString("token", "") ?: ""
-        set(v) = secure.edit().putString("token", v).apply()
+        set(v) = setCredential("token", v)
 
     /** App unlock passcode (hash). */
     var passcode: String
@@ -242,7 +244,17 @@ class Prefs(ctx: Context) {
     /** 1.8: the PHONE's own key — sending + sync continue while nobody is logged in. Only "Remove" in the portal stops it. */
     var deviceKey: String
         get() = secure.getString("deviceKey", "") ?: ""
-        set(v) = secure.edit().putString("deviceKey", v).apply()
+        set(v) = setCredential("deviceKey", v)
+
+    private fun setCredential(key: String, value: String) = synchronized(authLock) {
+        if ((secure.getString(key, "") ?: "") == value) return@synchronized
+        val db = Db.get(app)
+        db.setExpiryTenant("", "")
+        db.expiryTransaction {
+            check(secure.edit().putString(key, value).commit()) { "Could not save account credentials" }
+            db.setExpiryTenant("", authBinding())
+        }
+    }
     /** When the person's session ends (local clock). 0 = old long session. */
     var sessionEnds: Long
         get() = sp.getLong("sessEnds", 0L)
@@ -314,6 +326,50 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putString("acks", v).apply()
 
     // ---------- Rukhsadda (kirada) ----------
+    internal fun licenseSnapshot(): Map<String, *> = sp.all
+    internal val licenseTenant: String get() = sp.getString("licTenant", "") ?: ""
+    internal val licenseTenantVerified: Boolean get() = sp.getBoolean("licTenantVerified", false)
+    internal fun authBinding(token: String = this.token, deviceKey: String = this.deviceKey): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("${token.length}:$token$deviceKey".toByteArray(Charsets.UTF_8))
+        val hex = "0123456789abcdef"
+        return buildString(digest.size * 2) {
+            digest.forEach { byte ->
+                val value = byte.toInt() and 0xff
+                append(hex[value ushr 4]); append(hex[value and 0x0f])
+            }
+        }
+    }
+    internal fun licenseBoundTo(binding: String): Boolean {
+        val values = sp.all
+        return values["licTenantVerified"] == true && values["licAuth"] == binding
+    }
+    internal fun boundTenant(binding: String): String {
+        val values = sp.all
+        return if (values["licTenantVerified"] == true && values["licAuth"] == binding)
+            values["licTenant"] as? String ?: "" else ""
+    }
+    internal fun markLicenseContact(boot: Int, elapsed: Long) {
+        check(sp.edit().putInt("licContactBoot", boot).putLong("licContactElapsed", elapsed).commit()) {
+            "Could not save portal contact"
+        }
+    }
+
+    internal fun saveLicenseSnapshot(
+        expires: Long, blocked: Boolean, message: String, name: String, contact: String,
+        grace: Int, offset: Long, clock: String, tenant: String, lastExpires: Long, tenantVerified: Boolean,
+        authBinding: String
+    ) {
+        check(sp.edit()
+            .putLong("licExp", expires).putBoolean("licBlocked", blocked)
+            .putString("licMsg", message).putString("licName", name).putString("contact", contact)
+            .putInt("grace", grace).putLong("srvOff", offset).putString("licClock", clock)
+            .putString("licTenant", tenant).putLong("licLastExpires", lastExpires)
+            .putBoolean("licTenantVerified", tenantVerified)
+            .putString("licAuth", authBinding)
+            .commit()) { "Could not save license state" }
+    }
+
     var licenseExpires: Long
         get() = sp.getLong("licExp", 0L)
         set(v) = sp.edit().putLong("licExp", v).apply()
@@ -506,8 +562,15 @@ class Prefs(ctx: Context) {
     val loggedIn get() = token.isNotBlank()
 
     /** The PERSON leaves; the phone keeps its key and keeps sending. */
-    fun logout() {
+    fun logout() = synchronized(authLock) {
+        val bound = licenseBoundTo(authBinding())
+        val oldKey = deviceKey
         token = ""; userName = ""; userRole = ""; sessionEnds = 0L
+        if (bound && oldKey.isNotBlank()) {
+            val binding = authBinding("", oldKey)
+            Db.get(app).setExpiryTenant(licenseTenant, binding)
+            check(sp.edit().putString("licAuth", binding).commit()) { "Could not preserve phone license" }
+        }
     }
     /** Removed in the portal (or its key is no longer valid): the phone stops. */
     fun removePhone(msg: String) {

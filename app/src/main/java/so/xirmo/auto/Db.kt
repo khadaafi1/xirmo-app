@@ -47,6 +47,9 @@ data class IncomingSms(
     val subscriptionId: Int
 )
 
+internal const val LEGACY_UNKNOWN_NOTE =
+    "From before the app update — company not known. Not sent automatically. Check, then send or reject by hand."
+
 object Status {
     const val QUEUED = "QUEUED"     // safka ku jira, automatic ayaa loo diri doonaa
     const val PROCESSING = "PROCESSING"
@@ -112,7 +115,7 @@ fun pricesToJson(m: Map<Long, Pair<Double, String>>): org.json.JSONObject = org.
     m.forEach { (id, v) -> put(id.toString(), org.json.JSONObject().put("p", v.first).put("r", v.second)) }
 }
 
-class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 10) {
+class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 11) {
 
     companion object {
         @Volatile private var inst: Db? = null
@@ -141,6 +144,50 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         db.execSQL("CREATE INDEX idx_txn_status ON txns(status)")
         createCustomers(db)
         createIncomingSms(db)
+        createExpiryTables(db)
+    }
+
+    private fun createExpiryTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_commands(txn_id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, command_id TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_reports(id INTEGER PRIMARY KEY AUTOINCREMENT, tenant TEXT NOT NULL, command_id TEXT, details TEXT NOT NULL, created INTEGER NOT NULL, state INTEGER NOT NULL DEFAULT 0, rejected_login INTEGER NOT NULL DEFAULT 0, UNIQUE(tenant, command_id))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_sending(txn_id INTEGER PRIMARY KEY)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_legacy_queue(txn_id INTEGER PRIMARY KEY, queued_at INTEGER, origin TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_review(txn_id INTEGER PRIMARY KEY, note TEXT NOT NULL, previous_note TEXT NOT NULL DEFAULT '', unknown INTEGER NOT NULL, legacy INTEGER NOT NULL, resolved INTEGER NOT NULL DEFAULT 0, interrupted INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_context(id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, auth_binding TEXT NOT NULL)")
+        db.execSQL("INSERT OR IGNORE INTO expiry_context(id,tenant,auth_binding) VALUES(1,'','')")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_txn_origin(txn_id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, command_id TEXT, auth_binding TEXT NOT NULL)")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS expiry_origin_insert AFTER INSERT ON txns
+            BEGIN INSERT INTO expiry_txn_origin(txn_id,tenant,command_id,auth_binding)
+            SELECT NEW.id,tenant,NULL,auth_binding FROM expiry_context WHERE id=1; END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS expiry_origin_requeue AFTER UPDATE OF status ON txns
+            WHEN OLD.status<>'QUEUED' AND NEW.status='QUEUED'
+            AND NOT EXISTS(SELECT 1 FROM expiry_review WHERE txn_id=NEW.id AND (resolved=0 OR unknown=1))
+            BEGIN INSERT OR REPLACE INTO expiry_txn_origin(txn_id,tenant,command_id,auth_binding)
+            SELECT NEW.id,tenant,NULL,auth_binding FROM expiry_context WHERE id=1; END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS expiry_legacy_dequeue AFTER UPDATE OF status ON txns
+            WHEN OLD.status='QUEUED' AND NEW.status<>'QUEUED'
+            BEGIN DELETE FROM expiry_legacy_queue WHERE txn_id=OLD.id; END""")
+        val manualDecision = """(NEW.status IN ('QUEUED','FORWARD') AND
+            (NEW.note LIKE 'Approved by dealer%' OR NEW.note LIKE 'Dealer: resent%')) OR
+            (NEW.status='REJECTED' AND NEW.note LIKE 'Rejected by dealer%') OR
+            (NEW.status='REFUND_QUEUED' AND NEW.note='Dealer: refund')"""
+        val reviewNote = "(SELECT note FROM expiry_review WHERE txn_id=NEW.id)"
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS expiry_review_hold AFTER UPDATE ON txns
+            WHEN EXISTS(SELECT 1 FROM expiry_review WHERE txn_id=NEW.id AND resolved=0)
+            AND NOT ($manualDecision) AND (NEW.status<>'WAITING' OR NEW.note<>$reviewNote)
+            BEGIN UPDATE txns SET status='WAITING',note=$reviewNote WHERE id=NEW.id; END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS expiry_review_resolve AFTER UPDATE ON txns
+            WHEN EXISTS(SELECT 1 FROM expiry_review WHERE txn_id=NEW.id AND resolved=0) AND ($manualDecision)
+            BEGIN UPDATE expiry_review SET resolved=1 WHERE txn_id=NEW.id; END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS expiry_legacy_sending_stopped AFTER UPDATE OF status ON txns
+            WHEN OLD.status='SENDING' AND NEW.status='WAITING'
+            AND EXISTS(SELECT 1 FROM expiry_legacy_queue WHERE txn_id=NEW.id)
+            BEGIN
+                INSERT OR IGNORE INTO expiry_review(txn_id,note,previous_note,unknown,legacy,interrupted)
+                    VALUES(NEW.id,'$LEGACY_UNKNOWN_NOTE',OLD.note,1,1,1);
+                UPDATE txns SET note='$LEGACY_UNKNOWN_NOTE' WHERE id=NEW.id;
+                DELETE FROM expiry_legacy_queue WHERE txn_id=NEW.id;
+            END""")
     }
 
     private fun createIncomingSms(db: SQLiteDatabase) {
@@ -194,6 +241,10 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
             if ("prices" !in cols) db.execSQL("ALTER TABLE customers ADD COLUMN prices TEXT NOT NULL DEFAULT ''")
         }
         if (oldVersion < 10) createIncomingSms(db)
+        if (oldVersion < 11) {
+            createExpiryTables(db)
+            db.execSQL("INSERT INTO expiry_legacy_queue(txn_id,origin) SELECT id, CASE WHEN (txid LIKE 'P%' AND note LIKE 'Portal: gacanta%') OR (txid LIKE 'B%' AND note LIKE '🎁 Bonus%') THEN 'portal' ELSE 'legacy' END FROM txns WHERE status IN ('QUEUED','SENDING')")
+        }
     }
 
     fun storeIncomingSms(address: String, body: String, subscriptionId: Int): Long {
@@ -509,6 +560,224 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         readableDatabase.rawQuery(
             "SELECT $txnCols FROM txns WHERE status=? ORDER BY id ASC LIMIT 1", arrayOf(Status.QUEUED)
         ).use { c -> if (c.moveToFirst()) c.toTxn() else null }
+
+    fun <T> expiryTransaction(block: () -> T): T {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val result = block()
+            db.setTransactionSuccessful()
+            return result
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun linkExpiryCommand(txnId: Long, tenant: String, commandId: String, authBinding: String = Prefs(appCtx).authBinding()) {
+        require(txnId > 0 && tenant.isNotBlank() && commandId.isNotBlank())
+        check(writableDatabase.insertWithOnConflict("expiry_commands", null, ContentValues().apply {
+            put("txn_id", txnId); put("tenant", tenant); put("command_id", commandId)
+        }, SQLiteDatabase.CONFLICT_REPLACE) != -1L) { "Could not save portal command" }
+        check(writableDatabase.insertWithOnConflict("expiry_txn_origin", null, ContentValues().apply {
+            put("txn_id", txnId); put("tenant", tenant); put("command_id", commandId)
+            put("auth_binding", authBinding)
+        }, SQLiteDatabase.CONFLICT_REPLACE) != -1L) { "Could not save command origin" }
+    }
+
+    fun setExpiryTenant(tenant: String, authBinding: String, assignUnknown: Boolean = true) {
+        val db = writableDatabase
+        if (!assignUnknown && authBinding.isNotBlank()) {
+            db.execSQL("UPDATE expiry_txn_origin SET auth_binding='' WHERE tenant='' AND auth_binding=?", arrayOf(authBinding))
+        }
+        check(db.update("expiry_context", ContentValues().apply {
+            put("tenant", tenant); put("auth_binding", authBinding)
+        }, "id=1", null) == 1) { "Could not save company context" }
+        if (assignUnknown && tenant.isNotBlank() && authBinding.isNotBlank()) {
+            db.execSQL("UPDATE expiry_txn_origin SET tenant=? WHERE tenant='' AND auth_binding=?", arrayOf(tenant, authBinding))
+        }
+    }
+
+    fun holdUnknownLegacyQueue(currentId: Long?): Int {
+        if (!readableDatabase.rawQuery("SELECT 1 FROM expiry_legacy_queue LIMIT 1", null).use { it.moveToFirst() }) return 0
+        return expiryTransaction {
+            val db = writableDatabase
+            val rows = db.rawQuery(
+                "SELECT id,note FROM txns WHERE status=? AND id IN (SELECT txn_id FROM expiry_legacy_queue) " +
+                    "AND id NOT IN (SELECT txn_id FROM expiry_commands) ORDER BY id",
+                arrayOf(Status.QUEUED)
+            ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) } }
+            var updated = maxOf(System.currentTimeMillis(), Prefs(appCtx).lastPushAt + 1)
+            var count = 0
+            for ((id, previousNote) in rows) {
+                if (id == currentId) continue
+                val changed = db.update("txns", ContentValues().apply {
+                    put("status", Status.WAITING)
+                    put("note", LEGACY_UNKNOWN_NOTE)
+                    put("updated", updated++)
+                }, "id=? AND status=?", arrayOf(id.toString(), Status.QUEUED))
+                if (changed == 1) {
+                    db.execSQL("INSERT OR IGNORE INTO expiry_review(txn_id,note,previous_note,unknown,legacy,interrupted) VALUES(?,?,?,1,1,?)",
+                        arrayOf(id, LEGACY_UNKNOWN_NOTE, previousNote, if (previousNote.startsWith("↻ Retried automatically:")) 1 else 0))
+                    count++
+                }
+            }
+            count
+        }
+    }
+
+    fun rememberSendingAtExpiry() {
+        writableDatabase.execSQL("INSERT OR IGNORE INTO expiry_sending(txn_id) SELECT id FROM txns WHERE status=?", arrayOf(Status.SENDING))
+    }
+
+    fun holdInterruptedExpiredRetries(currentId: Long?): Int {
+        if (!readableDatabase.rawQuery("SELECT 1 FROM expiry_sending LIMIT 1", null).use { it.moveToFirst() }) return 0
+        return expiryTransaction {
+            val db = writableDatabase
+            val rows = db.rawQuery(
+                "SELECT id,note FROM txns WHERE status=? AND note LIKE ? AND id<>? AND id IN (SELECT txn_id FROM expiry_sending)",
+                arrayOf(Status.QUEUED, "↻ Retried automatically:%", (currentId ?: -1).toString())
+            ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) } }
+            val note = "Rental expired before the retry. The first attempt may have been sent; check before resending."
+            var updated = maxOf(System.currentTimeMillis(), Prefs(appCtx).lastPushAt + 1)
+            var count = 0
+            rows.forEach { (id, previousNote) ->
+                val changed = db.update("txns", ContentValues().apply {
+                    put("status", Status.WAITING); put("note", note); put("updated", updated++)
+                }, "id=? AND status=?", arrayOf(id.toString(), Status.QUEUED))
+                if (changed == 1) {
+                    db.execSQL("INSERT OR REPLACE INTO expiry_review(txn_id,note,previous_note,unknown,legacy,interrupted) VALUES(?,?,?,0,0,1)", arrayOf(id, note, previousNote))
+                    count++
+                }
+            }
+            db.execSQL("DELETE FROM expiry_sending WHERE txn_id<>? AND txn_id NOT IN (SELECT id FROM txns WHERE status=?)",
+                arrayOf(currentId ?: -1, Status.SENDING))
+            count
+        }
+    }
+
+    fun timestampLegacyQueue(serverTime: Long) {
+        if (serverTime > 0) writableDatabase.execSQL(
+            "UPDATE expiry_legacy_queue SET queued_at=? WHERE queued_at IS NULL", arrayOf(serverTime))
+    }
+
+    fun holdExpiredQueue(currentId: Long?): Int = expiryTransaction {
+        val db = writableDatabase
+        val rows = db.rawQuery("SELECT $txnCols FROM txns WHERE status=? ORDER BY id", arrayOf(Status.QUEUED))
+            .use { c -> buildList { while (c.moveToNext()) add(c.toTxn()) } }
+        var changed = 0
+        var updated = maxOf(System.currentTimeMillis(), Prefs(appCtx).lastPushAt + 1)
+        for (t in rows) {
+            if (t.id == currentId) continue
+            val interrupted = t.note.startsWith("↻ Retried automatically:")
+            val linked = if (t.note.startsWith("Portal: ") || t.note.startsWith("🎁 Bonus")) {
+                db.rawQuery("SELECT tenant,command_id FROM expiry_commands WHERE txn_id=?", arrayOf(t.id.toString()))
+                    .use { c -> if (c.moveToFirst()) c.getString(0) to c.getString(1) else null }
+            } else null
+            val legacyId = when {
+                t.note.startsWith("Portal: gacanta") && t.txid.startsWith("P") -> t.txid.drop(1)
+                t.note.startsWith("🎁 Bonus") && t.txid.startsWith("B") -> t.txid.drop(1)
+                else -> ""
+            }
+            val origin = db.rawQuery("SELECT tenant,command_id FROM expiry_txn_origin WHERE txn_id=?",
+                arrayOf(t.id.toString())).use { c ->
+                if (c.moveToFirst()) c.getString(0) to (if (c.isNull(1)) null else c.getString(1)) else null
+            }
+            val reportTenant = linked?.first ?: origin?.first.orEmpty()
+            val command = linked ?: legacyId.takeIf { it.isNotBlank() && reportTenant.isNotBlank() }?.let { reportTenant to it }
+            val unknownCompany = reportTenant.isBlank()
+            val note = if (interrupted)
+                "Rental expired before the retry. The first attempt may have been sent; check before resending."
+            else if (unknownCompany)
+                "Company not known. Not sent automatically. Check, then send or reject by hand."
+            else "Not sent: rental expired. The shop must decide whether to resend."
+            val count = db.update("txns", ContentValues().apply {
+                put("status", Status.WAITING); put("note", note); put("updated", updated++)
+            }, "id=? AND status=?", arrayOf(t.id.toString(), Status.QUEUED))
+            if (count != 1) continue
+            changed++
+            db.execSQL("INSERT OR REPLACE INTO expiry_review(txn_id,note,previous_note,unknown,legacy,interrupted) VALUES(?,?,?,?,?,?)",
+                arrayOf(t.id, note, t.note, if (unknownCompany && !interrupted) 1 else 0, 0, if (interrupted) 1 else 0))
+            if (!interrupted && !unknownCompany) {
+                val bundle = t.bundleId?.let { bundle(it)?.name }.orEmpty().replace(Regex("\\d{4,}"), "***")
+                val inserted = db.insertWithOnConflict("expiry_reports", null, ContentValues().apply {
+                    put("tenant", reportTenant)
+                    if (command != null) put("command_id", command.second) else putNull("command_id")
+                    put("details", "expired · local ${t.id} · $bundle")
+                    put("created", System.currentTimeMillis())
+                }, SQLiteDatabase.CONFLICT_IGNORE)
+                check(inserted != -1L || command != null) { "Could not save expiry report" }
+            }
+            db.delete("expiry_commands", "txn_id=?", arrayOf(t.id.toString()))
+        }
+        changed
+    }
+
+    data class ExpiryReport(val id: Long, val commandId: String?, val details: String, val created: Long)
+
+    fun pendingExpiryReports(tenant: String): List<ExpiryReport> {
+        if (tenant.isBlank()) return emptyList()
+        return readableDatabase.rawQuery(
+            "SELECT id,command_id,details,created FROM expiry_reports WHERE tenant=? AND state=0 ORDER BY id LIMIT 500",
+            arrayOf(tenant)
+        ).use { c -> buildList {
+            while (c.moveToNext()) add(ExpiryReport(c.getLong(0), if (c.isNull(1)) null else c.getString(1), c.getString(2), c.getLong(3)))
+        } }
+    }
+
+    fun txnsUpdatedSinceExcludingUnknown(since: Long, limit: Int = 150): List<Txn> =
+        readableDatabase.rawQuery(
+            "SELECT $txnCols FROM txns WHERE updated>? " +
+                "AND id NOT IN (SELECT txn_id FROM expiry_legacy_queue) " +
+                "AND id NOT IN (SELECT txn_id FROM expiry_review WHERE unknown=1) " +
+                "ORDER BY updated ASC LIMIT $limit", arrayOf(since.toString())
+        ).use { c -> buildList { while (c.moveToNext()) add(c.toTxn()) } }
+
+    fun countUnknownExpiryReports(): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM expiry_review WHERE unknown=1", null)
+            .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+    fun isExpiryReviewBlockedForPortal(id: Long): Boolean =
+        readableDatabase.rawQuery("SELECT 1 FROM expiry_review WHERE txn_id=? AND (resolved=0 OR unknown=1)", arrayOf(id.toString()))
+            .use { it.moveToFirst() }
+
+    fun unknownExpiryWasInterrupted(id: Long): Boolean =
+        readableDatabase.rawQuery("SELECT 1 FROM expiry_review WHERE txn_id=? AND interrupted=1", arrayOf(id.toString()))
+            .use { it.moveToFirst() }
+
+    fun previousExpiryNote(id: Long): String =
+        readableDatabase.rawQuery("SELECT previous_note FROM expiry_review WHERE txn_id=?", arrayOf(id.toString()))
+            .use { if (it.moveToFirst()) it.getString(0) else "" }
+
+    fun clearOldWaitingExceptExpiryReview(hours: Int): List<Long> {
+        if (hours <= 0) return emptyList()
+        val cut = System.currentTimeMillis() - hours * 3_600_000L
+        val ids = readableDatabase.rawQuery(
+            "SELECT id FROM txns WHERE status=? AND updated<? AND id NOT IN (SELECT txn_id FROM expiry_review WHERE resolved=0)",
+            arrayOf(Status.WAITING, cut.toString())
+        ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+        ids.forEach { id ->
+            update(id, Status.REJECTED, "⌛ Cleared from Waiting: no decision in $hours h. No bundle was sent and the money was NOT refunded — open it in History if the customer asks.")
+        }
+        return ids
+    }
+
+    fun finishExpiryReports(tenant: String, ids: List<Long>, state: Int) = expiryTransaction {
+        val db = writableDatabase
+        ids.forEach { id ->
+            if (state == 1) db.delete("expiry_reports", "id=? AND tenant=? AND state=0", arrayOf(id.toString(), tenant))
+            else db.update("expiry_reports", ContentValues().apply {
+                put("state", state)
+                if (state == 3) put("rejected_login", Prefs(appCtx).loginAt)
+            },
+                "id=? AND tenant=? AND state=0", arrayOf(id.toString(), tenant))
+        }
+    }
+
+    fun retryRejectedExpiryReports(tenant: String, loginAt: Long) {
+        if (tenant.isBlank() || loginAt <= 0) return
+        writableDatabase.execSQL("UPDATE expiry_reports SET state=0 WHERE tenant=? AND state=3 AND rejected_login<?",
+            arrayOf(tenant, loginAt))
+    }
 
     fun update(id: Long, status: String, note: String? = null, bundleId: Long? = null, phone: String? = null) {
         val v = ContentValues().apply {

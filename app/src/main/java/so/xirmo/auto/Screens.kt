@@ -55,6 +55,7 @@ fun statusStyle(s: String): Triple<Int, Int, String> = when (s) {
 fun plainReason(note: String, amount: Double = 0.0): String {
     telecomReply(note).takeIf { it.isNotBlank() }?.let { return "Not sent: " + it.take(70) }
     val n = note.substringBefore("— Tallaabooyinka").substringBefore("— USSD steps").substringBefore("\n\n— hore —").substringBefore("\n\n— earlier —").trim()
+    if (n == LEGACY_UNKNOWN_NOTE) return n
     Regex("(\\d+) bundles have this price \\(\\$([0-9.]+)\\)").find(n)?.let { return "${it.groupValues[1]} bundles cost $${it.groupValues[2]} — choose one" }
     if (n.contains("Customer not registered")) return "New customer — register & send"
     Regex("Number (\\d+) is (\\w+) but the bundle is (\\w+)").find(n)?.let { return "Number is ${it.groupValues[2]}, bundle is ${it.groupValues[3]} — check" }
@@ -882,7 +883,20 @@ fun MainActivity.txnRow(
     mid.text(if (!showNote && (t.status == Status.WAITING || t.status == Status.REJECTED) && t.note.isNotBlank()) plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount)
         else "$bundle  •  $ago", 12.5f, color = C.MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     if (showNote && t.note.isNotBlank()) mid.text(if (t.status == Status.WAITING) plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount) else BundleInfo.mask(Prefs(this), t.note), 12.5f, bold = t.status == Status.WAITING, color = color).apply {
-        maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+        maxLines = if (t.status == Status.WAITING && t.note == LEGACY_UNKNOWN_NOTE) Int.MAX_VALUE else 2
+        ellipsize = TextUtils.TruncateAt.END
+    }
+    if (showNote && t.status == Status.WAITING &&
+        (t.note == LEGACY_UNKNOWN_NOTE || t.note.startsWith("Rental expired before the retry.")) &&
+        Db.get(this).unknownExpiryWasInterrupted(t.id)) {
+        if (t.note == LEGACY_UNKNOWN_NOTE) {
+            mid.text("The first attempt may have been sent — check before resending.", 12.5f, bold = true, color = C.DANGER)
+        }
+        val previous = Db.get(this).previousExpiryNote(t.id)
+        if (previous.isNotBlank()) mid.text("Previous attempt details ›", 12.5f, bold = true, color = C.PRIMARY).setOnClickListener {
+            MaterialAlertDialogBuilder(this).setTitle("Previous attempt")
+                .setMessage(BundleInfo.mask(Prefs(this), previous)).setPositiveButton("OK", null).show()
+        }
     }
 
     val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }

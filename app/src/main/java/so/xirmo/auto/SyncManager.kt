@@ -35,7 +35,7 @@ object SyncManager {
         try { XirmoWidget.update(app); Nightly.schedule(app) } catch (_: Throwable) {}
         try { AutoUpdate.tick(app) } catch (_: Throwable) {}
         try { RentPay.remind(app) } catch (_: Throwable) {}
-        try { val h = Prefs(app).waitClearHours; if (h > 0) Db.get(app).clearOldWaiting(h).let { ids -> if (ids.isNotEmpty()) { ids.forEach { Notif.cancelPayment(app, it) }; syncSoon(app) } } } catch (_: Throwable) {}
+        try { val h = Prefs(app).waitClearHours; if (h > 0) Db.get(app).clearOldWaitingExceptExpiryReview(h).let { ids -> if (ids.isNotEmpty()) { ids.forEach { Notif.cancelPayment(app, it) }; syncSoon(app) } } } catch (_: Throwable) {}
         // Payments waiting (last 6 h) → sync every 10 s, so a customer saved in the portal is picked up quickly
         val fast = try { Db.get(app).countSince(Status.WAITING, System.currentTimeMillis() - 6 * 3600_000L) > 0 } catch (_: Exception) { false }
         main.postDelayed({ loop(app) }, (if (fast) 10 else Config.SYNC_SECONDS) * 1000L)
@@ -71,15 +71,27 @@ object SyncManager {
         val prefs = Prefs(app)
         val db = Db.get(app)
 
-        val txns = db.txnsUpdatedSince(prefs.lastPushAt)
+        License.prepareForSync(prefs)
+        val txns = db.txnsUpdatedSinceExcludingUnknown(prefs.lastPushAt)
         val sentErrs = prefs.pendingErrors
         val sentRent = prefs.pendingRent
         val sentOps = prefs.pendingCustomerOps
         val sentBOps = prefs.pendingBundleOps
+        val sentToken = prefs.token
+        val sentDeviceKey = prefs.deviceKey
+        val sentBinding = prefs.authBinding(sentToken, sentDeviceKey)
+        val sentTenant = prefs.boundTenant(sentBinding)
+        val expiryReports = db.pendingExpiryReports(sentTenant)
+        val commandReports = expiryReports.filter { it.commandId != null }
+        val localReports = expiryReports.filter { it.commandId == null }
+        val audit = Audit.pending(prefs)
+        localReports.forEach {
+            audit.put(JSONObject().put("time", it.created).put("action", "not sent").put("details", it.details))
+        }
         val req = JSONObject()
             .put("action", "sync")
-            .put("token", prefs.token)
-            .put("deviceKey", prefs.deviceKey)
+            .put("token", sentToken)
+            .put("deviceKey", sentDeviceKey)
             .put("device", prefs.deviceId)
             .put("txns", JSONArray().apply {
                 txns.forEach {
@@ -102,7 +114,7 @@ object SyncManager {
                 .put("battery", batteryLevel(app)).put("charging", batteryCharging(app)).put("health", Health.report(app))
                 .put("balances", Balance.json(prefs))
                 .put("sims", JSONArray(SimHelper.sims(app).map { "SIM ${it.slot + 1}: ${it.carrier}" })))
-            .put("audit", Audit.pending(prefs))
+            .put("audit", audit)
             .put("customers", JSONArray().apply {
                 prefs.pendingCustomers.split(";").filter { it.contains(":") }.forEach {
                     val (pay, data) = it.split(":")
@@ -111,6 +123,13 @@ object SyncManager {
                 val ops = try { JSONArray(sentOps) } catch (e: Exception) { JSONArray() }
                 for (i in 0 until ops.length()) put(ops.getJSONObject(i))
             })
+        if (sentTenant.isNotBlank()) req.put("tenantId", sentTenant)
+        if (commandReports.isNotEmpty()) {
+            req.put("notSentTenant", sentTenant)
+            req.put("notSent", JSONArray().apply {
+                commandReports.forEach { put(JSONObject().put("id", it.commandId).put("reason", "expired")) }
+            })
+        }
         try { JSONArray(sentBOps) } catch (e: Exception) { null }?.takeIf { it.length() > 0 }?.let { req.put("bundleOps", it) }
         try { JSONArray(sentErrs) } catch (e: Exception) { null }?.takeIf { it.length() > 0 }?.let { req.put("errors", it) }
         try { JSONArray(sentRent) } catch (e: Exception) { null }?.takeIf { it.length() > 0 }?.let { req.put("rentPayments", it) }
@@ -123,15 +142,32 @@ object SyncManager {
             })
         }
 
+        val requestBoot = android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+        val requestElapsed = android.os.SystemClock.elapsedRealtime()
         val res = Api.post(prefs.serverUrl, req)
-        if (res.has("ok")) prefs.lastContact = System.currentTimeMillis()
+        val receivedElapsed = android.os.SystemClock.elapsedRealtime()
+        val receivedBoot = android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+        val responseBoot = if (requestBoot == receivedBoot) receivedBoot else -1
+        fun checkAccount() {
+            check(prefs.token == sentToken && prefs.deviceKey == sentDeviceKey) {
+                "The account changed during sync; retrying with the current account"
+            }
+        }
+        checkAccount()
+        if (res.has("ok")) {
+            prefs.lastContact = System.currentTimeMillis()
+            if (responseBoot >= 0) prefs.markLicenseContact(responseBoot, receivedElapsed)
+        }
         val wasLocked = !License.active(prefs)
         val sentCount = try { JSONArray(sentOps).length() } catch (e: Exception) { 0 }
         val sentBCount = try { JSONArray(sentBOps).length() } catch (e: Exception) { 0 }
         if (!res.optBoolean("ok")) {
             if (res.optString("error") == "license") {
                 // Kiradu way dhacday → app-ku wuu xirmayaa (sync-ku wuu sii socdaa si loo ogaado cusboonaysiinta)
-                License.save(prefs, res.optJSONObject("license"), res.optLong("serverTime"), false, res.optString("message"))
+                License.saveSync(prefs, res.optJSONObject("license"), res.optLong("serverTime"), false,
+                    res.optString("message"), res.optString("tenantId"), receivedElapsed, responseBoot, requestElapsed, sentBinding)
+                processExpiryReply(app, db, sentTenant, commandReports, res)
+                db.retryRejectedExpiryReports(prefs.licenseTenant, prefs.loginAt)
                 Announce.save(app, res.optJSONArray("announcements"))
                 if (res.has("rentPay")) prefs.rentPayJson = res.optJSONObject("rentPay")?.toString() ?: ""
                 prefs.lastSyncOk = System.currentTimeMillis()
@@ -155,13 +191,17 @@ object SyncManager {
         }
 
         // ✓ Guul
-        License.save(prefs, res.optJSONObject("license"), res.optLong("serverTime"), true)
+        if (txns.isNotEmpty()) prefs.lastPushAt = txns.last().updated
+        License.saveSync(prefs, res.optJSONObject("license"), res.optLong("serverTime"), true,
+            "", res.optString("tenantId"), receivedElapsed, responseBoot, requestElapsed, sentBinding)
+        processExpiryReply(app, db, sentTenant, commandReports, res)
+        db.retryRejectedExpiryReports(prefs.licenseTenant, prefs.loginAt)
         if (res.has("rentPay")) prefs.rentPayJson = res.optJSONObject("rentPay")?.toString() ?: ""
         prefs.removedMsg = ""
         res.optJSONObject("policy")?.let { prefs.lockMinutes = it.optInt("lockMinutes", prefs.lockMinutes) }
         if (res.has("session") && !res.optBoolean("session") && prefs.loggedIn) prefs.logout()   // the person's session ended; the phone continues
         if (wasLocked && License.active(prefs)) try { Incoming.recheckLocked(app) } catch (e: Exception) { }   // payments that arrived while locked → send now
-        if (txns.isNotEmpty()) prefs.lastPushAt = txns.last().updated
+        db.finishExpiryReports(sentTenant, localReports.map { it.id }, 1)
         prefs.bundlesUploaded = true
         prefs.pendingAcks = ""
         prefs.pendingCustomers = ""
@@ -264,6 +304,7 @@ object SyncManager {
         var changed = false
         res.optJSONArray("commands")?.let { arr ->
             for (i in 0 until arr.length()) {
+                checkAccount()
                 val c = arr.getJSONObject(i)
                 val id = c.getString("id")
                 val localId = if (c.isNull("localId")) null else c.getLong("localId")
@@ -273,15 +314,22 @@ object SyncManager {
                     "send" -> {
                         val b = bundleId?.let { db.bundle(it) }
                         if (b != null && phone.isNotBlank()) {
-                            if (localId == null) {
-                                db.insertTxn("P$id", phone, b.price, b.id, Status.QUEUED, "Portal: gacanta", "")
-                                changed = true
-                            } else {
-                                val t = db.txn(localId)
-                                if (t != null && (t.status == Status.WAITING || t.status == Status.REJECTED)) {
-                                    if (t.attempts > 0 || t.note.hasAny("Fashil", "Failed")) db.bumpAttempts(localId)
-                                    db.update(localId, Status.sendStatus(prefs), "Portal: resent (retry)", b.id, phone)
+                            db.expiryTransaction {
+                                checkAccount()
+                                if (localId == null) {
+                                    val txnId = db.insertTxn("P$id", phone, b.price, b.id, Status.QUEUED, "Portal: gacanta", "")
+                                    if (txnId > 0) db.linkExpiryCommand(txnId, res.optString("tenantId"), id, sentBinding)
                                     changed = true
+                                } else {
+                                    val t = db.txn(localId)
+                                    if (t != null && !db.isExpiryReviewBlockedForPortal(localId) &&
+                                        (t.status == Status.WAITING || t.status == Status.REJECTED)) {
+                                        if (t.attempts > 0 || t.note.hasAny("Fashil", "Failed")) db.bumpAttempts(localId)
+                                        val status = Status.sendStatus(prefs)
+                                        db.update(localId, status, "Portal: resent (retry)", b.id, phone)
+                                        db.linkExpiryCommand(localId, res.optString("tenantId"), id, sentBinding)
+                                        changed = true
+                                    }
                                 }
                             }
                         }
@@ -289,8 +337,13 @@ object SyncManager {
                     "bonus" -> {  // N xirmo kadib → xirmo bilaash ah (portal-ka ayaa go'aamiya)
                         val b = bundleId?.let { db.bundle(it) }
                         if (b != null && phone.isNotBlank()) {
-                            db.insertTxn("B$id", phone, 0.0, b.id, Status.sendStatus(prefs), "🎁 Bonus — loyal customer", "")
-                            changed = true
+                            db.expiryTransaction {
+                                checkAccount()
+                                val status = Status.sendStatus(prefs)
+                                val txnId = db.insertTxn("B$id", phone, 0.0, b.id, status, "🎁 Bonus — loyal customer", "")
+                                if (txnId > 0) db.linkExpiryCommand(txnId, res.optString("tenantId"), id, sentBinding)
+                                changed = true
+                            }
                         }
                     }
                     "done" -> {   // fariinta shirkadda ayaa xaqiijisay inay baxday → dib ha loo dirin
@@ -326,6 +379,36 @@ object SyncManager {
 
         prefs.lastSyncOk = System.currentTimeMillis()
         prefs.lastSyncError = ""
+    }
+
+    internal fun processExpiryReply(app: Context, db: Db, tenant: String, reports: List<Db.ExpiryReport>, res: JSONObject) {
+        if (reports.isEmpty()) return
+        fun ids(key: String): List<String> {
+            val array = requireNotNull(res.optJSONArray(key)) { "Missing $key in expiry response" }
+            return (0 until array.length()).map { array.getString(it) }
+        }
+        val acked = ids("notSentAcked")
+        val unknown = ids("notSentUnknown")
+        val other = ids("notSentOther")
+        require(res.has("notSentRejected")) { "Missing notSentRejected in expiry response" }
+        val rejected = if (res.isNull("notSentRejected")) "" else res.optString("notSentRejected")
+        require(rejected.isEmpty() || rejected in setOf("tenant_missing", "tenant_mismatch")) { "Invalid expiry rejection" }
+        val submitted = reports.mapNotNull { it.commandId }
+        val returned = acked + unknown + other
+        require(returned.distinct().size == returned.size && returned.all { it in submitted }) { "Invalid expiry acknowledgements" }
+        require(rejected.isEmpty() || returned.isEmpty()) { "Conflicting expiry response" }
+        if (rejected.isNotEmpty()) {
+            db.finishExpiryReports(tenant, reports.map { it.id }, 3)
+            Notif.waiting(app, "Expired send reports need company verification. Contact the owner.")
+            return
+        }
+        db.finishExpiryReports(tenant, reports.filter { it.commandId in acked || it.commandId in unknown }.map { it.id }, 1)
+        val quarantined = reports.filter { it.commandId in other }.map { it.id }
+        if (quarantined.isNotEmpty()) {
+            db.finishExpiryReports(tenant, quarantined, 2)
+            android.util.Log.e("SyncManager", "Expired send reports belong to another device")
+            Notif.waiting(app, "Expired send reports need device verification. Contact the owner.")
+        }
     }
 }
 
