@@ -114,10 +114,6 @@ fun pricesToJson(m: Map<Long, Pair<Double, String>>): org.json.JSONObject = org.
 
 class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 10) {
 
-    class HistoricalBundleConflictException : IllegalStateException(
-        "A bundle used by existing payment history has different details in this backup."
-    )
-
     companion object {
         @Volatile private var inst: Db? = null
         fun get(ctx: Context): Db =
@@ -555,6 +551,10 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
             out
         }
 
+    fun countTxnsUpdatedSince(since: Long): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM txns WHERE updated>?", arrayOf(since.toString()))
+            .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
     /** Xirmooyinka portal-ka ayaa beddelaya kuwa taleefanka (id-yadu waa kuwa portal-ka). */
     fun replaceBundles(list: List<Xirmo>) {
         val db = writableDatabase
@@ -563,49 +563,6 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
             db.delete("bundles", null, null)
             for (b in list) {
                 db.insert("bundles", null, ContentValues().apply { put("id", b.id); putBundle(b) })
-            }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-    }
-
-    fun restoreSetupData(bundles: List<Xirmo>, customers: List<Customer>) {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            val historicalIds = db.rawQuery(
-                "SELECT DISTINCT bundle_id FROM txns WHERE bundle_id IS NOT NULL", null
-            ).use { c ->
-                buildSet { while (c.moveToNext()) add(c.getLong(0)) }
-            }
-            val localBundles = this.bundles().associateBy { it.id }
-            val incomingBundles = bundles.associateBy { it.id }
-            for (id in historicalIds) {
-                val old = localBundles[id] ?: continue
-                val incoming = incomingBundles[id] ?: continue
-                if (old.name != incoming.name || old.price != incoming.price ||
-                    old.operator != incoming.operator || old.cost != incoming.cost) {
-                    throw HistoricalBundleConflictException()
-                }
-            }
-            val retainedHistoryBundles = historicalIds
-                .filter { it !in incomingBundles }
-                .mapNotNull { localBundles[it] }
-                .map { it.copy(active = false) }
-
-            db.delete("customers", null, null)
-            db.delete("bundles", null, null)
-            for (bundle in bundles + retainedHistoryBundles) {
-                check(db.insert("bundles", null, ContentValues().apply {
-                    put("id", bundle.id)
-                    putBundle(bundle)
-                }) != -1L) { "Could not restore a bundle." }
-            }
-            for (customer in customers) {
-                check(db.insert("customers", null, ContentValues().apply { putCustomer(customer) }) != -1L) {
-                    "Could not restore a customer."
-                }
             }
             db.setTransactionSuccessful()
         } finally {

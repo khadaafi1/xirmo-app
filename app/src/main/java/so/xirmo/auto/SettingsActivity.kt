@@ -1,23 +1,18 @@
 package so.xirmo.auto
 
 import android.content.Intent
-import android.net.Uri
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.format.DateFormat
-import android.util.Log
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import java.io.IOException
-import java.util.concurrent.Executors
 
 /**
  * Settings, short: account + both balances, then Essentials (SIM PINs first), Customers & security, App.
@@ -34,15 +29,6 @@ class SettingsActivity : AppCompatActivity() {
     private var portalDotView: TextView? = null
     private var portalProgressView: ProgressBar? = null
     private var portalSyncButton: TextView? = null
-    private val backupWorker = Executors.newSingleThreadExecutor()
-    private val createBackupLauncher =
-        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-            if (uri != null) writeBackup(uri)
-        }
-    private val restoreBackupLauncher =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) readBackup(uri)
-        }
     private val portalWatcher = object : Runnable {
         override fun run() {
             updatePortalSyncUi()
@@ -69,92 +55,11 @@ class SettingsActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    override fun onDestroy() {
-        backupWorker.shutdown()
-        super.onDestroy()
-    }
-
-    private fun writeBackup(uri: Uri) {
-        backupWorker.execute {
-            try {
-                AppBackup.write(this@SettingsActivity, uri)
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        Toast.makeText(this, L("Backup saved"), Toast.LENGTH_LONG).show()
-                    }
-                }
-            } catch (e: AppBackup.BackupException) {
-                reportBackupFailure("Backup failed", e)
-            } catch (e: IOException) {
-                reportBackupFailure("Backup failed", e)
-            } catch (e: SecurityException) {
-                reportBackupFailure("Backup failed", e)
-            }
-        }
-    }
-
-    private fun readBackup(uri: Uri) {
-        backupWorker.execute {
-            try {
-                val snapshot = AppBackup.read(this@SettingsActivity, uri)
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) confirmRestore(snapshot)
-                }
-            } catch (e: AppBackup.BackupException) {
-                reportBackupFailure("Restore failed", e)
-            } catch (e: IOException) {
-                reportBackupFailure("Restore failed", e)
-            } catch (e: SecurityException) {
-                reportBackupFailure("Restore failed", e)
-            }
-        }
-    }
-
-    private fun confirmRestore(snapshot: AppBackup.Snapshot) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Replace app data?")
-            .setMessage(
-                "This will replace ${snapshot.customers.size} customers, ${snapshot.bundles.size} bundles, " +
-                    "and the included settings. Existing payment history and SMS are left untouched; " +
-                    "bundle definitions needed by that history are kept inactive, and conflicting bundle IDs stop the restore. " +
-                    "PINs and portal credentials are not in the backup. Automatic sending will be turned off " +
-                    "so you can verify your SIM PINs and setup before enabling it. The backup contains customer " +
-                    "phone numbers and should be kept private."
-            )
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Restore") { _, _ -> restoreBackup(snapshot) }
-            .show()
-    }
-
-    private fun restoreBackup(snapshot: AppBackup.Snapshot) {
-        backupWorker.execute {
-            try {
-                AppBackup.restore(this@SettingsActivity, snapshot)
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        C.init(this)
-                        Toast.makeText(this, L("Restore complete. Automatic sending is off."), Toast.LENGTH_LONG).show()
-                        recreate()
-                    }
-                }
-            } catch (e: AppBackup.BackupException) {
-                reportBackupFailure("Restore failed", e)
-            }
-        }
-    }
-
-    private fun reportBackupFailure(action: String, error: Exception) {
-        Log.e("SettingsActivity", action, error)
-        runOnUiThread {
-            if (!isFinishing && !isDestroyed) {
-                Toast.makeText(this, "$action: ${error.message ?: "Unknown error"}", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
     private fun updatePortalSyncUi() {
         val p = Prefs(this)
         val syncing = SyncManager.isSyncing
+        val unsynced = Db.get(this).countTxnsUpdatedSince(p.lastPushAt)
+        val pendingText = L("$unsynced transaction updates not synced")
         val status = portalStatusView ?: return
         val detail = portalDetailView ?: return
         portalProgressView?.visibility = if (syncing) android.view.View.VISIBLE else android.view.View.GONE
@@ -167,23 +72,23 @@ class SettingsActivity : AppCompatActivity() {
             syncing -> {
                 status.text = L("Connecting securely to the portal…")
                 status.setTextColor(C.INFO)
-                detail.text = L("Sending updates and checking for new data")
+                detail.text = L("Sending updates and checking for new data") + " · $pendingText"
             }
             p.lastSyncError.isNotBlank() -> {
                 status.text = L("Portal connection needs attention")
                 status.setTextColor(C.DANGER)
-                detail.text = p.lastSyncError.take(90)
+                detail.text = p.lastSyncError.take(70) + " · $pendingText"
             }
             p.lastSyncOk > 0L -> {
                 val ago = (System.currentTimeMillis() - p.lastSyncOk).coerceAtLeast(0L)
                 status.text = if (ago < 15 * 60_000L) L("Portal connected") else L("Last portal connection")
                 status.setTextColor(if (ago < 15 * 60_000L) C.SUCCESS else C.WARNING)
-                detail.text = L("Last successful sync ${agoText(ago)}")
+                detail.text = L("Last successful sync ${agoText(ago)}") + " · $pendingText"
             }
             else -> {
                 status.text = L("Portal not connected yet")
                 status.setTextColor(C.WARNING)
-                detail.text = L("Tap Sync now to connect")
+                detail.text = L("Tap Sync now to connect") + " · $pendingText"
             }
         }
         val color = status.currentTextColor
@@ -298,10 +203,32 @@ class SettingsActivity : AppCompatActivity() {
                 if (c) QueueManager.kick(this); SyncManager.syncSoon(this); XirmoWidget.update(this) })
         val roles = listOf("both" to "Receives payments + sends bundles", "receive" to "Receives payments only (EVC SIM)", "send" to "Sends bundles only (data SIM)")
         g1.settingsRow(R.drawable.ic_phone, C.PURPLE, "This phone", roles.firstOrNull { it.first == p.deviceRole }?.second ?: roles[0].second) {
+            val pending = Db.get(this).countTxnsUpdatedSince(p.lastPushAt)
+            if (pending > 0) {
+                MaterialAlertDialogBuilder(this).setTitle("Sync before changing phone")
+                    .setMessage("$pending transaction updates are not yet synced to the portal. Tap Sync now, then change this phone's role after sync completes.")
+                    .setPositiveButton("Sync now") { _, _ ->
+                        SyncManager.syncNow(this)
+                        updatePortalSyncUi()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+                return@settingsRow
+            }
             val f = FormSheet(this, "This phone", "Two phones? Pick \"Receives\" on the EVC phone and \"Sends\" on the other", R.drawable.ic_phone)
             val pick = f.chips(roles.map { it.second }, roles.indexOfFirst { it.first == p.deviceRole }.coerceAtLeast(0))
             f.actions("Save", R.drawable.ic_check, onPrimary = {
-                roles.getOrNull(pick())?.let { p.deviceRole = it.first }; SyncManager.syncSoon(this); build(); true })
+                val role = roles.getOrNull(pick())?.first ?: p.deviceRole
+                val stillPending = Db.get(this).countTxnsUpdatedSince(p.lastPushAt)
+                if (role != p.deviceRole && stillPending > 0) {
+                    f.error("$stillPending transaction updates are not synced. Sync before changing this phone's role.")
+                    return@actions false
+                }
+                p.deviceRole = role
+                SyncManager.syncSoon(this)
+                build()
+                true
+            })
             f.show()
         }
         if (sends) {
@@ -413,25 +340,6 @@ class SettingsActivity : AppCompatActivity() {
         g3.settingsRow(R.drawable.ic_download, C.MUTED, "Updates", value = Config.APP_VERSION) { Updater.check(this) }
         g3.settingsRow(R.drawable.ic_bolt, C.PRIMARY, "Auto update", "Installs new versions when the phone is idle", switch = p.autoUpdate,
             onSwitch = { _, c -> p.autoUpdate = c })
-        g3.settingsRow(R.drawable.ic_download, C.INFO, "Back up app data",
-            "Customers, bundles and settings — no payment or SMS history") {
-            MaterialAlertDialogBuilder(this)
-                .setTitle("Create a backup?")
-                .setMessage(
-                    "The file includes customer phone numbers, bundle settings and selected app preferences. " +
-                        "Payment history, SMS, PINs, passwords and portal credentials are excluded. Keep the backup file private."
-                )
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Choose location") { _, _ ->
-                    val stamp = DateFormat.format("yyyyMMdd-HHmm", System.currentTimeMillis())
-                    createBackupLauncher.launch("XirmoData-backup-$stamp.json")
-                }
-                .show()
-        }
-        g3.settingsRow(R.drawable.ic_history, C.WARNING, "Restore app data",
-            "Replace customers, bundles and included settings") {
-            restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
-        }
         g3.settingsRow(R.drawable.ic_wand, C.MUTED, "Advanced", "SMS senders, regex, USSD, test SMS") {
             startActivity(Intent(this, AdvancedSettingsActivity::class.java))
         }
@@ -439,6 +347,18 @@ class SettingsActivity : AppCompatActivity() {
         page.text("Log out", 15f, bold = true, color = C.DANGER).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8))
             setOnClickListener {
+                val pending = Db.get(this@SettingsActivity).countTxnsUpdatedSince(p.lastPushAt)
+                if (pending > 0) {
+                    MaterialAlertDialogBuilder(this@SettingsActivity).setTitle("Sync before logging out")
+                        .setMessage("$pending transaction updates are not yet synced to the portal. Tap Sync now, then log out after sync completes.")
+                        .setPositiveButton("Sync now") { _, _ ->
+                            SyncManager.syncNow(this@SettingsActivity)
+                            updatePortalSyncUi()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                    return@setOnClickListener
+                }
                 MaterialAlertDialogBuilder(this@SettingsActivity).setTitle("Log out?")
                     .setMessage(if (p.deviceKey.isNotBlank()) "This phone keeps sending bundles and reporting to the portal. Only the admin can stop it (Portal → Phones → Remove). Your PINs stay on this phone."
                         else "Automatic sending (SMS → bundle) keeps working, but the phone won't sync with the portal until you sign in again. Your PINs stay on this phone.")
