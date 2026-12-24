@@ -36,6 +36,16 @@ internal fun whatsappRentUri(): Uri {
         .build()
 }
 
+internal fun LinearLayout.addNavSections(height: Int): Triple<LinearLayout, LinearLayout, LinearLayout> {
+    val left = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    val center = LinearLayout(context).apply { gravity = Gravity.CENTER }
+    val right = LinearLayout(context).apply { gravity = Gravity.CENTER }
+    addView(left, LinearLayout.LayoutParams(0, height, 1f))
+    addView(center, LinearLayout.LayoutParams(context.dp(64), height))
+    addView(right, LinearLayout.LayoutParams(0, height, 1f))
+    return Triple(left, center, right)
+}
+
 class MainActivity : AppCompatActivity() {
     override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(BigText.wrap(base)) }
     private var bigAt: Boolean? = null
@@ -190,12 +200,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var tileBar: LinearLayout? = null
-    /** Bottom bar (2.5): a coloured tile per tab, bold dark labels — easy to read and to tell apart. */
     /** Match the system navigation area to the app bar so rounded screen corners don't show a mismatched color. */
     private fun navIcons(barShown: Boolean) {
         window.navigationBarColor = when {
             !barShown -> C.BG
-            else -> 0xFF061C3F.toInt()
+            else -> 0xFF0A284D.toInt()
         }
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -215,14 +224,14 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
             elevation = dp(12f)
         }.also { b -> tileBar = b; wrap.addView(b, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)) }
-        bar.setPadding(dp(6), dp(8), dp(6), insetBottom + dp(if (insetBottom > dp(30)) 6 else 12))
-        bar.background = android.graphics.drawable.GradientDrawable(
-            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0xFF073875.toInt(), 0xFF061C3F.toInt())
-        ).apply {
+        bar.setPadding(dp(8), dp(8), dp(8), insetBottom + dp(if (insetBottom > dp(30)) 6 else 12))
+        bar.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(0xFF0A284D.toInt())
             val r = dp(22f); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
         bar.removeAllViews()
+        val height = dp(if (Prefs(this).bigText) 82 else 72)
+        val (left, center, right) = bar.addNavSections(height)
         data class T(val id: Int, val icon: Int, val label: String)
         val items = listOf(
             T(R.id.nav_dashboard, R.drawable.ic_home, "Home"),
@@ -235,41 +244,45 @@ class MainActivity : AppCompatActivity() {
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 isClickable = true; isFocusable = true
-                contentDescription = L(it.label)
-                if (on && !send) background = android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(0xFF0789ED.toInt(), 0xFF0640A2.toInt())
-                ).apply { cornerRadius = dp(18f) }
+                contentDescription = L(if (it.id == R.id.nav_waiting && waiting > 0) "Waiting, $waiting pending" else it.label)
+                background = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(alpha(C.WHITE, 35)),
+                    android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dp(16f)
+                        setColor(if (on && !send) 0xFF214C7F.toInt() else android.graphics.Color.TRANSPARENT)
+                    },
+                    null
+                )
             }
-            bar.addView(cell, LinearLayout.LayoutParams(0, dp(if (Prefs(this).bigText) 86 else 76), 1f))
-            val contents = if (send) LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                background = android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(0xFF12C4F5.toInt(), 0xFF0750DC.toInt())
-                ).apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setStroke(dp(3), 0xFF30D3F8.toInt())
-                }
-                elevation = dp(5f)
-                cell.addView(this, LinearLayout.LayoutParams(dp(70), dp(70)))
-            } else cell
+            when (it.id) {
+                R.id.nav_dashboard, R.id.nav_waiting -> left.addView(cell, LinearLayout.LayoutParams(0, height, 1f))
+                0 -> center.addView(cell, LinearLayout.LayoutParams(dp(64), height))
+                else -> right.addView(cell, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, height))
+            }
             val tileBox = FrameLayout(this)
-            contents.addView(tileBox, LinearLayout.LayoutParams(dp(42), dp(34)))
+            cell.addView(tileBox, LinearLayout.LayoutParams(dp(if (send) 48 else 42), dp(if (send) 48 else 34)))
             tileBox.addView(android.widget.ImageView(this).apply {
                 setImageResource(it.icon)
-                imageTintList = android.content.res.ColorStateList.valueOf(if (send || on) C.WHITE else 0xFFC0D8FF.toInt())
-            }, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+                imageTintList = android.content.res.ColorStateList.valueOf(if (send || on) C.WHITE else 0xFFC7D8EC.toInt())
+                if (send) {
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(0xFF0878D1.toInt())
+                    }
+                    elevation = dp(3f)
+                }
+            }, FrameLayout.LayoutParams(dp(if (send) 48 else 24), dp(if (send) 48 else 24), Gravity.CENTER))
             if (it.id == R.id.nav_waiting && waiting > 0) tileBox.addView(TextView(this).apply {
                 text = if (waiting > 99) "99+" else waiting.toString(); textSize = 10f; setTextColor(C.WHITE); typeface = C.boldFace
                 gravity = Gravity.CENTER; setPadding(dp(4), 0, dp(4), 0); minWidth = dp(20)
                 background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(10f); setColor(C.DANGER) }
             }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(20), Gravity.TOP or Gravity.END))
-            contents.addView(TextView(this).apply {
+            cell.addView(TextView(this).apply {
                 text = L(it.label); textSize = 12f; typeface = C.boldFace; gravity = Gravity.CENTER; maxLines = 1
-                setTextColor(if (send || on) C.WHITE else 0xFFC0D8FF.toInt())
+                setTextColor(if (send || on) C.WHITE else 0xFFC7D8EC.toInt())
                 androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 9, if (Prefs(context).bigText) 16 else 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(if (Prefs(this).bigText && !send) 26 else 20)))
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(if (Prefs(this).bigText) 24 else 20)))
             cell.setOnClickListener { v ->
                 v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
                 when (it.id) {
