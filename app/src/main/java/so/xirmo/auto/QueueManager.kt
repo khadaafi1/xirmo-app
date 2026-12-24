@@ -311,8 +311,9 @@ object QueueManager {
             timeoutTask?.let { main.removeCallbacks(it) }
             timeoutTask = null
 
-            var success = success
-            if (!success && job.kind == "send") {
+            val lowBalance = if (job.kind != "balance") UssdErrors.lowBalance(message) else null
+            var success = success && lowBalance == null
+            if (!success && lowBalance == null && job.kind == "send") {
                 val ph = Db.get(app).txn(job.txnId)?.phone.orEmpty()
                 if (ph.isNotBlank() && Incoming.confirmedRecently(ph)) success = true // SMS-ka shirkadda ayaa xaqiijiyay
                 // Jawaab dhab ah (popup-kii ugu dambeeyay) oo aan khalad ahayn → waa la diray
@@ -320,14 +321,14 @@ object QueueManager {
                     UssdErrors.explain(message) == null && !message.hasAny("Waqtigii", "Timed out") && !message.hasAny("Lama garaacin", "Not dialed")
                     && !message.hasAny("USSD qarsoon wuu fashilmay", "Silent USSD failed")) success = true
             }
-            if (!success && job.kind == "refund" && message.isNotBlank() && UssdErrors.explain(message) == null &&
+            if (!success && lowBalance == null && job.kind == "refund" && message.isNotBlank() && UssdErrors.explain(message) == null &&
                 !message.hasAny("Waqtigii", "Timed out") && !message.hasAny("Lama garaacin", "Not dialed") && !message.hasAny("USSD qarsoon wuu fashilmay", "Silent USSD failed") && !message.hasAny("Dealer ayaa joojiyay", "Cancelled by dealer")) {
                 // the wallet's last reply is not an error → the money went back ("$1 ayaad u dirtay 61…", "sent", "transferred")
                 if (Regex("(?i)(u dirtay|u wareejisay|ayaad dirtay|transferred|sent|success|guul|waad ku guul|received by|lacagta waa)").containsMatchIn(message) ||
                     job.log.contains("▸") || job.silent) success = true
             }
             if (job.kind == "rent") {
-                val why0 = UssdErrors.explain(message)
+                val why0 = lowBalance ?: UssdErrors.explain(message)
                 val bad = why0 != null || message.isBlank() || message.hasAny("Timed out", "Not dialed", "Silent USSD failed", "Cancelled by dealer")
                 val ok = success || (!bad && (job.log.contains("▸") || job.silent))
                 UssdService.instance?.hideProgress(ok, if (ok) null else (why0?.text ?: "Not confirmed"))
@@ -337,7 +338,7 @@ object QueueManager {
                 main.postDelayed({ kickInternal(app) }, 4000)
                 return@post
             }
-            val why = if (success) null else UssdErrors.explain(message)
+            val why = if (success) null else lowBalance ?: UssdErrors.explain(message)
             UssdService.instance?.hideProgress(success, if (success) null else (why?.text ?: "Unconfirmed — Waiting list"))
             if (why?.kind == "pin") { Prefs(app).pinBlocked = true; Notif.waiting(app, why.text) }
             if (why?.kind == "balance" && job.kind == "send") Balance.markEmpty(app, job.operator, job.mask(message))

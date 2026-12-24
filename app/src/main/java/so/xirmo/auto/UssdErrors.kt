@@ -8,6 +8,10 @@ object UssdErrors {
 
     data class Reason(val kind: String, val text: String, val notSent: Boolean)
 
+    private val explicitLowBalance = Regex(
+        "(?i)(insufficient|not enough|kuguma\\s+filna|kuma\\s+filna|haraag.{0,25}yar|low balance|lacag.{0,20}(kuma|ma)\\s+filna|balance.{0,15}(low|insufficient))"
+    )
+
     private val rules: List<Triple<String, Regex, Pair<String, Boolean>>> = listOf(
         Triple("cancel", Regex("Dealer ayaa joojiyay|Cancelled by dealer"),
             "⛔ Cancelled — check that the bundle didn't go out before resending." to false),
@@ -18,7 +22,7 @@ object UssdErrors {
             "🔑 Wrong PIN — fix the PIN in the app Settings. Sending stopped so the account doesn't get locked." to true),
         Triple("blocked", Regex("(?i)(blocked|locked|xiran|la xiray|suspended|la hakiyay)"),
             "⛔ The account/SIM is blocked — contact the operator." to true),
-        Triple("balance", Regex("(?i)(insufficient|not enough|ku filna|kuma filna|haraag.{0,25}(yar|ku fil)|low balance|lacag.{0,20}(kuma|ma) filna|balance.{0,15}(low|insufficient))"),
+        Triple("balance", Regex("(?i)(insufficient|not enough|ku filna|kuma filna|kuguma\\s+filna|haraag.{0,25}(yar|ku fil)|low balance|lacag.{0,20}(kuma|ma) filna|balance.{0,15}(low|insufficient))"),
             "💰 Not enough balance — top up the SIM, then resend." to true),
         Triple("mmi", Regex("(?i)(invalid mmi|connection problem|mmi code|unknown application|ussd code.{0,10}(invalid|unknown))"),
             "📵 The phone rejected the USSD code — the code is wrong (* … #), or the SIM has no network / the wrong SIM was chosen." to true),
@@ -43,5 +47,11 @@ object UssdErrors {
     fun explain(message: String): Reason? {
         for ((kind, rx, v) in rules) if (rx.containsMatchIn(message)) return Reason(kind, v.first, v.second)
         return null
+    }
+
+    fun lowBalance(message: String): Reason? {
+        if (!explicitLowBalance.containsMatchIn(message)) return null
+        val (_, _, value) = rules.first { it.first == "balance" }
+        return Reason("balance", value.first, value.second)
     }
 }
