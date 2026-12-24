@@ -58,6 +58,8 @@ object Nightly {
         lines += "Profit: $" + "%.2f".format(profit)
         if (diff != null) lines += (if (diff >= 0) "▲ $diff%" else "▼ ${-diff}%") + " vs yesterday ($" + "%.2f".format(ySum) + ")"
         if (waiting > 0) lines += "⏳ $waiting payment" + (if (waiting == 1) "" else "s") + " still waiting for a decision"
+        val failed = db.failedWaitingUpdatedSince(today)
+        if (failed > 0) lines += "⚠ $failed failed or unconfirmed send" + (if (failed == 1) "" else "s") + " still waiting, updated today"
         val bal = try { Balance.list(p).joinToString("  ") { (op, v, low) -> "$op $v" + if (low) " ⚠" else "" } } catch (_: Exception) { "" }
         if (bal.isNotBlank()) lines += "SIM balance: $bal"
         val body = lines.joinToString("\n")

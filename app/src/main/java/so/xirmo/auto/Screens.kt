@@ -39,6 +39,8 @@ fun dayName(t: Long): String =
 /** (icon, midab, magac gaaban) ee status kasta */
 fun statusStyle(s: String): Triple<Int, Int, String> = when (s) {
     Status.DONE -> Triple(R.drawable.ic_check, C.SUCCESS, "Sent")
+    Status.DEPOSIT -> Triple(R.drawable.ic_money, C.INFO, "Wallet deposit")
+    Status.UNKNOWN -> Triple(R.drawable.ic_warning, C.WARNING, "Needs review")
     Status.WAITING -> Triple(R.drawable.ic_hourglass, C.WARNING, "Choose")
     Status.QUEUED -> Triple(R.drawable.ic_queue, C.INFO, "Queue")
     Status.SENDING -> Triple(R.drawable.ic_send, C.INFO, "Dirid…")
@@ -71,7 +73,25 @@ fun plainReason(note: String, amount: Double = 0.0): String {
 }
 
 /** Waiting because the telecom answered with an error (not just a choice to make). */
-fun failedSend(t: Txn): Boolean = t.status == Status.WAITING && (t.note.hasAny("Jawaabta:", "Reply:") || t.note.startsAny("Fashil", "Failed") || t.attempts > 0)
+fun failedSend(t: Txn): Boolean = t.status == Status.WAITING &&
+    (t.note.hasAny("Jawaabta:", "Reply:") || t.note.startsAny("Fashil", "Failed") ||
+        t.note.hasAny("Tallaabooyinka USSD", "USSD steps") || t.attempts > 0)
+
+fun waitingNextStep(t: Txn): String {
+    if (failedSend(t)) return "Check with the customer and operator before sending again; fix the issue or confirm the original send first."
+    val note = t.note.lowercase()
+    return when {
+        "below the customer bundle price" in note -> "Confirm the price and payment before approving a send or refund."
+        "customer not registered" in note -> "Register the customer or review the payment and choose a bundle."
+        "customer is inactive" in note || "customer is blocked" in note -> "Ask an admin to review the customer's status before sending."
+        "no available customer bundle" in note -> "Review the customer's bundles and select an available bundle."
+        "balance is low" in note -> "Top up the correct SIM, then review the payment."
+        "phone session expired" in note -> "Log in again, then review the payment."
+        "possible duplicate" in note -> "Confirm the customer paid twice and did not already receive the bundle."
+        "sim" in note || "ussd service" in note -> "Open Setup check and fix the phone or SIM issue before sending."
+        else -> "Review the reason and payment details before choosing send, refund or reject."
+    }
+}
 
 /** The telecom's own reply, e.g. "No subscriber found". */
 fun telecomReply(note: String): String =
@@ -459,8 +479,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     listOf(
         QuickAction(R.drawable.ic_add, "Register", C.PRIMARY) { editCustomer(null) },
         QuickAction(R.drawable.ic_people, "Customers", C.PRIMARY) { selectTab(R.id.nav_customers) },
-        QuickAction(R.drawable.ic_money, "Payments", C.SUCCESS) { selectTab(R.id.nav_history) },
-        QuickAction(R.drawable.ic_package, "Bundles", C.PURPLE) { selectTab(R.id.nav_bundles) }
+        QuickAction(R.drawable.ic_money, "Payments", C.SUCCESS) { selectTab(R.id.nav_history) }
     ).forEachIndexed { index, action ->
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -490,17 +509,6 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             ellipsize = TextUtils.TruncateAt.END
         }
     }
-    val registration = col.card { selectTab(R.id.nav_bundles) }
-    registration.setPadding(dp(14), dp(12), dp(14), dp(12))
-    registration.row().apply {
-        icon(R.drawable.ic_package, C.PRIMARY, 38)
-        val labels = LinearLayout(this@buildDashboard).apply { orientation = LinearLayout.VERTICAL }
-        addView(labels, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(10) })
-        labels.text("Bundle Registration", 14f, bold = true)
-        labels.text("Assign bundles to customers quickly", 11f, color = C.MUTED)
-        text("›", 22f, color = C.PRIMARY)
-    }
-
     // Keep billing details without interrupting the dashboard's reference-matched summary.
     try {
         val bj = org.json.JSONObject(prefs.billingJson)
@@ -628,9 +636,16 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         hdr.text("Recent activity", 17f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         hdr.text("See all", 13.5f, bold = true, color = C.PRIMARY).setOnClickListener { selectTab(R.id.nav_history) }
         if (recent.isEmpty()) col.card(stroke = false).text("No payments yet. Each payment shows here: green = sent, amber = choose, red = not sent.", 13f, color = C.MUTED)
-        run {
+        else {
             val names = db.bundles().associateBy({ it.id }, { it.name })
-            recent.forEach { t -> val c = col.card(); txnRow(c, t, names, showNote = false) { if (t.status == Status.WAITING) decide(t) else details(t, names) } }
+            val list = col.card()
+            list.setPadding(dp(12), dp(4), dp(12), dp(4))
+            recent.forEachIndexed { index, t ->
+                if (index > 0) list.divider()
+                txnRow(list, t, names, showNote = false, compact = true) {
+                    if (t.status == Status.WAITING) decide(t) else details(t, names)
+                }
+            }
         }
     }
 
@@ -647,26 +662,6 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     }
     if (!dashMore) return
     if (prefs.deviceRole != "receive" && !autoUp) autoControl(col)
-
-    // --- Tirakoobka maanta (kaararka midabada leh) ---
-    run {
-        val (inSum0, inCount0) = db.receivedBetween(today, Long.MAX_VALUE)
-        val rej = db.txns(Status.REJECTED, 500).count { it.created >= today }
-        val refd = db.txns(Status.REFUNDED, 500).count { it.created >= today }
-        val (wSum0, wCount0) = db.doneBetween(dayStart(-6), Long.MAX_VALUE)
-        val (mSum0, mCount0) = db.doneBetween(monthStart(), Long.MAX_VALUE)
-        col.sectionTitle("Today")
-        col.metricGrid(listOf(
-            Metric(R.drawable.ic_money, "Payment received", "$inCount0", "$" + "%.2f".format(inSum0) + " today", 0xFF2563EB.toInt()) { selectTab(R.id.nav_history) },
-            Metric(R.drawable.ic_check, "Bundle sent", "$todayCount", "$" + "%.2f".format(todaySum) + " today", 0xFF10B981.toInt()) { selectTab(R.id.nav_history) },
-            Metric(R.drawable.ic_hourglass, "Waiting", "${db.count(Status.WAITING)}", "awaiting decision", 0xFFF59E0B.toInt()) { selectTab(R.id.nav_waiting) },
-            Metric(R.drawable.ic_queue, "Queue", "${db.count(Status.QUEUED) + db.count(Status.SENDING)}", "sending now", 0xFF6366F1.toInt()),
-            Metric(R.drawable.ic_warning, "Rejected", "$rej", "refund: $refd", 0xFFF43F5E.toInt()) { selectTab(R.id.nav_history) },
-            Metric(R.drawable.ic_people, "Customers", "${db.customerGroups().size}", "registered", 0xFFA855F7.toInt()) { selectTab(R.id.nav_customers) },
-            Metric(R.drawable.ic_trending, "7 days", "$" + "%,.2f".format(wSum0), "$wCount0 bundles", 0xFF14B8A6.toInt()),
-            Metric(R.drawable.ic_calendar, "This month", "$" + "%,.2f".format(mSum0), "$mCount0 bundles", 0xFF1E3A8A.toInt())
-        ))
-    }
 
     // --- Iibka shirkad kasta (maanta) ---
     val byOp = db.doneByOperator(today)
@@ -731,24 +726,6 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         }
         if (kotlin.math.abs(diff) >= 0.01) x.text("Difference = received − data sent − waiting. Check History (rejected / queue).", 11.5f, color = C.MUTED)
             .setPadding(0, dp(8), 0, 0)
-    }
-
-    // --- Xirmooyinka (grid) — riix si aad gacanta ugu dirto ---
-    val shop = db.bundles(true)
-    if (shop.isNotEmpty()) {
-        val hdr = col.row()
-        hdr.text("Bundles", 17f, bold = true).apply { setPadding(dp(4), dp(8), 0, dp(10)) }
-            .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-        hdr.text("View all ›", 13f, bold = true, color = C.PRIMARY).setOnClickListener { selectTab(R.id.nav_bundles) }
-        shop.take(4).chunked(2).forEach { pair ->
-            val r = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) }
-            }
-            col.addView(r)
-            pair.forEachIndexed { i, b -> bundleTile(r, b, i == 0) { manualSend(b) } }
-            if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(6) })
-        }
     }
 
     // --- Update cusub ---
@@ -828,55 +805,21 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     val labels = (6 downTo 0).map { if (it == 0) "Today" else dayName(dayStart(-it)) }
     ch.addView(BarChartView(this, values, labels))
 
-    // --- Xirmooyinka ugu iibka badan ---
-    val top = db.topBundles(dayStart(-29))
-    if (top.isNotEmpty()) {
-        col.sectionTitle("Top selling bundles (30 days)")
-        val tc = col.card()
-        top.forEachIndexed { i, (name, count, sum) ->
-            if (i > 0) tc.divider()
-            tc.row().apply {
-                icon(R.drawable.ic_tag, C.PRIMARY, 36)
-                val t = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
-                t.text(name, 15f, bold = true)
-                t.text("$count times", 12f, color = C.MUTED)
-                text("$" + fmt(sum), 16f, bold = true, color = C.PRIMARY)
-            }
-        }
-    }
-
-    // --- Dhaqdhaqaaqii ugu dambeeyay ---
-    col.sectionTitle("Recent activity")
-    val recent = db.txns(null, 5)
-    val rc = col.card()
-    if (recent.isEmpty()) {
-        rc.text("Nothing recorded yet. When a customer pays, it will show up here.", 14f, color = C.MUTED)
-    } else {
-        val names = db.bundles().associateBy({ it.id }, { it.name })
-        recent.forEachIndexed { i, t ->
-            if (i > 0) rc.divider()
-            txnRow(rc, t, names, showNote = false) {
-                if (t.status == Status.WAITING) decide(t) else details(t, names)
-            }
-        }
-        rc.button("View all", outlined = true) { selectTab(R.id.nav_history) }
-    }
 }
 
 /** Saf hal dhaqdhaqaaq ah: icon status, number, xirmo, waqti, lacag. */
 fun MainActivity.txnRow(
-    parent: LinearLayout, t: Txn, names: Map<Long, String>, showNote: Boolean, onClick: () -> Unit
+    parent: LinearLayout, t: Txn, names: Map<Long, String>, showNote: Boolean, compact: Boolean = false, onClick: () -> Unit
 ) {
     val (ic, color, label) = if (failedSend(t)) Triple(R.drawable.ic_error, C.DANGER, "Not sent") else statusStyle(t.status)
     val r = parent.row()
-    r.setPadding(0, dp(6), 0, dp(6))
+    r.setPadding(0, dp(if (compact) 3 else 6), 0, dp(if (compact) 3 else 6))
     r.setOnClickListener { onClick() }
-    r.icon(ic, color, 42)
+    r.icon(ic, color, if (compact) 36 else 42)
 
     val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     r.addView(mid, LinearLayout.LayoutParams(0, WRAP, 1f))
-    mid.text(t.phone.ifBlank { "(no number)" }.let { p -> if (p.length == 9 && p.all { it.isDigit() }) p.chunked(3).joinToString(" ") else p }, 16f, bold = true)
+    mid.text(t.phone.ifBlank { "(no number)" }.let { p -> if (p.length == 9 && p.all { it.isDigit() }) p.chunked(3).joinToString(" ") else p }, if (compact) 15f else 16f, bold = true)
     val bundle = t.bundleId?.let { names[it] } ?: "No bundle chosen"
     val ago = android.text.format.DateUtils.getRelativeTimeSpanString(t.created, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS, android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE)
     mid.text(if (!showNote && (t.status == Status.WAITING || t.status == Status.REJECTED) && t.note.isNotBlank()) plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount)
@@ -887,7 +830,7 @@ fun MainActivity.txnRow(
 
     val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
     r.addView(right, LinearLayout.LayoutParams(WRAP, WRAP))
-    right.text("$" + fmt(t.amount), 16f, bold = true).gravity = Gravity.END
+    right.text("$" + fmt(t.amount), if (compact) 15f else 16f, bold = true).gravity = Gravity.END
     // sold at a customer's special price → show the discount
     if (t.status == Status.DONE && t.amount > 0) t.bundleId?.let { Db.get(this).bundle(it) }?.let { b ->
         val d = b.price - t.amount
@@ -901,8 +844,60 @@ fun MainActivity.txnRow(
 fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
     val db = Db.get(this)
     val names = db.bundles().associateBy({ it.id }, { it.name })
+    val walletReviews = if (waiting && WalletProtocol.ENABLED)
+        WalletStore(db).reviewTransactions(Prefs(this).walletTenantId) else emptyList()
+    if (walletReviews.isNotEmpty()) {
+        col.text("Wallet renewals to review", 16f, bold = true, color = C.WARNING)
+        col.text("Open an item to inspect unverified operator messages. Confirm the outcome in the portal.",
+            12f, color = C.MUTED)
+        walletReviews.forEach { t ->
+            val card = col.card()
+            txnRow(card, t, names, showNote = true) { details(t, names) }
+        }
+    }
 
     if (!waiting) {
+        val search = col.input("Search phone or reference…", historyQuery, InputType.TYPE_CLASS_TEXT)
+        val searchHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        var task: Runnable? = null
+        if (restoreHistorySearch) {
+            restoreHistorySearch = false
+            search.post {
+                search.requestFocus()
+                search.setSelection(historySearchCursor.coerceIn(0, search.text?.length ?: 0))
+                (getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                    ?.showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                task?.let(searchHandler::removeCallbacks)
+                val q = s?.toString()?.trim().orEmpty()
+                historySearchCursor = search.selectionStart.coerceAtLeast(0)
+                task = Runnable {
+                    if (historyQuery != q) { historyQuery = q; restoreHistorySearch = true; refresh() }
+                }.also { searchHandler.postDelayed(it, 180) }
+            }
+        })
+        val dateRow = col.row()
+        dateRow.text(historyDate?.let { "Date: " + DateFormat.format("dd MMM yyyy", it) } ?: "Date: all",
+            13f, bold = true, color = C.PRIMARY).apply {
+            setPadding(dp(6), dp(10), dp(16), dp(10))
+            setOnClickListener {
+                val day = Calendar.getInstance().apply { timeInMillis = historyDate ?: System.currentTimeMillis() }
+                android.app.DatePickerDialog(this@buildTxns, { _, year, month, date ->
+                    historyDate = Calendar.getInstance().apply {
+                        set(year, month, date, 0, 0, 0); set(Calendar.MILLISECOND, 0)
+                    }.timeInMillis
+                    refresh()
+                }, day.get(Calendar.YEAR), day.get(Calendar.MONTH), day.get(Calendar.DAY_OF_MONTH)).show()
+            }
+        }
+        if (historyDate != null) dateRow.text("Clear date", 13f, color = C.MUTED).setOnClickListener {
+            historyDate = null; refresh()
+        }
         val filters = listOf(
             null to "All", Status.DONE to "Sent", Status.WAITING to "Waiting",
             Status.QUEUED to "Queue", FILTER_USSD_JOBS to "USSD jobs",
@@ -924,27 +919,48 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
         })
     }
 
-    val list = when {
+    val allItems = when {
         waiting -> db.txns(Status.WAITING)
-        historyFilter == FILTER_USSD_JOBS -> db.txns(listOf(Status.QUEUED, Status.SENDING))
-        else -> db.txns(historyFilter)
+        else -> {
+            val statuses = when (historyFilter) {
+                FILTER_USSD_JOBS -> listOf(Status.QUEUED, Status.SENDING)
+                null -> null
+                else -> listOfNotNull(historyFilter)
+            }
+            val end = historyDate?.let { Calendar.getInstance().apply { timeInMillis = it; add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis }
+            db.searchHistory(statuses, historyQuery, historyDate, end)
+        }
     }
-    if (list.isEmpty()) {
-        if (waiting) col.emptyState(R.drawable.ic_check, "The waiting list is empty",
-            "Any payment without a matching bundle comes here for your decision.")
-        else if (historyFilter == FILTER_USSD_JOBS) col.emptyState(R.drawable.ic_queue, "No USSD jobs",
+    val list = if (waiting && waitFailedOnly) allItems.filter(::failedSend) else allItems
+    if (allItems.isEmpty()) {
+        if (waiting) {
+            if (walletReviews.isEmpty()) col.emptyState(R.drawable.ic_check, "The waiting list is empty",
+                "Payments without an available customer bundle come here for your decision.")
+        } else if (historyFilter == FILTER_USSD_JOBS) col.emptyState(R.drawable.ic_queue, "No USSD jobs",
             "Queued and active USSD jobs will appear here.")
         else col.emptyState(R.drawable.ic_history, "Nothing found", "No activity in this section yet.")
         return
     }
 
     if (waiting) {
-        val total = list.sumOf { it.amount }
+        val total = allItems.sumOf { it.amount }
         val info = col.card(bg = alpha(C.WARNING, 22), stroke = false)
         info.row().apply {
             icon(R.drawable.ic_hourglass, C.WARNING, 36)
-            text("${list.size} payments awaiting your decision  •  $${fmt(total)}", 14f, bold = true)
+            text("${allItems.size} payments awaiting your decision  •  $${fmt(total)}", 14f, bold = true)
                 .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        }
+        val filters = ChipGroup(this).apply { isSingleLine = true; isSingleSelection = true }
+        listOf(false to "All (${allItems.size})", true to "Failed / unconfirmed (${allItems.count(::failedSend)})").forEach { (failed, label) ->
+            filters.addView(Chip(this).apply {
+                text = label; isCheckable = true; isChecked = waitFailedOnly == failed
+                setOnClickListener { waitFailedOnly = failed; waitSelect = false; waitPicked.clear(); refresh() }
+            })
+        }
+        info.addView(filters)
+        if (list.isEmpty()) {
+            col.emptyState(R.drawable.ic_check, "No failed sends", "Failed and unconfirmed sends will appear here.")
+            return
         }
         info.row().apply {
             setPadding(0, dp(8), 0, 0)
@@ -1012,14 +1028,18 @@ fun MainActivity.autoChoice(t: Txn): Pair<Xirmo, String>? {
     val b = t.bundleId?.let { id -> all.firstOrNull { it.id == id } }
         ?: cust?.allBundles?.mapNotNull { id -> all.firstOrNull { it.id == id } }?.firstOrNull { kotlin.math.abs(cust.priceOf(it) - t.amount) < 0.001 }
         ?: return null
-    val num = cust?.dataPhone ?: t.phone.ifBlank { payer }
-    return if (num.length >= 7) b to num else null
+    val num = SomaliPhone.normalize(cust?.dataPhone ?: t.phone.ifBlank { payer })
+    return if (SomaliPhone.isValid(num)) b to num else null
 }
 
 fun MainActivity.waitSend(list: List<Txn>) {
     val db = Db.get(this); val prefs = Prefs(this)
     val ok = list.mapNotNull { t -> autoChoice(t)?.let { t to it } }
     val retry = ok.count { it.first.attempts > 0 || failedSend(it.first) }
+    val underpaid = ok.count { (t, choice) ->
+        val customer = db.customerFor(SmsParser.normalizePhone(prefs, t.payer.ifBlank { t.phone }))
+        Incoming.underpaid(t.amount, customer?.priceOf(choice.first) ?: choice.first.price)
+    }
     val go = {
         ok.forEach { (t, c) -> if (t.attempts > 0) db.bumpAttempts(t.id)
             db.update(t.id, Status.sendStatus(prefs), "Approved by dealer (swipe)", c.first.id, c.second)
@@ -1029,9 +1049,12 @@ fun MainActivity.waitSend(list: List<Txn>) {
         waitPicked.clear(); waitSelect = false; SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
     }
     if (ok.isEmpty()) { Toast.makeText(this, L("Open each one and choose the bundle"), Toast.LENGTH_LONG).show(); if (list.size == 1) decide(list[0]); return }
-    if (retry > 0) MaterialAlertDialogBuilder(this).setTitle(L("Send again?"))
-        .setMessage(L("$retry of these were tried before. Make sure the bundle did not arrive — otherwise the customer gets two."))
-        .setPositiveButton(L("Send")) { _, _ -> go() }.setNegativeButton(L("Cancel"), null).show()
+    if (retry > 0 || underpaid > 0) MaterialAlertDialogBuilder(this).setTitle(L("Review before sending"))
+        .setMessage(listOf(
+            if (retry > 0) "$retry were tried before. Check that the bundle did not arrive before resending." else "",
+            if (underpaid > 0) "$underpaid payments are below the selected bundle price." else ""
+        ).filter { it.isNotBlank() }.joinToString("\n\n"))
+        .setPositiveButton(L("Send anyway")) { _, _ -> go() }.setNegativeButton(L("Cancel"), null).show()
     else go()
 }
 
@@ -1096,22 +1119,178 @@ fun MainActivity.swipeable(card: View, t: Txn) {
 
 fun MainActivity.details(t: Txn, names: Map<Long, String>) {
     val (_, _, label) = statusStyle(t.status)
+    val note = BundleInfo.mask(Prefs(this), t.note).trim()
+    val walletReceipt = WalletStore(Db.get(this)).receipt(t.id)
+    val evidence = if (WalletProtocol.ENABLED && walletReceipt?.tenant == Prefs(this).walletTenantId)
+        WalletStore(Db.get(this)).evidence(walletReceipt.tenant, t.id) else emptyList()
     MaterialAlertDialogBuilder(this)
         .setTitle("#${t.id}  •  $label")
         .setIcon(statusStyle(t.status).first)
-        .setMessage(
+        .setMessage(buildString {
+            append(
             "Number: ${t.phone.ifBlank { "—" }}\nLacag: $${fmt(t.amount)}\n" +
-                "Bundle: ${t.bundleId?.let { names[it] } ?: "—"}\nTransaction: ${t.txid}\n\n" +
-                "${BundleInfo.mask(Prefs(this), t.note)}\n\nSMS:\n${t.sms.ifBlank { "—" }}"
-        )
+                "Bundle: ${t.bundleId?.let { names[it] } ?: "—"}\nTransaction: ${walletReceipt?.reference ?: t.txid}"
+            )
+            if (note.isNotBlank()) {
+                append("\n\n").append(note.take(220))
+                if (note.length > 220) append("…")
+            }
+            if (t.sms.isNotBlank()) {
+                append("\n\nSMS: ").append(t.sms.take(120))
+                if (t.sms.length > 120) append("…")
+            }
+            if (evidence.isNotEmpty()) {
+                append("\n\nUnverified messages from the same SIM (not proof of this renewal):")
+                evidence.forEach {
+                    append("\n\n").append(it.sender).append(" • ")
+                        .append(DateFormat.format("dd MMM yyyy HH:mm", it.receivedAt))
+                        .append("\n").append(it.body)
+                }
+            }
+        })
         .setPositiveButton("Close", null)
         .apply {
-            // Resend: opens "Send bundle" prefilled with the same number + bundle — the dealer confirms before anything is sent
+            if (t.status == Status.DONE || (t.status == Status.DEPOSIT && walletReceipt?.confirmed == true)) {
+                setNegativeButton(L("La wadaag e-rasiidka")) { _, _ -> shareReceipt(t) }
+            }
             val b = t.bundleId?.let { id -> Db.get(this@details).bundles(true).firstOrNull { it.id == id } }
-            if (t.status == Status.DONE && t.phone.isNotBlank())
-                setNeutralButton("Send again") { _, _ -> manualSend(b, t.phone) }
+            if (t.status == Status.DONE && walletReceipt == null &&
+                WalletStore(Db.get(this@details)).commandForTxn(t.id) == null) {
+                setNeutralButton("More actions") { _, _ ->
+                    val actions = mutableListOf("Prepare customer SMS")
+                    if (t.phone.isNotBlank()) actions.add("Send bundle again")
+                    MaterialAlertDialogBuilder(this@details)
+                        .setTitle("More actions")
+                        .setItems(actions.toTypedArray()) { _, which ->
+                            if (which == 0) customerMessage(t)
+                            else manualSend(b, t.phone)
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+            }
         }
         .show()
+}
+
+internal object CustomerMessage {
+    fun recipients(t: Txn): List<Pair<String, String>> {
+        val payer = SomaliPhone.normalize(t.payer).takeIf(SomaliPhone::isValid)
+        val bundle = SomaliPhone.normalize(t.phone).takeIf(SomaliPhone::isValid)
+        return when {
+            payer != null && payer == bundle -> listOf("Payment / bundle number" to payer)
+            else -> listOfNotNull(payer?.let { "Payment number" to it }, bundle?.let { "Bundle number" to it })
+        }
+    }
+
+    fun body(company: String, contact: String) =
+        "Hello, $company: your bundle order is marked sent. Contact us: $contact"
+}
+
+private fun MainActivity.customerMessage(t: Txn) {
+    val prefs = Prefs(this)
+    val owner = ReceiptBranding.owner(prefs)
+    val contact = prefs.receiptContact.trim()
+    if (owner == null || contact.isBlank() || prefs.licenseTenant.isBlank()) {
+        Toast.makeText(this, L("Sign in, sync your company and set its receipt contact in Settings first."), Toast.LENGTH_LONG).show()
+        return
+    }
+    val recipients = CustomerMessage.recipients(t)
+    if (recipients.isEmpty()) {
+        Toast.makeText(this, L("No valid customer number is available for this transaction."), Toast.LENGTH_LONG).show()
+        return
+    }
+    val tenant = prefs.licenseTenant
+    MaterialAlertDialogBuilder(this)
+        .setTitle("Choose the customer number")
+        .setItems(recipients.map { "${it.first}: ${it.second}" }.toTypedArray()) { _, index ->
+            val number = recipients[index].second
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Prepare customer SMS?")
+                .setMessage("Company: ${owner.company}\nTo: $number\n\nOnly continue if this transaction belongs to this company and the customer agreed to receive this message. SMS charges may apply.\n\nYour messaging app will open with a draft. You must review and send it there; sending or delivery is not tracked.")
+                .setPositiveButton("Open SMS draft") { _, _ ->
+                    val current = Db.get(this).txn(t.id)
+                    if (ReceiptBranding.owner(prefs) != owner || prefs.licenseTenant != tenant ||
+                        prefs.receiptContact.trim() != contact || current?.status != Status.DONE ||
+                        CustomerMessage.recipients(current).none { it.second == number }) {
+                        Toast.makeText(this, L("The company or transaction changed. Open the transaction again."), Toast.LENGTH_LONG).show()
+                    } else {
+                        val intent = android.content.Intent(android.content.Intent.ACTION_SENDTO,
+                            android.net.Uri.fromParts("smsto", number, null))
+                            .putExtra("sms_body", CustomerMessage.body(owner.company, contact))
+                        try {
+                            startActivity(intent)
+                        } catch (e: android.content.ActivityNotFoundException) {
+                            android.util.Log.e("CustomerMessage", "No SMS app is available", e)
+                            Toast.makeText(this, L("No SMS app is available to open the draft."), Toast.LENGTH_LONG).show()
+                        } catch (e: SecurityException) {
+                            android.util.Log.e("CustomerMessage", "Cannot open the SMS app", e)
+                            Toast.makeText(this, L("Could not open the SMS app."), Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        .setNegativeButton("Cancel", null)
+        .show()
+}
+
+fun MainActivity.shareReceipt(t: Txn) {
+    val prefs = Prefs(this)
+    val walletReceipt = WalletStore(Db.get(this)).receipt(t.id)
+    if (walletReceipt != null && (!walletReceipt.confirmed || walletReceipt.tenant != prefs.walletTenantId)) {
+        Toast.makeText(this, L("This wallet receipt is not confirmed for the current company."), Toast.LENGTH_LONG).show()
+        return
+    }
+    if (t.status != Status.DONE && !(t.status == Status.DEPOSIT && walletReceipt?.confirmed == true)) return
+    val company = prefs.licenseName.trim()
+    val contact = prefs.receiptContact
+    if (company != prefs.licenseName.trim()) {
+        Toast.makeText(this, L("Company changed. Please try sharing again."), Toast.LENGTH_LONG).show()
+        return
+    }
+    if (company.isBlank() || prefs.userLogin.isBlank() || contact.isBlank()) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(L("Set up your receipt"))
+            .setMessage(L(if (company.isBlank()) "Sync your company name, then set the receipt contact in Settings."
+                else "Add $company's customer-facing contact in Settings before sharing a receipt."))
+            .setPositiveButton(L("Settings")) { _, _ -> startActivity(android.content.Intent(this, SettingsActivity::class.java)) }
+            .setNegativeButton(L("Cancel"), null).show()
+        return
+    }
+    val db = Db.get(this)
+    val customer = db.customerFor(SmsParser.normalizePhone(prefs, t.payer.ifBlank { t.phone }))?.name
+        ?.takeIf { it.isNotBlank() && !it.startsWith("Customer ") }
+    val phone = SomaliPhone.normalize(t.phone).takeIf(SomaliPhone::isValid)?.chunked(3)?.joinToString(" ") ?: t.phone
+    val bundle = t.bundleId?.let { db.bundle(it)?.name }?.takeIf { it.isNotBlank() } ?: "—"
+    val date = DateFormat.format("dd MMM yyyy, HH:mm", t.updated.takeIf { it > 0 } ?: t.created).toString()
+    try {
+        val receiptTxn = if (walletReceipt?.reference != null) t.copy(txid = walletReceipt.reference) else t
+        val file = ReceiptImage.save(this, receiptTxn, customer ?: "Customer", phone, bundle, date, company, contact,
+            walletReceipt?.kind ?: ReceiptImage.Kind.PAYMENT)
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", file)
+        val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            putExtra(android.content.Intent.EXTRA_TEXT, "$company • ${bundle} • $${fmt(t.amount)}")
+            clipData = android.content.ClipData.newUri(contentResolver, "Receipt", uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(android.content.Intent.createChooser(share, L("La wadaag e-rasiidka")))
+    } catch (e: android.content.ActivityNotFoundException) {
+        android.util.Log.e("ReceiptShare", "No app is available to share the e-receipt", e)
+        Toast.makeText(this, L("Ma jiro app lagu wadaagi karo e-rasiidka."), Toast.LENGTH_LONG).show()
+    } catch (e: java.io.IOException) {
+        android.util.Log.e("ReceiptShare", "Could not create the e-receipt image", e)
+        Toast.makeText(this, L("E-rasiidka lama diyaarin karin"), Toast.LENGTH_LONG).show()
+    } catch (e: SecurityException) {
+        android.util.Log.e("ReceiptShare", "Could not access the e-receipt image", e)
+        Toast.makeText(this, L("E-rasiidka lama diyaarin karin"), Toast.LENGTH_LONG).show()
+    } catch (e: IllegalArgumentException) {
+        android.util.Log.e("ReceiptShare", "Invalid e-receipt file location", e)
+        Toast.makeText(this, L("E-rasiidka lama diyaarin karin"), Toast.LENGTH_LONG).show()
+    }
 }
 
 /**
@@ -1137,7 +1316,7 @@ fun MainActivity.decideSheet(t: Txn) {
     val cust = db.customerFor(SmsParser.normalizePhone(prefs, payer))
     if (cust != null) f.info("✅ Registered customer: ${cust.name.ifBlank { cust.dataPhone }} → ${cust.dataPhone}" +
         (cust.bundleId?.let { id -> bundles.firstOrNull { it.id == id }?.let { " • ${it.name}" } } ?: ""), C.SUCCESS, bold = true)
-    val phone = f.field("Data number to load", cust?.dataPhone ?: t.phone, PHONE, "", R.drawable.ic_people)
+    val phone = f.field("Data number to load", cust?.dataPhone ?: t.phone, PHONE, SomaliPhone.HINT, R.drawable.ic_people)
     f.section("Choose a bundle")
     val preId = t.bundleId ?: cust?.bundleId?.takeIf { id -> bundles.any { it.id == id && kotlin.math.abs(it.price - t.amount) < 0.001 } }
     val pick = f.bundlePicker(bundles, bundles.indexOfFirst { it.id == preId }, allowAuto = false)
@@ -1146,10 +1325,10 @@ fun MainActivity.decideSheet(t: Txn) {
     val reg = if (!known) f.body.check("👤 Register customer — $${fmt(t.amount)} → this bundle, automatically next time", true)
         else if (!hasAtPrice) f.body.check("💾 Remember for this customer: $${fmt(t.amount)} → this bundle, always", true) else null
     f.actions(if (retry) "Send again" else if (reg != null) "Register & send" else "Send bundle", R.drawable.ic_send, onPrimary = {
-        val num = SmsParser.normalizePhone(prefs, phone.text.toString())
+        val num = SomaliPhone.normalize(phone.text.toString())
         val b = bundles.getOrNull(pick())
         when {
-            num.length < 7 -> { f.error("📞 Enter the data number"); false }
+            !SomaliPhone.isValid(num) -> { f.error("📞 ${SomaliPhone.ERROR}"); false }
             b == null -> { f.error("🏷 Choose a bundle"); false }
             else -> {
                 MaterialAlertDialogBuilder(this)
@@ -1229,12 +1408,12 @@ fun MainActivity.manualSend(pre: Xirmo? = null, prePhone: String = "") {
     val prefs = Prefs(this)
     val f = FormSheet(this, if (prePhone.isNotBlank()) "Send again" else "Send bundle",
         if (prePhone.isNotBlank()) "Same customer, same bundle — check and send" else "Send manually to a customer", R.drawable.ic_send)
-    val phone = f.field("Customer number", prePhone, PHONE, "61xxxxxxx", R.drawable.ic_people)
+    val phone = f.field("Customer number", prePhone, PHONE, SomaliPhone.HINT, R.drawable.ic_people)
     // ⚡ quick picks: paste, recent numbers, top bundles
     val db0 = Db.get(this)
     val names0 = db0.customers().associateBy({ it.dataPhone }, { it.name })
     val done = db0.txns(Status.DONE, 400)
-    val recent = done.map { it.phone }.filter { it.length >= 7 }.distinct().take(6)
+    val recent = done.map { SomaliPhone.normalize(it.phone) }.filter(SomaliPhone::isValid).distinct().take(6)
     val since = System.currentTimeMillis() - 30L * 86_400_000L
     val top = done.filter { it.created >= since && it.bundleId != null }.groupingBy { it.bundleId!! }.eachCount()
         .entries.sortedByDescending { it.value }.mapNotNull { e -> bundles.firstOrNull { it.id == e.key } }.take(4)
@@ -1247,9 +1426,9 @@ fun MainActivity.manualSend(pre: Xirmo? = null, prePhone: String = "") {
     quickChip(numRow, "📋 Paste", C.PRIMARY) {
         val cm = getSystemService(android.content.ClipboardManager::class.java)
         val txt = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-        val digits = txt.filter { it.isDigit() }.let { if (it.startsWith("252") && it.length > 10) it.substring(3) else it }.trimStart('0')
-        if (digits.length >= 7) { phone.setText(digits); phone.setSelection(digits.length) }
-        else android.widget.Toast.makeText(this, L("No number in the clipboard"), android.widget.Toast.LENGTH_SHORT).show()
+        val digits = SomaliPhone.normalize(txt)
+        if (SomaliPhone.isValid(digits)) { phone.setText(digits); phone.setSelection(digits.length) }
+        else android.widget.Toast.makeText(this, L(SomaliPhone.ERROR), android.widget.Toast.LENGTH_LONG).show()
     }
     recent.forEach { n -> quickChip(numRow, n + (names0[n]?.takeIf { it.isNotBlank() && !it.startsWith("Customer ") }?.let { " · " + it.split(" ").first() } ?: ""), C.PRIMARY) { phone.setText(n); phone.setSelection(n.length) } }
     f.section("Choose a bundle")
@@ -1259,11 +1438,11 @@ fun MainActivity.manualSend(pre: Xirmo? = null, prePhone: String = "") {
     top.forEach { b -> quickChip(topRow, "⭐ " + b.name + "  $" + fmt(b.price), C.WARNING) { f.pickBundle?.invoke(bundles.indexOf(b)) } }
     var dupOk = ""
     f.actions("Send now", R.drawable.ic_send, onPrimary = {
-        val num = SmsParser.normalizePhone(prefs, phone.text.toString())
+        val num = SomaliPhone.normalize(phone.text.toString())
         val b = bundles.getOrNull(pick())
-        val prev = if (b != null && num.length >= 7) Db.get(this).recentSendTo(num, b.id, -1L) else null
+        val prev = if (b != null && SomaliPhone.isValid(num)) Db.get(this).recentSendTo(num, b.id, -1L) else null
         when {
-            num.length < 7 -> { f.error("📞 Enter the customer's number"); false }
+            !SomaliPhone.isValid(num) -> { f.error("📞 ${SomaliPhone.ERROR}"); false }
             b == null -> { f.error("🏷 Choose a bundle"); false }
             prev != null && dupOk != "$num:${b.id}" -> {
                 dupOk = "$num:${b.id}"
@@ -1419,6 +1598,18 @@ fun MainActivity.editBundle(b: Xirmo?) {
     if (b != null && !prefs.can("b_price") && prefs.userRole != "superadmin") price.isEnabled = false
     if (b == null && !BundleInfo.canSeeUssd(prefs)) f.info("The USSD code is added by Xirmo when the bundle is approved.", C.INFO)
     if (!BundleInfo.canSeeUssd(prefs)) f.info(if (b == null) "New bundles are sent to Xirmo for approval before phones use them." else "Changes to the name, price or USSD are sent to Xirmo for approval. The bundle keeps working as it is until then.", C.INFO)
+    f.section("Delivery confirmation (this phone only)")
+    val selectedType = b?.let { db.deliveryType(prefs.licenseTenant, it.id) } ?: DeliveryType.LEGACY
+    val deliveryTypes = listOf(DeliveryType.LEGACY, DeliveryType.DATA, DeliveryType.AIRTIME, DeliveryType.TRANSFER) +
+        if (selectedType == DeliveryType.REVIEW) listOf(DeliveryType.REVIEW) else emptyList()
+    val deliveryLabels = listOf("Existing rules", "Data bundle", "Airtime sale", "MyCash transfer") +
+        if (selectedType == DeliveryType.REVIEW) listOf("Review required") else emptyList()
+    val deliveryPick = f.chips(deliveryLabels, deliveryTypes.indexOf(selectedType))
+    val deliverySender = f.field("Confirmation SMS sender (optional)",
+        b?.let { db.deliverySmsSender(prefs.licenseTenant, it.id) }.orEmpty(), InputType.TYPE_CLASS_TEXT,
+        "Exact operator sender name or short code", R.drawable.ic_sms,
+        helper = "Must also be in trusted SMS senders. Blank disables SMS confirmation for this type.")
+    f.info("Data bundles remain unconfirmed until a verified receipt format is available. Typed SMS confirmations are checked only while sending. Set this separately on each phone.", C.INFO)
     val active = f.body.check("On — used automatically", b?.active ?: true)
 
     f.actions("Save bundle", R.drawable.ic_check, onPrimary = {
@@ -1428,10 +1619,17 @@ fun MainActivity.editBundle(b: Xirmo?) {
         val rp = if (hide) b?.replies ?: "" else replies.text.toString().trim()
         val op = ops.getOrElse(opPick()) { "" }
         val nm = name.text.toString().trim()
+        val deliveryType = deliveryTypes.getOrElse(deliveryPick()) { DeliveryType.LEGACY }
+        val sender = deliverySender.text.toString().trim()
         val problem = when {
             nm.isBlank() -> "Enter the bundle name"
             p == null || p <= 0 -> "Enter the amount (e.g. 1 or 0.10)"
             !hide && !validUssd(u) -> "The USSD must start with * and end with # — e.g. *928*{phone}*{amount*}#"
+            deliveryType != DeliveryType.LEGACY && prefs.licenseTenant.isBlank() -> "Connect to the portal before setting the delivery type"
+            deliveryType == DeliveryType.REVIEW -> "Choose a delivery type after reviewing this bundle"
+            sender.length > 64 || sender.any { it.isISOControl() } -> "Enter a valid confirmation SMS sender"
+            b == null && !BundleInfo.canSeeUssd(prefs) && deliveryType != DeliveryType.LEGACY ->
+                "Save and sync this bundle before choosing its delivery type"
             else -> null
         }
         if (problem != null) { f.error("⚠️ $problem"); return@actions false }
@@ -1440,6 +1638,7 @@ fun MainActivity.editBundle(b: Xirmo?) {
         val x = Xirmo(id, nm, p!!, u, rp, active.isChecked, op, cst)
         val approval = !BundleInfo.canSeeUssd(prefs)
         if (!approval) db.saveBundle(x)
+        if (prefs.licenseTenant.isNotBlank()) db.setDeliveryType(prefs.licenseTenant, id, deliveryType, sender)
         if (prefs.loggedIn) queueBundleOp(prefs, org.json.JSONObject()
             .put("op", "save").put("id", if (isNew || id >= 1_000_000L) 0 else id).put("localId", id)
             .put("name", x.name).put("price", x.price).put("cost", x.cost).put("ussd", x.ussd)
@@ -1603,7 +1802,13 @@ fun MainActivity.buildRentMode(col: LinearLayout) {
 fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Long?) {
     val prefs = Prefs(this)
     val db = Db.get(this)
-    db.customerFor(payer)?.let { cust ->
+    val canonicalPayer = SomaliPhone.normalize(payer)
+    val canonicalDataPhone = SomaliPhone.normalize(dataPhone)
+    if (!SomaliPhone.isValid(canonicalPayer) || !SomaliPhone.isValid(canonicalDataPhone)) {
+        android.widget.Toast.makeText(this, L(SomaliPhone.ERROR), android.widget.Toast.LENGTH_LONG).show()
+        return
+    }
+    db.customerFor(canonicalPayer)?.let { cust ->
         // already a customer: add this bundle to their list if no bundle of theirs has this price yet
         val b = bundleId?.let { db.bundle(it) } ?: return
         if (cust.allBundles.any { id -> db.bundle(id)?.let { kotlin.math.abs(it.price - b.price) < 0.001 } == true }) return
@@ -1617,15 +1822,15 @@ fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Lo
         return
     }
     val id = java.util.UUID.randomUUID().toString().take(8)
-    val payers = listOf(payer, dataPhone).filter { it.length >= 7 }.distinct().filter { db.customerFor(it) == null }
+    val payers = listOf(canonicalPayer, canonicalDataPhone).distinct().filter { db.customerFor(it) == null }
     val nm = nextCustomerName(db, prefs)
     Regex("(\\d+)$").find(nm)?.groupValues?.get(1)?.toIntOrNull()?.let { prefs.custNo = it }
-    db.saveCustomerGroup(null, payers.map { Customer(it, dataPhone, nm, bundleId, id, "active") })
+    db.saveCustomerGroup(null, payers.map { Customer(it, canonicalDataPhone, nm, bundleId, id, "active") })
     val arr = try { org.json.JSONArray(prefs.pendingCustomerOps) } catch (e: Exception) { org.json.JSONArray() }
-    arr.put(org.json.JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", dataPhone).put("status", "active")
+    arr.put(org.json.JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", canonicalDataPhone).put("status", "active")
         .put("bundleId", bundleId ?: "").put("bundleIds", org.json.JSONArray(listOfNotNull(bundleId))).put("payPhones", org.json.JSONArray(payers)))
     prefs.pendingCustomerOps = arr.toString()
-    Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dataPhone (Waiting)")
+    Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $canonicalDataPhone (Waiting)")
 }
 
 

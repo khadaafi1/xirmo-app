@@ -76,6 +76,7 @@ class UssdService : AccessibilityService() {
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val job = QueueManager.current ?: return
+        if (!QueueManager.walletJobActive(this, job)) return
         if (job !== lastJob) { lastJob = job; lastHandled = "" }
 
         val pkg = e.packageName?.toString() ?: return
@@ -101,6 +102,15 @@ class UssdService : AccessibilityService() {
 
         if (edit != null) {
             lastHandled = message
+            if (job.kind == "rent" && (PIN_ASK.containsMatchIn(message) || job.replies.firstOrNull() == "{pin}")) {
+                if (!PIN_ASK.containsMatchIn(message)) {
+                    clickButton(positive = false)
+                    QueueManager.finish(this, false, "PIN prompt not recognized")
+                    return
+                }
+                if (job.replies.firstOrNull() == "{pin}") job.replies.removeFirst()
+                return
+            }
             // no planned answer left but the popup asks for the PIN ("Geli PIN-kaaga", "Enter PIN") → the SIM's saved PIN
             val reply = job.replies.removeFirstOrNull()
                 ?: job.pin.takeIf { it.isNotBlank() && PIN_ASK.containsMatchIn(message) && !job.pinUsed && job.pin !in job.plan }?.also { job.pinUsed = true }
@@ -115,15 +125,20 @@ class UssdService : AccessibilityService() {
             val wait = Prefs(this).ussdStepMs.toLong()
             main.postDelayed({
                 if (QueueManager.current !== job) return@postDelayed
+                if (!QueueManager.walletJobActive(this, job)) return@postDelayed
                 val ed = freshEdit() ?: edit
                 ed.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                 setText(ed, reply)
                 main.postDelayed({
                     if (QueueManager.current !== job) return@postDelayed
+                    if (!QueueManager.walletJobActive(this, job)) return@postDelayed
                     val now = freshEdit()
                     if (now != null && now.text?.toString()?.trim() != reply) {
                         setText(now, reply) // mar kale (keyboard-ka ayaa tirtiray)
-                        main.postDelayed({ if (QueueManager.current === job) clickButton(positive = true) }, 700)
+                        main.postDelayed({
+                            if (QueueManager.current === job && QueueManager.walletJobActive(this, job))
+                                clickButton(positive = true)
+                        }, 700)
                     } else clickButton(positive = true)
                 }, 700)
             }, wait)
@@ -132,13 +147,13 @@ class UssdService : AccessibilityService() {
             lastHandled = message
             main.postDelayed({
                 if (QueueManager.current !== job) return@postDelayed
+                if (!QueueManager.walletJobActive(this, job)) return@postDelayed
                 val full = rootInActiveWindow?.let { r -> flatten(r).filter { !it.isEditable && it !in buttonsOf(flatten(r)) }
                     .mapNotNull { it.text?.toString()?.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n") }
                     ?.takeIf { it.length >= message.length } ?: message
-                val ok = job.successWords.any { full.lowercase().contains(it) }
                 job.step(full, null)
                 clickButton(positive = true)
-                QueueManager.finish(this, ok, full)
+                QueueManager.completeOperatorReply(this, job, full)
             }, 600)
         }
     }

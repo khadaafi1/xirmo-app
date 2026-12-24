@@ -33,10 +33,10 @@ fun MainActivity.decide(t: Txn) {
     fun priceFor(b: Xirmo) = cust?.priceOf(b) ?: b.price
     val near = { b: Xirmo -> kotlin.math.abs(priceFor(b) - t.amount) < 0.001 }
     val match = all.filter(near)
-    var showAll = match.isEmpty()
     var sel: Xirmo? = all.firstOrNull { it.id == t.bundleId }
         ?: cust?.allBundles?.mapNotNull { id -> all.firstOrNull { it.id == id } }?.firstOrNull(near)
         ?: match.singleOrNull()
+    var showAll = match.isEmpty() || sel?.let { !near(it) } == true
 
     val d = Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar)
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C.BG) }
@@ -81,11 +81,12 @@ fun MainActivity.decide(t: Txn) {
         background = box(alpha(tone, 22), alpha(tone, 110)) }
     col.addView(why, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
     val brown = if (failed) (if (C.dark) 0xFFF87171.toInt() else 0xFFB91C1C.toInt()) else if (C.dark) 0xFFFBBF24.toInt() else 0xFF92400E.toInt()
-    why.text(if (failed) "✕ Not sent — the telecom replied with an error" else "Why it's waiting", 15f, bold = true, color = brown)
+    why.text(if (failed) "✕ Send failed or was not confirmed" else "Why it's waiting", 15f, bold = true, color = brown)
     if (failed) telecomReply(t.note).takeIf { it.isNotBlank() }?.let { why.text("“$it”", 16f, bold = true, color = brown).setPadding(0, dp(6), 0, 0) }
     if (failed) UssdErrors.explain(telecomReply(t.note))?.let { why.text(it.text, 13.5f, color = brown).setPadding(0, dp(4), 0, 0) }
     val reason = plainReason(BundleInfo.mask(prefs, t.note), t.amount)
-    if (!failed) why.text(reason + (if (match.size > 1) ". Pick the one this customer wants — next time it's sent automatically." else "."), 14f, color = brown).setPadding(0, dp(4), 0, 0)
+    if (!failed) why.text(reason, 14f, color = brown).setPadding(0, dp(4), 0, 0)
+    why.text("Next: ${waitingNextStep(t)}", 13f, bold = true, color = brown).setPadding(0, dp(6), 0, 0)
     if (retry) why.text("⚠ Tried before${if (t.attempts > 0) " (${t.attempts + 1}×)" else ""} — check with the customer that it didn't arrive.", 13f, bold = true, color = C.DANGER).setPadding(0, dp(6), 0, 0)
     why.text("Details ›", 13f, bold = true, color = brown).apply { setPadding(0, dp(8), 0, 0)
         setOnClickListener {
@@ -107,10 +108,14 @@ fun MainActivity.decide(t: Txn) {
         toWarn.text = "⚠ " + (w ?: ""); toWarn.visibility = if (w != null) View.VISIBLE else View.GONE
     }
     to.setOnClickListener {
-        val e = EditText(this).apply { inputType = InputType.TYPE_CLASS_PHONE; setText(sendTo); setSelection(text.length) }
+        val e = EditText(this).apply { inputType = InputType.TYPE_CLASS_PHONE; setText(sendTo); setSelection(text.length); hint = SomaliPhone.HINT }
         val w = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(e) }
         MaterialAlertDialogBuilder(this).setTitle("Number that gets the data").setView(w)
-            .setPositiveButton("OK") { _, _ -> SmsParser.normalizePhone(prefs, e.text.toString()).takeIf { it.length >= 7 }?.let { sendTo = it; drawTo(); regRefresh?.invoke() } }
+            .setPositiveButton("OK") { _, _ ->
+                val number = SomaliPhone.normalize(e.text.toString())
+                if (!SomaliPhone.isValid(number)) Toast.makeText(this, L(SomaliPhone.ERROR), Toast.LENGTH_LONG).show()
+                else { sendTo = number; drawTo(); regRefresh?.invoke() }
+            }
             .setNegativeButton("Cancel", null).show()
     }
 
@@ -203,10 +208,10 @@ fun MainActivity.decide(t: Txn) {
     sw.setOnCheckedChangeListener { _, _ -> drawReg() }
     primary.setOnClickListener {
         val b = sel
-        val num = SmsParser.normalizePhone(prefs, sendTo)
+        val num = SomaliPhone.normalize(sendTo)
         when {
             b == null -> Toast.makeText(this, L("Choose a bundle"), Toast.LENGTH_SHORT).show()
-            num.length < 7 -> Toast.makeText(this, L("Enter the number that gets the data"), Toast.LENGTH_SHORT).show()
+            !SomaliPhone.isValid(num) -> Toast.makeText(this, L(SomaliPhone.ERROR), Toast.LENGTH_LONG).show()
             else -> {
                 val go = {
                     if (retry) db.bumpAttempts(t.id)
@@ -217,16 +222,14 @@ fun MainActivity.decide(t: Txn) {
                     if (doReg) try { Incoming.recheckUnregistered(this) } catch (_: Exception) {}
                     after()
                 }
-                val mm: String? = null
-                val next = {
-                    if (retry) MaterialAlertDialogBuilder(this).setTitle("Send again?")
-                        .setMessage("${b.name} → ${spaced(num)}\n\nMake sure the first try did not arrive — otherwise the customer gets two bundles.")
-                        .setPositiveButton("Send") { _, _ -> go() }.setNegativeButton("Cancel", null).show()
-                    else go()
-                }
-                if (mm != null) MaterialAlertDialogBuilder(this).setTitle("Wrong company?").setMessage("⚠ $mm")
-                    .setPositiveButton("Change number") { _, _ -> to.performClick() }.setNegativeButton("Send anyway") { _, _ -> next() }.show()
-                else next()
+                val underpaid = Incoming.underpaid(t.amount, priceFor(b))
+                if (retry || underpaid) MaterialAlertDialogBuilder(this).setTitle(if (retry) "Review before sending again" else "Payment below bundle price")
+                    .setMessage(listOf("${b.name} → ${spaced(num)}",
+                        if (underpaid) "Paid $${fmt(t.amount)}; customer price is $${fmt(priceFor(b))}." else "",
+                        if (retry) "Make sure the first try did not arrive — otherwise the customer gets two bundles." else ""
+                    ).filter { it.isNotBlank() }.joinToString("\n\n"))
+                    .setPositiveButton("Send anyway") { _, _ -> go() }.setNegativeButton("Cancel", null).show()
+                else go()
             }
         }
     }

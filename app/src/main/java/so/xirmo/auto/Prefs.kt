@@ -48,76 +48,6 @@ class Prefs(ctx: Context) {
         const val SUGGEST_SENDERS = "192,EVCPlus,EVC Plus,eDahab,Zaad,ZAAD,Sahal,SAHAL,MyCash,MYCASH,Premier Wallet,Jeeb"
     }
 
-    private val backupStringKeys = setOf(
-        "senders", "must", "amount", "phone", "txid", "success", "ussd_mode",
-        "cashSound", "theme", "lang", "brandColor", "blacklist", "ops", "pausedOps"
-    )
-    private val backupBooleanKeys = setOf(
-        "onlyReg", "lenient", "nightly", "quietNight", "okSound2", "failSound",
-        "bigText", "dashMore", "autoUpd", "auto"
-    )
-    private val backupIntKeys = setOf("digits", "ussdStep", "timeout", "waitClearH")
-    private val backupFloatKeys = setOf("dailyGoal")
-    private val backupKeys = backupStringKeys + backupBooleanKeys + backupIntKeys + backupFloatKeys
-
-    fun exportBackupSettings(): org.json.JSONObject {
-        val all = sp.all
-        val json = org.json.JSONObject()
-        backupStringKeys.forEach { key ->
-            all[key]?.let { value ->
-                require(value is String) { "Invalid saved setting: $key" }
-                json.put(key, value)
-            }
-        }
-        backupBooleanKeys.forEach { key ->
-            all[key]?.let { value ->
-                require(value is Boolean) { "Invalid saved setting: $key" }
-                json.put(key, value)
-            }
-        }
-        backupIntKeys.forEach { key ->
-            all[key]?.let { value ->
-                require(value is Int) { "Invalid saved setting: $key" }
-                json.put(key, value)
-            }
-        }
-        backupFloatKeys.forEach { key ->
-            all[key]?.let { value ->
-                require(value is Float) { "Invalid saved setting: $key" }
-                json.put(key, value)
-            }
-        }
-        return json
-    }
-
-    fun validateBackupSettings(json: org.json.JSONObject) {
-        val keys = json.keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            val value = json.opt(key)
-            val valid = when (key) {
-                in backupStringKeys -> value is String
-                in backupBooleanKeys -> value is Boolean
-                in backupIntKeys -> value is Number && value.toDouble() % 1.0 == 0.0
-                in backupFloatKeys -> value is Number && value.toDouble().isFinite()
-                else -> true
-            }
-            require(valid) { "Invalid backup setting: $key" }
-        }
-    }
-
-    fun restoreBackupSettings(json: org.json.JSONObject) {
-        validateBackupSettings(json)
-        val editor = sp.edit()
-        backupKeys.forEach(editor::remove)
-        backupStringKeys.forEach { key -> if (json.has(key)) editor.putString(key, json.getString(key)) }
-        backupBooleanKeys.forEach { key -> if (json.has(key)) editor.putBoolean(key, json.getBoolean(key)) }
-        backupIntKeys.forEach { key -> if (json.has(key)) editor.putInt(key, json.getInt(key)) }
-        backupFloatKeys.forEach { key -> if (json.has(key)) editor.putFloat(key, json.getDouble(key).toFloat()) }
-        editor.putBoolean("auto", false)
-        check(editor.commit()) { "Could not save restored settings" }
-    }
-
     var pin: String
         get() {
             vault.getString("pin", null)?.let { return it }
@@ -179,11 +109,6 @@ class Prefs(ctx: Context) {
         get() = (sp.getString("success", DEF_SUCCESS) ?: DEF_SUCCESS).let { if (it == OLD_SUCCESS) DEF_SUCCESS else it }
         set(v) = sp.edit().putString("success", v).apply()
 
-    /** Number-ka macmiilka: imisa lambar oo dambe ayaa la qaadanayaa (9 = 61xxxxxxx). 0 = sidiisa. */
-    var phoneDigits: Int
-        get() = sp.getInt("digits", 9)
-        set(v) = sp.edit().putInt("digits", v).apply()
-
     /** -1 = SIM-ka default-ka ah, 0 = SIM 1, 1 = SIM 2 */
     var simIndex: Int
         get() = sp.getInt("sim", -1)
@@ -239,10 +164,6 @@ class Prefs(ctx: Context) {
     var showProgress: Boolean
         get() = sp.getBoolean("showProg", true)
         set(v) = sp.edit().putBoolean("showProg", v).apply()
-
-    var lenientSuccess: Boolean
-        get() = sp.getBoolean("lenient", true)
-        set(v) = sp.edit().putBoolean("lenient", v).apply()
 
     var timeoutSec: Int
         get() = sp.getInt("timeout", 90)
@@ -313,6 +234,12 @@ class Prefs(ctx: Context) {
     var deviceKey: String
         get() = secure.getString("deviceKey", "") ?: ""
         set(v) = secure.edit().putString("deviceKey", v).apply()
+    var phoneSessionInvalid: Boolean
+        get() = sp.getBoolean("phoneSessionInvalid", false)
+        set(v) = sp.edit().putBoolean("phoneSessionInvalid", v).apply()
+    var walletTenantId: String
+        get() = sp.getString("walletTenantId", "") ?: ""
+        set(v) { check(sp.edit().putString("walletTenantId", v).commit()) { "Could not save wallet company" } }
     /** When the person's session ends (local clock). 0 = old long session. */
     var sessionEnds: Long
         get() = sp.getLong("sessEnds", 0L)
@@ -387,6 +314,16 @@ class Prefs(ctx: Context) {
     var licenseExpires: Long
         get() = sp.getLong("licExp", 0L)
         set(v) = sp.edit().putLong("licExp", v).apply()
+    var licenseClock: String
+        get() = sp.getString("licClock", "") ?: ""
+        set(v) { check(sp.edit().putString("licClock", v).commit()) { "Could not save license clock" } }
+    var licenseTenant: String
+        get() = sp.getString("licTenant", "") ?: ""
+        set(v) { check(sp.edit().putString("licTenant", v).commit()) { "Could not save license company" } }
+    val licenseBootCount: Int get() = WalletProtocol.bootCount(app)
+    var licenseGeneration: Long
+        get() = sp.getLong("licGeneration", 0L)
+        set(v) { check(sp.edit().putLong("licGeneration", v).commit()) { "Could not save license generation" } }
     var licenseBlocked: Boolean
         get() = sp.getBoolean("licBlocked", false)
         set(v) = sp.edit().putBoolean("licBlocked", v).apply()
@@ -396,6 +333,22 @@ class Prefs(ctx: Context) {
     var licenseName: String
         get() = sp.getString("licName", "") ?: ""
         set(v) = sp.edit().putString("licName", v).apply()
+    var receiptContact: String
+        get() = receiptContactKey()?.let { sp.getString(it, "") ?: "" } ?: ""
+        set(v) {
+            val key = requireNotNull(receiptContactKey()) { "Company and account are required for receipt contact" }
+            sp.edit().putString(key, v.trim()).apply()
+        }
+    private fun receiptContactKey(): String? {
+        val company = licenseName.trim()
+        val account = userLogin.trim()
+        if (company.isEmpty() || account.isEmpty()) return null
+        return "receiptContact:${account.length}:$account:$company"
+    }
+
+    var healthAlertKeys: Set<String>
+        get() = sp.getStringSet("healthAlertKeys", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("healthAlertKeys", v.toSet()).apply()
     var contact: String
         get() = sp.getString("contact", "") ?: ""
         set(v) = sp.edit().putString("contact", v).apply()

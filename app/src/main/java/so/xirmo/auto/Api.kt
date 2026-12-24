@@ -3,6 +3,7 @@ package so.xirmo.auto
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 
 /**
@@ -11,15 +12,14 @@ import java.net.URL
  * Ha ka wicin main thread.
  */
 object Api {
-    /**
-     * Server-ka cusub (PHP/MySQL, xirmodata.online). Haddii aan la gaari karin (weli lama rakibin / DNS / HTTP khalad /
-     * jawaab aan JSON ahayn) → portal-kii hore (Apps Script) ayaa la isticmaalayaa si aysan wax u istaagin.
-     */
-    fun post(url: String, body: JSONObject): JSONObject {
-        if (url != Config.PORTAL_URL) return postOnce(url, body)
-        return try { postOnce(url, body) }
+    fun post(url: String, body: JSONObject): JSONObject =
+        withFallback(url, body.optString("action")) { postOnce(it, body) }
+
+    internal fun <T> withFallback(url: String, action: String, request: (String) -> T): T {
+        if (url != Config.PORTAL_URL || action in setOf("login", "sync", "rentPaid")) return request(url)
+        return try { request(url) }
         catch (e: IOException) {
-            try { postOnce(Config.LEGACY_URL, body) } catch (e2: IOException) { throw e }
+            try { request(Config.LEGACY_URL) } catch (e2: IOException) { throw e }
         }
     }
 
@@ -38,6 +38,15 @@ object Api {
         var hops = 0
         while (code in 301..308 && hops < 5) {
             val loc = conn.getHeaderField("Location") ?: break
+            if (body.optString("action") in setOf("login", "sync", "rentPaid")) {
+                val destination = URI(loc)
+                val origin = URI(url)
+                if (destination.scheme != "https" || !destination.host.equals(origin.host, ignoreCase = true) ||
+                    destination.userInfo != null) {
+                    conn.disconnect()
+                    throw IOException("The portal returned an unsafe redirect.")
+                }
+            }
             conn.disconnect()
             conn = (URL(loc).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"

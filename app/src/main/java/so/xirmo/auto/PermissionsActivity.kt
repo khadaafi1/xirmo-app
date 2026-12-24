@@ -173,18 +173,24 @@ class PermissionsActivity : AppCompatActivity() {
         }
         val badReq = list.count { !it.ok && it.required }
         if (!Prefs(this).setupDone) {
-            if (badReq == 0) page.button("✓ Everything is ready — Start", R.drawable.ic_check) {
+            if (badReq == 0) page.button("✓ Required checks ready — Start", R.drawable.ic_check) {
                 Prefs(this).setupDone = true
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish()
             } else page.button("Continue later", null, outlined = true) { Prefs(this).setupDone = true; finish() }
-        } else if (badReq == 0) page.text("✓ This phone is set up correctly ($okN/3).", 14f, bold = true, color = C.SUCCESS).apply { gravity = android.view.Gravity.CENTER; setPadding(0, dp(10), 0, 0) }
+        } else if (badReq == 0) page.text(
+            "✓ Required checks are ready ($okN/3)." + if (list.any { !it.ok && !it.required }) " Review recommended items above." else "",
+            14f, bold = true, color = C.SUCCESS
+        ).apply { gravity = android.view.Gravity.CENTER; setPadding(0, dp(10), 0, 0) }
         page.text("Show all details ›", 13.5f, bold = true, color = C.PRIMARY).apply {
             gravity = android.view.Gravity.CENTER; setPadding(0, dp(14), 0, dp(10)); setOnClickListener { showList = true; render() } }
     }
 
     /** Ask every missing runtime permission at once. */
     private fun askAll() {
-        val want = mutableListOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
+        val role = Prefs(this).deviceRole
+        val want = mutableListOf(Manifest.permission.READ_PHONE_STATE)
+        if (role != "send") want.add(Manifest.permission.RECEIVE_SMS)
+        if (role != "receive") want.add(Manifest.permission.CALL_PHONE)
         if (Build.VERSION.SDK_INT >= 33) want.add(Manifest.permission.POST_NOTIFICATIONS)
         val miss = want.filter { !granted(it) && declared(it) }
         if (miss.isEmpty()) render() else ActivityCompat.requestPermissions(this, miss.toTypedArray(), 7)

@@ -31,9 +31,16 @@ object QueueManager {
         val operator: String = "",
         var silent: Boolean = false,
         /** Kaarka "processing": tusaale "1GB · $1 → 710000594" */
-        val title: String = ""
+        val title: String = "",
+        val walletStartedElapsed: Long? = null,
+        val licenseGeneration: Long = -1,
+        val deliveryType: DeliveryType = DeliveryType.LEGACY,
+        val deliveryPhone: String = "",
+        val deliveryAmount: Double = 0.0,
+        val deliverySmsSender: String = ""
     ) {
         @Volatile var cancelled = false
+        @Volatile var dialStarted = false
         /** The saved PIN was typed once for a PIN question that had no planned answer. */
         @Volatile var pinUsed = false
         /** The planned replies (for the "Sending now" progress on Home) and when the send started. */
@@ -41,8 +48,15 @@ object QueueManager {
         val startedAt = System.currentTimeMillis()
         /** Tallaabo kasta oo USSD ah (popup + jawaab) — PIN-ka waa la qariyaa. */
         val log = StringBuilder()
+        fun isSuccessReply(message: String): Boolean =
+            if (kind == "rent")
+                DeliveryConfirmation.matches(DeliveryType.TRANSFER, message, deliveryPhone, deliveryAmount)
+            else if (kind != "send" || deliveryType == DeliveryType.LEGACY)
+                UssdErrors.isSuccessReply(message, successWords)
+            else DeliveryConfirmation.matches(deliveryType, message, deliveryPhone, deliveryAmount)
         fun mask(s: String) = if (pin.length >= 3) s.replace(pin, "••••") else s
         fun step(popup: String, reply: String?) {
+            if (kind == "rent") return
             log.append("▸ ").append(mask(popup.replace("\n", " / "))).append('\n')
             if (reply != null) log.append("   ◂ ").append(mask(reply)).append('\n')
         }
@@ -97,25 +111,53 @@ object QueueManager {
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
 
     private fun kickInternal(ctx: Context) {
-        if (current != null) return
         val prefs = Prefs(ctx)
-        if (!License.active(prefs)) return // kirada/internet → app-ku wuu xiran yahay
+        if (prefs.phoneSessionInvalid) return
+        val state = License.state(prefs)
+        if (state == License.State.EXPIRED && prefs.licenseTenant.isNotBlank()) {
+            synchronized(SessionGuard) {
+                if (prefs.licenseTenant.isNotBlank() && License.state(prefs) == License.State.EXPIRED)
+                    License.holdExpired(ctx, prefs)
+            }
+            SyncManager.syncSoon(ctx)
+        }
+        if (state != License.State.OK && state != License.State.EXPIRED) return
+        if (current != null) return
         if (prefs.pinBlocked) return // PIN khaldan → ha isku dayin mar kale (akoonka ayaa xirmi kara)
 
         // a call on the phone (often the customer calling the shop's SIM) cuts USSD → wait, don't fail the payment
         if (Balance.inCall(ctx)) { main.postDelayed({ kickInternal(ctx) }, 15_000); return }
         val db = Db.get(ctx)
+        val walletStore = WalletStore(db)
+        if (walletStore.recoverInterrupted()) SyncManager.syncSoon(ctx)
         db.resetStuckSending() // job ma socdo, markaas SENDING kasta wuu istaagay
         // Lacag celin (refund) ayaa mudnaanta leh — macmiilku lacagtiisa ha helo
         db.next(Status.REFUND_QUEUED)?.let { r -> startRefund(ctx, prefs, db, r); return }
+        if (!License.active(prefs)) {
+            if (License.state(prefs) == License.State.EXPIRED)
+                Balance.due(prefs)?.let { startBalance(ctx, prefs, it) }
+            return
+        }
+        if (prefs.licenseTenant.isBlank()) return
         // a receive-only phone does refunds (the money came in on its SIM) but never sends bundles
-        if (prefs.deviceRole == "receive") return
+        if (prefs.deviceRole == "receive") {
+            synchronized(SessionGuard) {
+                if (WalletProtocol.ENABLED && prefs.walletTenantId.isNotBlank() &&
+                    walletStore.expireReceiveOnly(prefs.walletTenantId, 0)) SyncManager.syncSoon(ctx)
+            }
+            return
+        }
 
         Balance.due(prefs)?.takeIf { Balance.isForced(prefs, it.operator) }?.let {
             startBalance(ctx, prefs, it)
             return
         }
 
+        if (WalletProtocol.ENABLED && prefs.walletTenantId.isNotBlank()) {
+            val boot = WalletProtocol.bootCount(ctx)
+            if (boot >= 0 && walletStore.expireQueued(prefs.walletTenantId, boot, android.os.SystemClock.elapsedRealtime()))
+                SyncManager.syncSoon(ctx)
+        }
         val t = db.nextQueued()
         if (t == null) {           // safku waa madhan yahay → hubi haraaga haddii wakhtigiisu yimid
             // never during a phone call — a USSD would cut it; the next kick (sync loop) tries again
@@ -123,13 +165,22 @@ object QueueManager {
             return
         }
 
-        fun toWaiting(reason: String) {
-            db.update(t.id, Status.WAITING, reason)
+        val walletCommand = walletStore.commandForTxn(t.id)
+        fun toWaiting(reason: String, result: WalletProtocol.Result = WalletProtocol.Result.FAILED) {
+            if (walletCommand != null) {
+                walletStore.finish(walletCommand, result, reason,
+                    WalletProtocol.serverTimeUpperBound(walletCommand.expiresAt, walletCommand.window,
+                        WalletProtocol.bootCount(ctx), android.os.SystemClock.elapsedRealtime()) ?: 0)
+                SyncManager.syncSoon(ctx)
+            } else db.update(t.id, Status.WAITING, reason)
             Notif.waiting(ctx, "${t.phone}: $reason")
             main.postDelayed({ kickInternal(ctx) }, 500)
         }
 
-        val b = t.bundleId?.let { db.bundle(it) } ?: return toWaiting("Bundle not found")
+        val b = t.bundleId?.let { db.bundle(it) } ?: return toWaiting("Bundle not found",
+            if (walletCommand != null) WalletProtocol.Result.BUNDLE_MISMATCH else WalletProtocol.Result.FAILED)
+        if (walletCommand != null && !WalletProtocol.bundleMatches(b, walletCommand.bundleId, walletCommand.ussdAmount))
+            return toWaiting("Wallet bundle changed — sync before sending", WalletProtocol.Result.BUNDLE_MISMATCH)
         // Never send the same bundle to the same number twice within a minute (double SMS, double payment, double tap).
         // A person who approves it from Waiting ("ansixiyay" / "dib ayaa loo diray") overrides this.
         val approved = t.note.hasAny("ansixiyay", "Approved by") || t.note.hasAny("dib ayaa loo diray", "resent")
@@ -138,20 +189,26 @@ object QueueManager {
             return toWaiting("⚠️ Possible duplicate — ${b.name} was sent to ${t.phone} ${sec}s ago. Send again only if the customer really paid twice.")
         }
         val slot = SimHelper.slotFor(ctx, b.operator, prefs.simIndex)
+        val walletSim = if (walletCommand != null) {
+            val sims = SimHelper.sims(ctx)
+            (if (slot != null) sims.firstOrNull { it.slot == slot } else sims.singleOrNull())
+                ?: return toWaiting("Choose an available SIM for wallet renewals")
+        } else null
         val pin = prefs.pinFor(slot)
         if (pin.isBlank()) return toWaiting("PIN not set for ${slot?.let { "SIM ${it + 1}" } ?: "this SIM"} (Settings → SIM PINs)")
-        if (t.phone.isBlank()) return toWaiting("Customer number missing")
+        if (!SomaliPhone.isValid(t.phone)) return toWaiting(SomaliPhone.ERROR)
         if (!hasCall(ctx)) return toWaiting("CALL_PHONE permission not granted")
         if (b.operator.isNotBlank() && b.operator.lowercase() in prefs.pausedOps)
             return toWaiting("Automation for ${b.operator} is turned off (Dashboard → Automatic) — send manually or turn it on")
         if (b.operator.isNotBlank() && Balance.isLow(prefs, b.operator))
             return toWaiting("Balance ${b.operator} is low (${Balance.valueText(prefs, b.operator)}) — top up, then resend")
 
+        val executionAmount = walletCommand?.ussdAmount ?: t.amount
         fun fill(s: String) = s
             .replace("{phone}", t.phone)
             .replace("{pin}", pin)
-            .replace("{amount*}", ussdAmount(t.amount))
-            .replace("{amount}", fmt(t.amount))
+            .replace("{amount*}", ussdAmount(executionAmount))
+            .replace("{amount}", fmt(executionAmount))
 
         val code = fill(b.ussd.trim())
         val replies = ArrayDeque(b.replies.split("|").map { it.trim() }.filter { it.isNotEmpty() }.map(::fill))
@@ -166,40 +223,75 @@ object QueueManager {
             main.postDelayed({ kickInternal(ctx) }, 30_000)
             return
         }
-        db.update(t.id, Status.SENDING, "")
-        current = Job(t.id, replies, prefs.successList(), pin, "send", b.operator, silent,
-            "${b.name} · $${fmt(t.amount)} → ${t.phone}")
-        current?.log?.append("☎ ")?.append(current!!.mask(code))?.append('\n')
-        start(ctx, prefs, code, b.operator)
+        fun beginSend() {
+            if (db.txn(t.id)?.status != Status.QUEUED) {
+                main.post { kickInternal(ctx) }
+                return
+            }
+            val deliveryType = db.deliveryType(prefs.licenseTenant, b.id)
+            if (walletCommand != null) {
+                val boot = WalletProtocol.bootCount(ctx)
+                val elapsed = android.os.SystemClock.elapsedRealtime()
+                if (!WalletProtocol.ENABLED || !prefs.phoneActive || prefs.phoneSessionInvalid || prefs.deviceRole == "receive" ||
+                    prefs.walletTenantId != walletCommand.tenant || !walletCommand.window.canStart(boot, elapsed)) return
+                when (walletStore.markSending(walletCommand, checkNotNull(walletSim).subId)) {
+                    WalletStore.SendStart.BUSY -> {
+                        toWaiting("Another send to this number and bundle needs review", WalletProtocol.Result.BUSY)
+                        return
+                    }
+                    WalletStore.SendStart.NOT_QUEUED -> return
+                    WalletStore.SendStart.STARTED -> Unit
+                }
+                db.recordDeliveryAttempt(t.id, deliveryType)
+            } else {
+                db.recordDeliveryAttempt(t.id, deliveryType)
+                db.update(t.id, Status.SENDING, "")
+            }
+            current = Job(t.id, replies, prefs.successList(), pin, "send", b.operator, silent,
+                "${b.name} · $${fmt(executionAmount)} → ${t.phone}",
+                if (walletCommand != null) android.os.SystemClock.elapsedRealtime() else null, prefs.licenseGeneration,
+                deliveryType, t.phone, executionAmount,
+                db.deliverySmsSender(prefs.licenseTenant, b.id))
+            current?.log?.append("Confirmation mode: ")?.append(when (deliveryType) {
+                DeliveryType.LEGACY -> "Existing rules"
+                DeliveryType.DATA -> "Data bundle"
+                DeliveryType.AIRTIME -> "Airtime sale"
+                DeliveryType.TRANSFER -> "MyCash transfer"
+                DeliveryType.REVIEW -> "Review required"
+            })?.append('\n')
+            current?.log?.append("☎ ")?.append(current!!.mask(code))?.append('\n')
+            start(ctx, prefs, code, b.operator)
+        }
+        synchronized(SessionGuard) { beginSend() }
     }
 
     /** Lacagta macmiilka u celi number-kii ka soo diray (EVC/eDahab…) — SIM-ka shirkadda number-kaas. */
     @Volatile private var refundSlot: Int? = null
     @Volatile private var rentSlot: Int? = null
-    @Volatile private var rentDone: ((Boolean, String, String) -> Unit)? = null
+    @Volatile private var rentDone: ((Boolean) -> Unit)? = null
 
     /**
      * Pay rent (asked by the person on screen, also when the rental has run out).
-     * Returns null when it started, otherwise why not. [done] gets (sent?, last reply, USSD steps) on the main thread.
+     * Returns null when it started, otherwise why not. [done] reports whether the operator reply matched.
      */
     fun startRent(ctx: Context, ussd: String, repliesTpl: String, operator: String, to: String, amount: Double,
-                  done: (Boolean, String, String) -> Unit): String? {
+                  pin: String, done: (Boolean) -> Unit): String? {
         val app = ctx.applicationContext
         val prefs = Prefs(app)
         if (current != null) return "The phone is busy with another USSD — try again in a minute"
         if (Balance.inCall(app)) return "End the phone call first"
         if (!hasCall(app)) return "Allow phone calls for the app (Setup check)"
         val slot = SimHelper.slotFor(app, operator, -1) ?: return "No $operator SIM in this phone"
-        val pin = prefs.pinFor(slot)
-        if (pin.isBlank()) return "Save the PIN of SIM ${slot + 1} first (Settings → SIM PINs)"
-        fun fill(s: String) = s.replace("{to}", to).replace("{amount*}", ussdAmount(amount)).replace("{amount}", fmt(amount)).replace("{pin}", pin)
+        if (ussd.contains("{pin}") && (pin.isBlank() || pin.any { !it.isDigit() })) return "Enter the wallet PIN"
+        fun fill(s: String) = s.replace("{to}", to).replace("{amount*}", ussdAmount(amount)).replace("{amount}", fmt(amount))
         val code = fill(ussd.trim())
+            .replace("{pin}", pin)
         val replies = ArrayDeque(repliesTpl.split("|").map { it.trim() }.filter { it.isNotEmpty() }.map(::fill))
-        val silent = useSilent(prefs, replies)
-        if (!silent && !serviceAlive) return "Turn on the USSD service first (Menu → Setup check → Fix)"
+        if (replies.any { it.contains("{pin}") && it != "{pin}" }) return "This route needs a separate PIN prompt"
+        if (!serviceAlive) return "Turn on the USSD service first (Menu → Setup check → Fix)"
         rentSlot = slot; rentDone = done
-        current = Job(-2, replies, emptyList(), pin, "rent", operator, silent, "Rent $${fmt(amount)} → $to")
-        current?.log?.append("💳 ")?.append(current!!.mask(code))?.append(" · SIM ")?.append(slot + 1)?.append('\n')
+        current = Job(-2, replies, emptyList(), "", "rent", operator, false, "Rent $${fmt(amount)} → $to",
+            deliveryPhone = to, deliveryAmount = amount)
         start(app, prefs, code, operator)
         return null
     }
@@ -271,21 +363,104 @@ object QueueManager {
     private fun useSilent(prefs: Prefs, replies: ArrayDeque<String>): Boolean =
         Build.VERSION.SDK_INT >= 26 && prefs.ussdMode != "popup" && replies.isEmpty()
 
+    internal fun walletJobActive(ctx: Context, job: Job): Boolean {
+        val started = job.walletStartedElapsed ?: return true
+        if (job.cancelled) return false
+        if (WalletProtocol.dialRemainingMs(started, android.os.SystemClock.elapsedRealtime()) > 0) return true
+        job.cancelled = true
+        UssdService.instance?.dismissUssd()
+        finish(ctx, false, "Timed out — wallet renewal not confirmed")
+        return false
+    }
+
+    private fun walletMayDial(ctx: Context, job: Job): Boolean {
+        if (!walletJobActive(ctx, job)) return false
+        val prefs = Prefs(ctx)
+        val lapsed = job.kind == "send" && job.licenseGeneration != prefs.licenseGeneration
+        if (job.kind == "send" && (lapsed || !License.canSend(prefs))) {
+            if (lapsed || License.state(prefs) == License.State.EXPIRED) {
+                if (job.dialStarted) {
+                    Db.get(ctx).recordExpiredRetry(job.txnId)
+                    finish(ctx, false, "Retry not started: rental expired. Check the earlier attempt before resending.")
+                } else {
+                    Db.get(ctx).finishCommandDial(prefs.licenseTenant, job.txnId, false)
+                    Db.get(ctx).holdExpiredQueue(job.txnId, onlyBeforeDial = lapsed && License.active(prefs))
+                    current = null
+                    releaseScreenWakeLock()
+                    timeoutTask?.let { main.removeCallbacks(it) }
+                    timeoutTask = null
+                    UssdService.instance?.hideProgress(false, "Not sent: rental expired")
+                }
+                SyncManager.syncSoon(ctx)
+            } else if (!job.dialStarted) {
+                Db.get(ctx).finishCommandDial(prefs.licenseTenant, job.txnId, false)
+                Db.get(ctx).update(job.txnId, Status.QUEUED)
+                current = null
+                releaseScreenWakeLock()
+                timeoutTask?.let { main.removeCallbacks(it) }
+                timeoutTask = null
+                UssdService.instance?.hideProgress(false, "Connect to the portal before sending")
+            } else {
+                finish(ctx, false, "Retry not started: connect to the portal. Check the earlier attempt before resending.")
+            }
+            return false
+        }
+        if (job.walletStartedElapsed == null) return true
+        val command = checkNotNull(WalletStore(Db.get(ctx)).commandForTxn(job.txnId)) {
+            "Wallet command is missing before dial"
+        }
+        if (command.window.canStart(WalletProtocol.bootCount(ctx), android.os.SystemClock.elapsedRealtime())) return true
+        finish(ctx, false, "Wallet command expired before dialling", walletExpiredBeforeDial = true)
+        return false
+    }
+
+    private fun recordLateWalletResponse(ctx: Context, job: Job, message: String) {
+        main.post {
+            val store = WalletStore(Db.get(ctx))
+            val command = store.commandForTxn(job.txnId) ?: return@post
+            val finishedAt = WalletProtocol.serverTimeUpperBound(command.expiresAt, command.window,
+                WalletProtocol.bootCount(ctx), android.os.SystemClock.elapsedRealtime()) ?: 0
+            if (store.confirmLateSuccess(command, "Late operator response: ${job.mask(message)}", finishedAt)) {
+                val warning = if (store.resolution(command.tenant, command.id)?.outcome == "not_sent")
+                    "Wallet renewal confirmed after the shop marked it not sent — review immediately."
+                else "Wallet renewal confirmed late — waiting for portal."
+                Notif.waiting(ctx, warning)
+                SyncManager.syncSoon(ctx)
+            }
+        }
+    }
+
     private fun start(ctx: Context, prefs: Prefs, code: String, operator: String) {
+        val job = current ?: return
         wakeScreenForUssd(ctx)
-        current?.let { j -> if (j.kind != "balance") UssdService.instance?.showProgress(j, operator) }
+        current?.let { j -> if (j.kind != "balance" && j.kind != "rent") UssdService.instance?.showProgress(j, operator) }
+        val timeoutMs = job.walletStartedElapsed?.let {
+            minOf(prefs.timeoutSec * 1000L, WalletProtocol.dialRemainingMs(it, android.os.SystemClock.elapsedRealtime()))
+        } ?: (prefs.timeoutSec * 1000L)
+        fun scheduleTimeout() {
+            timeoutTask = Runnable {
+                if (current === job) {
+                    if (job.walletStartedElapsed != null || job.kind == "rent") {
+                        job.cancelled = true
+                        UssdService.instance?.dismissUssd()
+                    }
+                    finish(ctx, false, "Timed out — no USSD response")
+                }
+            }.also { main.postDelayed(it, timeoutMs.coerceAtLeast(0)) }
+        }
+        if (job.walletStartedElapsed != null) scheduleTimeout()
         try {
             // "SIM for bundles" applies to bundle sends only — refunds and balance checks always use their company's SIM
             // refunds: the SIM the money came in on (Refund.pick)
             val simIdx = when (current?.kind) { "send" -> prefs.simIndex; "refund" -> refundSlot ?: -1; "rent" -> rentSlot ?: -1; else -> -1 }
+            if (!walletJobActive(ctx, job)) return
             if (current?.silent == true) sendSilent(ctx, prefs, code, operator, simIdx)
             else dial(ctx, code, operator, simIdx)
         } catch (e: Exception) {
             finish(ctx, false, "Not dialed: ${e.message}")
             return
         }
-        timeoutTask = Runnable { finish(ctx, false, "Timed out — no USSD response") }
-            .also { main.postDelayed(it, prefs.timeoutSec * 1000L) }
+        if (job.walletStartedElapsed == null) scheduleTimeout()
     }
 
     /** Dealer-ka ayaa riixay "Jooji" kaarka processing-ka. */
@@ -300,8 +475,29 @@ object QueueManager {
         }
     }
 
+    internal fun completeOperatorReply(ctx: Context, job: Job, message: String) {
+        val ok = job.isSuccessReply(message)
+        if (ok || job.kind != "send" || job.deliveryType == DeliveryType.LEGACY ||
+            job.deliverySmsSender.isBlank() || job.walletStartedElapsed != null || UssdErrors.explain(message) != null) {
+            finish(ctx, ok, message)
+            return
+        }
+        timeoutTask?.let { main.removeCallbacks(it) }
+        timeoutTask = null
+        val deadline = android.os.SystemClock.elapsedRealtime() + 30_000L
+        fun check() {
+            if (current !== job) return
+            if (Incoming.confirmedForJob(job)) {
+                finish(ctx, true, "Confirmed by the operator's SMS")
+            } else if (android.os.SystemClock.elapsedRealtime() >= deadline) {
+                finish(ctx, false, message)
+            } else main.postDelayed({ check() }, 1_000)
+        }
+        check()
+    }
+
     /** UssdService ayaa wacda marka popup-kii ugu dambeeyay la akhriyo. */
-    fun finish(ctx: Context, success: Boolean, message: String) {
+    fun finish(ctx: Context, success: Boolean, message: String, walletExpiredBeforeDial: Boolean = false) {
         val app = ctx.applicationContext
         main.post {
             val job0 = current ?: return@post
@@ -311,15 +507,20 @@ object QueueManager {
             timeoutTask?.let { main.removeCallbacks(it) }
             timeoutTask = null
 
-            var success = success
-            if (!success && job.kind == "send") {
+            val walletTimedOut = job.walletStartedElapsed?.let {
+                WalletProtocol.dialRemainingMs(it, android.os.SystemClock.elapsedRealtime()) == 0L
+            } == true
+            val message = if (walletTimedOut) "Timed out — wallet renewal not confirmed" else message
+            var success = success && !walletTimedOut
+            val responseError = UssdErrors.explain(message)
+            if (responseError != null) success = false
+            val walletCommand = WalletStore(Db.get(app)).commandForTxn(job.txnId)
+            if (!success && job.kind == "send" && responseError == null && walletCommand == null) {
                 val ph = Db.get(app).txn(job.txnId)?.phone.orEmpty()
-                if (ph.isNotBlank() && Incoming.confirmedRecently(ph)) success = true // SMS-ka shirkadda ayaa xaqiijiyay
-                // Jawaab dhab ah (popup-kii ugu dambeeyay) oo aan khalad ahayn → waa la diray
-                else if (Prefs(app).lenientSuccess && job.log.contains("▸") && message.isNotBlank() &&
-                    UssdErrors.explain(message) == null && !message.hasAny("Waqtigii", "Timed out") && !message.hasAny("Lama garaacin", "Not dialed")
-                    && !message.hasAny("USSD qarsoon wuu fashilmay", "Silent USSD failed")) success = true
+                if (job.deliveryType == DeliveryType.LEGACY && ph.isNotBlank() && Incoming.confirmedRecently(ph) ||
+                    job.deliveryType != DeliveryType.LEGACY && Incoming.confirmedForJob(job)) success = true
             }
+            if (job.deliveryType != DeliveryType.LEGACY) Incoming.clearJobConfirmation(job)
             if (!success && job.kind == "refund" && message.isNotBlank() && UssdErrors.explain(message) == null &&
                 !message.hasAny("Waqtigii", "Timed out") && !message.hasAny("Lama garaacin", "Not dialed") && !message.hasAny("USSD qarsoon wuu fashilmay", "Silent USSD failed") && !message.hasAny("Dealer ayaa joojiyay", "Cancelled by dealer")) {
                 // the wallet's last reply is not an error → the money went back ("$1 ayaad u dirtay 61…", "sent", "transferred")
@@ -328,12 +529,11 @@ object QueueManager {
             }
             if (job.kind == "rent") {
                 val why0 = UssdErrors.explain(message)
-                val bad = why0 != null || message.isBlank() || message.hasAny("Timed out", "Not dialed", "Silent USSD failed", "Cancelled by dealer")
-                val ok = success || (!bad && (job.log.contains("▸") || job.silent))
+                val ok = success && why0 == null
                 UssdService.instance?.hideProgress(ok, if (ok) null else (why0?.text ?: "Not confirmed"))
                 if (why0?.kind == "pin") Prefs(app).pinBlocked = true
                 val cb = rentDone; rentDone = null
-                try { cb?.invoke(ok, job.mask(message), job.log.toString()) } catch (_: Exception) {}
+                cb?.invoke(ok)
                 main.postDelayed({ kickInternal(app) }, 4000)
                 return@post
             }
@@ -362,12 +562,33 @@ object QueueManager {
                 main.postDelayed({ kickInternal(app) }, 4000)
                 return@post
             }
-            if (success) {
+            if (walletCommand != null) {
+                val definitelyNotSent = why?.kind == "balance" && why.notSent
+                val result = if (walletExpiredBeforeDial) WalletProtocol.Result.EXPIRED
+                    else WalletProtocol.resultAfterSend(success, definitelyNotSent)
+                WalletStore(db).finish(walletCommand, result, msg + steps,
+                    WalletProtocol.serverTimeUpperBound(walletCommand.expiresAt, walletCommand.window,
+                        WalletProtocol.bootCount(app), android.os.SystemClock.elapsedRealtime()) ?: 0)
+                if (result == WalletProtocol.Result.DONE &&
+                    WalletStore(db).resolution(walletCommand.tenant, walletCommand.id)?.outcome == "not_sent")
+                    Notif.waiting(app, "Wallet renewal was sent after the shop marked it not sent — review immediately.")
+                if (success) {
+                    Sounds.success(app)
+                    val cost = walletCommand.bundleId.let { db.bundle(it) }?.cost ?: 0.0
+                    Balance.afterSend(app, job.operator, message, cost)
+                } else {
+                    Notif.waiting(app, if (result == WalletProtocol.Result.UNKNOWN)
+                        "Wallet renewal is unconfirmed — check before retrying." else "Wallet renewal was not sent: $msg")
+                    Sounds.fail(app)
+                }
+            } else if (success) {
                 db.update(job.txnId, Status.DONE, msg + steps)
                 Sounds.success(app)
                 val cost = try { db.txn(job.txnId)?.bundleId?.let { db.bundle(it) }?.cost ?: 0.0 } catch (_: Exception) { 0.0 }
                 Balance.afterSend(app, job.operator, message, cost)
-            } else if ((why == null || why.kind in setOf("service", "timeout", "thirdparty", "mmi", "nonetwork")) && Balance.inCall(app) &&
+            } else if (job.deliveryType == DeliveryType.LEGACY &&
+                (why == null || why.kind in setOf("service", "timeout", "thirdparty", "mmi", "nonetwork")) && Balance.inCall(app) &&
+                License.active(Prefs(app)) && Prefs(app).licenseGeneration == job.licenseGeneration &&
                 db.txn(job.txnId)?.note?.contains("↻ Retried") != true) {
                 // a phone call interrupted the USSD → try once more after the call (the duplicate guard still applies)
                 db.update(job.txnId, Status.QUEUED, "↻ Retried automatically: a phone call interrupted the USSD\n\n— earlier —\n$msg$steps")
@@ -399,19 +620,36 @@ object QueueManager {
         val job = current ?: return
         job.log.append("🔇 USSD qarsoon · ").append(if (sim != null) "SIM ${sim.slot + 1} (${sim.carrier.ifBlank { sim.display }})" else "SIM: default").append('\n')
 
+        synchronized(SessionGuard) {
+        if (!walletMayDial(ctx, job)) return
+        if (!job.dialStarted && job.kind == "send") Db.get(ctx).markCommandsStarted(prefs.licenseTenant, job.txnId)
+        if (!walletMayDial(ctx, job)) return
+        job.dialStarted = true
         tm.sendUssdRequest(code, object : TelephonyManager.UssdResponseCallback() {
             override fun onReceiveUssdResponse(t: TelephonyManager, request: String, response: CharSequence) {
-                if (current !== job) return
                 val msg = response.toString().trim()
+                if (current !== job || !walletJobActive(ctx, job)) {
+                    if (job.walletStartedElapsed != null && job.isSuccessReply(msg))
+                        recordLateWalletResponse(ctx, job, msg)
+                    return
+                }
                 job.step(msg, null)
-                val ok = job.successWords.any { msg.lowercase().contains(it) }
-                finish(ctx, ok, msg)
+                completeOperatorReply(ctx, job, msg)
             }
 
             override fun onReceiveUssdResponseFailed(t: TelephonyManager, request: String, failureCode: Int) {
                 if (current !== job) return
+                if (!walletJobActive(ctx, job)) return
                 val why = if (failureCode == TelephonyManager.USSD_ERROR_SERVICE_UNAVAIL) "adeegga USSD lama heli karo" else "the operator did not reply / the code opened a menu"
                 job.log.append("⚠ Silent USSD failed ($failureCode: $why)\n")
+                if (job.walletStartedElapsed != null) {
+                    finish(ctx, false, "Silent USSD failed ($why); wallet renewal not confirmed.")
+                    return
+                }
+                if (job.kind == "send" && job.deliveryType != DeliveryType.LEGACY) {
+                    finish(ctx, false, "Silent USSD failed ($why); check the operator before resending.")
+                    return
+                }
                 // auto: popup ku celi — xirmo diris kaliya marka aan la hubin inaan wax la dirin (service unavailable)
                 val safe = job.kind == "balance" || failureCode == TelephonyManager.USSD_ERROR_SERVICE_UNAVAIL
                 if (Prefs(ctx).ussdMode == "auto" && serviceAlive && safe) {
@@ -428,7 +666,8 @@ object QueueManager {
                     val t0 = System.currentTimeMillis()
                     fun check() {
                         if (current !== job) return
-                        if (ph.isNotBlank() && Incoming.confirmedRecently(ph, 90_000L)) {
+                        if (job.deliveryType == DeliveryType.LEGACY && ph.isNotBlank() && Incoming.confirmedRecently(ph, 90_000L) ||
+                            job.deliveryType != DeliveryType.LEGACY && Incoming.confirmedForJob(job, 90_000L)) {
                             job.log.append("✅ Operator SMS confirmed it\n"); finish(ctx, true, "Confirmed by the operator's SMS"); return
                         }
                         if (System.currentTimeMillis() - t0 < 60_000L) { main.postDelayed({ check() }, 5_000L); return }
@@ -446,6 +685,8 @@ object QueueManager {
                 }
             }
         }, main)
+        if (job.kind == "send") Db.get(ctx).finishCommandDial(prefs.licenseTenant, job.txnId, true)
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -458,7 +699,15 @@ object QueueManager {
         }
         current?.log?.append("📶 ")?.append(if (operator.isNotBlank()) "SIM: $operator" else "SIM: default")?.append('\n')
         // Uri.fromParts wuxuu si sax ah u encode-gareeyaa "#"
-        tm.placeCall(Uri.fromParts("tel", code, null), extras)
+        val job = current ?: return
+        synchronized(SessionGuard) {
+            if (!walletMayDial(ctx, job)) return
+            if (!job.dialStarted && job.kind == "send") Db.get(ctx).markCommandsStarted(Prefs(ctx).licenseTenant, job.txnId)
+            if (!walletMayDial(ctx, job)) return
+            job.dialStarted = true
+            tm.placeCall(Uri.fromParts("tel", code, null), extras)
+            if (job.kind == "send") Db.get(ctx).finishCommandDial(Prefs(ctx).licenseTenant, job.txnId, true)
+        }
     }
 }
 

@@ -66,7 +66,6 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
             }.also { searchHandler.postDelayed(it, 180) }
         }
     })
-
     // last 30 days per customer: sent / waiting / problem (rejected, refunded or a failed try)
     val since = System.currentTimeMillis() - 30L * 86_400_000L
     val recent = db.txns(null, 3000).filter { it.created >= since }
@@ -217,13 +216,11 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
     col.text("", 60f)
 }
 
-private fun splitPhones(prefs: Prefs, s: String): List<String> =
-    s.split(',', ';', '\n', ' ', '/').map { SmsParser.normalizePhone(prefs, it.trim()) }
-        .filter { it.length >= 7 }.distinct()
+private fun splitPhones(s: String): List<String> = SomaliPhone.parseList(s).orEmpty()
 
 /**
  * New / edit customer in 3 steps: who (name + data number), pays from (chips), bundles —
- * one tab per telecom, tick several (one per price): the amount they send picks the bundle.
+ * one tab per telecom, tick several; the first selected bundle is the main one.
  */
 fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     val prefs = Prefs(this)
@@ -240,6 +237,9 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     var status = g?.status ?: "active"
     val isAdmin = prefs.userRole == "admin"
     val prices = (g?.prices ?: emptyMap()).toMutableMap()
+    val reminderOwner = RenewalReminder.owner(prefs)
+    val oldReminder = if (g != null && reminderOwner != null) db.renewal(reminderOwner, g.key) else null
+    var reminderDate = oldReminder?.expiry?.takeIf { it.isNotBlank() }?.let(java.time.LocalDate::parse)
     fun eff(b: Xirmo) = prices[b.id]?.first ?: b.price
 
     val f = FormSheet(this, if (g == null) "New customer" else "Edit customer", "", R.drawable.ic_people, C.PRIMARY2)
@@ -255,7 +255,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     nameBox?.let { f.body.removeView(it) }
 
     step(1, "Data number", "— bundles go here")
-    val data = f.field("Data number", g?.dataPhone ?: "", InputType.TYPE_CLASS_PHONE, "71xxxxxxx", R.drawable.ic_send)
+    val data = f.field("Data number", g?.dataPhone ?: "", InputType.TYPE_CLASS_PHONE, SomaliPhone.HINT, R.drawable.ic_send)
     val opTag = f.info("", C.MUTED).apply { visibility = android.view.View.GONE; textSize = 12.5f }
     fun showOp() {
         val op = Operators.of(prefs, SmsParser.normalizePhone(prefs, data.text.toString()))
@@ -271,7 +271,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
 
     // 2 — pays from (chips; the data number is always included)
     step(2, "Pays from")
-    val pays = (g?.payPhones?.filter { it != g.dataPhone } ?: emptyList()).toMutableList()
+    val pays = (g?.payPhones?.filter { it != g.dataPhone } ?: emptyList()).map(SomaliPhone::normalize).toMutableList()
     val payGroup = com.google.android.material.chip.ChipGroup(this).apply { chipSpacingHorizontal = dp(6) }
     f.body.addView(payGroup)
     fun renderPays() {
@@ -283,11 +283,14 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
         payGroup.addView(com.google.android.material.chip.Chip(this).apply {
             text = L("＋ other number"); setTextColor(C.PRIMARY)
             setOnClickListener {
-                val inp = android.widget.EditText(this@editCustomer).apply { inputType = InputType.TYPE_CLASS_PHONE; hint = L("615xxxxxx (EVC, eDahab…)") }
+                val inp = android.widget.EditText(this@editCustomer).apply { inputType = InputType.TYPE_CLASS_PHONE; hint = L(SomaliPhone.HINT) }
                 val box = LinearLayout(this@editCustomer).apply { setPadding(dp(22), dp(6), dp(22), 0); addView(inp, LinearLayout.LayoutParams(MATCH, WRAP)) }
                 MaterialAlertDialogBuilder(this@editCustomer).setTitle(L("Number they pay from")).setView(box)
                     .setPositiveButton(L("Add")) { _, _ ->
-                        splitPhones(prefs, inp.text.toString()).forEach { if (it !in pays) pays.add(it) }; renderPays() }
+                        val numbers = splitPhones(inp.text.toString())
+                        if (numbers.isEmpty()) android.widget.Toast.makeText(this@editCustomer, L(SomaliPhone.ERROR), android.widget.Toast.LENGTH_LONG).show()
+                        else { numbers.forEach { if (it !in pays) pays.add(it) }; renderPays() }
+                    }
                     .setNegativeButton(L("Cancel"), null).show()
                 inp.requestFocus()
             }
@@ -296,13 +299,14 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     renderPays()
 
     // 3 — bundles per telecom, several (one per price)
-    step(3, "Bundle for each amount")
+    step(3, "Customer bundles")
     val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val sum = f.info("", C.SUCCESS)
+    val orderBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     f.body.removeView(sum)
     if (ops.size > 1) f.body.addView(tabs, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
-    f.body.addView(listBox); f.body.addView(sum)
+    f.body.addView(listBox); f.body.addView(sum); f.body.addView(orderBox)
     fun rounded(fill: Int, stroke: Int, w: Int = 1) = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(13f); setColor(fill); setStroke(dp(w), stroke) }
     lateinit var render: () -> Unit
     lateinit var specialPrice: (Xirmo) -> Unit
@@ -324,24 +328,32 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
         BundleSort.sort(bundles.filter { it.operator.ifBlank { "Other" } == tab }).forEach { b ->
             val on = b.id in sel
             val other = taken["%.2f".format(eff(b))]?.takeIf { it.id != b.id }
+            val bundleColor = if (b.operator.isBlank() || b.operator == "Other") C.MUTED else OpLogo.color(prefs, b.operator)
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(10), dp(9), dp(12), dp(9))
-                background = rounded(if (on) alpha(C.PRIMARY2, if (C.dark) 40 else 18) else C.CARD, if (on) C.PRIMARY2 else C.BORDER, if (on) 2 else 1)
+                background = rounded(
+                    if (on) alpha(bundleColor, if (C.dark) 58 else 34) else alpha(bundleColor, if (C.dark) 30 else 18),
+                    if (on) bundleColor else alpha(bundleColor, if (C.dark) 120 else 75),
+                    if (on) 2 else 1
+                )
                 alpha = if (other != null) 0.45f else 1f
             }
             r.addView(android.widget.TextView(this).apply {
                 text = if (on) "✓" else ""; gravity = Gravity.CENTER; setTextColor(C.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD)
                 background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(7f)
-                    if (on) setColor(C.PRIMARY2) else { setColor(0); setStroke(dp(2), C.MUTED) } }
+                    if (on) setColor(bundleColor) else { setColor(0); setStroke(dp(2), bundleColor) } }
             }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) })
             val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             r.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
             t.text(b.name, 14.5f, bold = true).setPadding(0, 0, 0, 0)
             t.text(if (other != null) "$${fmt(eff(b))} already used by ${other.name}" else f.bMeta(b).ifBlank { b.operator }, 12f, color = C.MUTED).setPadding(0, 0, 0, 0)
             val sp = if (on) prices[b.id] else null
-            r.text(if (sp != null) "$" + fmt(sp.first) else "$" + fmt(b.price), 14.5f, bold = true, color = if (sp != null) C.SUCCESS else C.PRIMARY)
-            if (other == null) r.setOnClickListener {
+            r.text(if (sp != null) "$" + fmt(sp.first) else "$" + fmt(b.price), 14.5f, bold = true, color = C.TEXT).apply {
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = rounded(alpha(bundleColor, if (C.dark) 78 else 38), alpha(bundleColor, if (C.dark) 150 else 110))
+            }
+            if (other == null || on) r.setOnClickListener {
                 it.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
                 if (on) { sel.remove(b.id); prices.remove(b.id) } else sel.add(b.id); render() }
             val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = r.background }
@@ -363,12 +375,31 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
             listBox.addView(outer, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
         }
         if (listBox.childCount == 0) listBox.text("No bundles for this company", 13f, color = C.MUTED)
-        val nm = name.text.toString().trim().ifBlank { L("the customer") }
-        val picked = sel.mapNotNull { id -> bundles.firstOrNull { it.id == id } }.sortedBy { eff(it) }
-        sum.text = if (picked.isEmpty()) L("No bundle ticked — the amount they send decides the bundle.")
-            else picked.joinToString("\n") { b -> "When $nm sends $${fmt(eff(b))} → ${b.name}" +
-                (prices[b.id]?.let { " (−$${fmt(Math.round((b.price - it.first) * 100) / 100.0)}" + (if (it.second.isNotBlank()) " • ${it.second}" else "") + ")" } ?: "") } +
-                "\n" + L("Any other amount → the bundle with that price")
+        sum.text = L(if (sel.isEmpty()) "No bundle selected — payments go to the Waiting list."
+            else "Bundle priority: the first available bundle is sent. Use the arrows to change the order.")
+        orderBox.removeAllViews()
+        sel.forEachIndexed { index, id ->
+            val b = bundles.firstOrNull { it.id == id }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            orderBox.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+            row.text("${index + 1}. ${b?.name ?: "Bundle #$id (unavailable)"}" +
+                if (b != null && !b.active) " (off)" else "", 13.5f)
+                .layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            fun move(label: String, target: Int) {
+                row.addView(android.widget.TextView(this).apply {
+                    text = label; textSize = 19f; gravity = Gravity.CENTER
+                    contentDescription = L(if (target < index) "Move bundle up" else "Move bundle down")
+                    setTextColor(if (target in sel.indices) C.PRIMARY else C.MUTED)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    isEnabled = target in sel.indices
+                    setOnClickListener {
+                        java.util.Collections.swap(sel, index, target)
+                        render()
+                    }
+                })
+            }
+            move("↑", index - 1); move("↓", index + 1)
+        }
     }
     /** Admin types the price this customer pays for this bundle + a reason. */
     specialPrice = { b ->
@@ -403,6 +434,35 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
         inp.requestFocus()
     }
     render()
+    step(4, "Renewal reminder")
+    val reminderDateView = f.body.text("", 14f, bold = true, color = C.PRIMARY)
+    fun showReminderDate() {
+        reminderDateView.text = L(reminderDate?.let { "Expiry: $it  ✎" } ?: "Choose expiry date")
+    }
+    reminderDateView.setPadding(dp(6), dp(10), dp(6), dp(10))
+    reminderDateView.setOnClickListener {
+        val date = reminderDate ?: java.time.LocalDate.now(java.time.ZoneId.of(XirmoApp.ZONE))
+        android.app.DatePickerDialog(this, { _, y, m, d ->
+            reminderDate = java.time.LocalDate.of(y, m + 1, d)
+            showReminderDate()
+        }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+    }
+    showReminderDate()
+    val reminderSwitch = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+        text = L("Customer agreed to an automatic SMS reminder")
+        isChecked = oldReminder?.enabled == true
+        setTextColor(C.TEXT)
+    }
+    f.body.addView(reminderSwitch)
+    f.info("One SMS to the first payment number, around 5 PM Mogadishu time one day before expiry. The phone's default SMS SIM is charged; delivery is not guaranteed.", C.INFO)
+    if (oldReminder != null && reminderOwner != null) db.renewalStatus(reminderOwner, oldReminder.key, oldReminder.expiry)?.let { state ->
+        f.info("Previous reminder: $state" + when (state) {
+            "SENDING" -> " (unconfirmed; it will not be sent again automatically)"
+            "FAILED" -> " (check the SMS SIM and contact the customer manually; no automatic retry)"
+            "SENT" -> " (accepted by the phone; delivery is not guaranteed)"
+            else -> ""
+        }, C.MUTED)
+    }
     // the data number's operator picks the bundle tab by itself
     data.addTextChangedListener(object : android.text.TextWatcher {
         override fun afterTextChanged(e: android.text.Editable?) {
@@ -444,12 +504,26 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
                 status = stKeys[w]; more.text = L("More options: status (${stNames[w]}) ›"); d.dismiss() }.show()
     }
 
+    fun showCustomerError(message: String): Boolean {
+        f.error(message)
+        android.widget.Toast.makeText(this, L(message), android.widget.Toast.LENGTH_LONG).show()
+        return false
+    }
+
     f.actions("Save customer", R.drawable.ic_check, onPrimary = {
-        val dp0 = SmsParser.normalizePhone(prefs, data.text.toString().trim())
-        val payers = (pays + dp0).filter { it.length >= 7 }.distinct()
+        val dp0 = SomaliPhone.normalize(data.text.toString().trim())
+        val payers = (pays.map(SomaliPhone::normalize) + dp0).distinct()
         val clash = payers.mapNotNull { p -> db.customerFor(p)?.takeIf { it.key != g?.key }?.let { p to it } }.firstOrNull()
         when {
-            dp0.length < 7 -> { f.error("📞 Enter the data number"); false }
+            !SomaliPhone.isValid(dp0) -> showCustomerError("📞 ${SomaliPhone.ERROR}")
+            payers.any { !SomaliPhone.isValid(it) } -> showCustomerError("📞 Every payee number must use the 9-digit Somalia format.")
+            reminderSwitch.isChecked && reminderDate == null -> showCustomerError("Choose an expiry date for the reminder.")
+            reminderSwitch.isChecked && reminderDate?.isAfter(java.time.LocalDate.now(java.time.ZoneId.of(XirmoApp.ZONE))) != true ->
+                showCustomerError("The expiry date must be in the future.")
+            reminderSwitch.isChecked && (reminderOwner == null || reminderOwner != RenewalReminder.owner(prefs)) ->
+                showCustomerError("Sign in and sync the current company before enabling reminders.")
+            reminderSwitch.isChecked && prefs.receiptContact.isBlank() ->
+                showCustomerError("Set the company's receipt contact in Settings before enabling reminders.")
             clash != null -> {
                 val other = db.customerGroups().firstOrNull { it.key == clash.second.key }
                 val who = clash.second.name.ifBlank { clash.second.dataPhone }
@@ -468,7 +542,16 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
                 val nm = name.text.toString().trim().ifBlank { g?.name?.ifBlank { null } ?: autoName }
                 Regex("^Customer (\\d+)$").find(nm)?.groupValues?.get(1)?.toIntOrNull()?.let { if (it > prefs.custNo) prefs.custNo = it }
                 val keep = prices.filterKeys { it in ids }
-                db.saveCustomerGroup(g?.key, payers.map { Customer(it, dp0, nm, ids.firstOrNull(), id, status, ids, keep) })
+                val reminder = reminderOwner?.let {
+                    Db.Renewal(id, payers.first(), reminderDate?.toString().orEmpty(), reminderSwitch.isChecked)
+                }
+                db.saveCustomerGroup(g?.key, payers.map { Customer(it, dp0, nm, ids.firstOrNull(), id, status, ids, keep) },
+                    reminderOwner, reminder)
+                if (reminderSwitch.isChecked) {
+                    RenewalReminder.schedule(this)
+                    if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.SEND_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                        androidx.core.app.ActivityCompat.requestPermissions(this, arrayOf(android.Manifest.permission.SEND_SMS), 77)
+                }
                 queueCustomerOp(prefs, JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", dp0).put("status", status)
                     .put("bundleId", ids.firstOrNull() ?: "").put("bundleIds", JSONArray(ids)).put("payPhones", JSONArray(payers))
                     .apply { if (isAdmin) put("prices", pricesToJson(keep)) }

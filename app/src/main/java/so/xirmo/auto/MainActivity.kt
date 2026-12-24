@@ -48,7 +48,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scroll: NestedScrollView
     private lateinit var swipe: SwipeRefreshLayout
     private lateinit var fab: ExtendedFloatingActionButton
+    private lateinit var supportFab: com.google.android.material.floatingactionbutton.FloatingActionButton
     var historyFilter: String? = null
+    var historyQuery = ""
+    var historyDate: Long? = null
+    var restoreHistorySearch = false
+    var historySearchCursor = 0
     var dashMore: Boolean
         get() = Prefs(this).dashMore
         set(v) { Prefs(this).dashMore = v }
@@ -58,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     var demoShow: String? = null
     /** Waiting list: select several → send / reject together. */
     var waitSelect = false
+    var waitFailedOnly = false
     val waitPicked = mutableSetOf<Long>()
     var justAddedAt = 0L
 
@@ -68,7 +74,6 @@ class MainActivity : AppCompatActivity() {
             handler.postDelayed(this, 30000)
         }
     }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()                 // splash screen (Android 12+ API)
         Crash.install(this)
@@ -136,6 +141,10 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(fab, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(16), dp(16), dp(16), dp(16)) })
+        supportFab = whatsAppFloatingButton { showWhatsAppChat() }.apply { visibility = View.GONE }
+        content.addView(supportFab, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, dp(20), dp(20))
+        })
         scroll.setOnScrollChangeListener(NestedScrollView.OnScrollChangeListener { _, _, y, _, oldY ->
             if (y > oldY + 6 && fab.isExtended) fab.shrink() else if (y < oldY - 6 && !fab.isExtended) fab.extend()
         })
@@ -288,6 +297,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (isFinishing) return
         XirmoApp.ensureZone()
         AutoUpdate.onScreen = true
         Prefs(this).bigText.let { bt -> if (bigAt == null) bigAt = bt else if (bigAt != bt) { bigAt = bt; recreate(); return } }
@@ -382,6 +392,7 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.navWrap).visibility = View.GONE
             navIcons(false)
             fab.visibility = View.GONE
+            supportFab.visibility = if (lic == License.State.EXPIRED) View.VISIBLE else View.GONE
             toolbar.title = "Xirmo Data"
             drawer.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
             lockScreen(prefs, lic)
@@ -393,6 +404,7 @@ class MainActivity : AppCompatActivity() {
         navIcons(true)
         drawer.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
         fab.visibility = View.GONE // "Send bundle" → badhanka dhexe ee bar-ka hoose
+        supportFab.visibility = View.GONE
         if (tab == R.id.nav_customers) {
             fab.text = L("Add customer"); fab.icon = ContextCompat.getDrawable(this, R.drawable.ic_add)
             fab.setOnClickListener { editCustomer(null) }; fab.visibility = View.VISIBLE
@@ -445,6 +457,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var rentDisplayErrorReported = false
+
     private fun lockScreen(prefs: Prefs, s: License.State) {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -460,9 +474,20 @@ class MainActivity : AppCompatActivity() {
         }
         if (ended) {
             col.text("Bundles are not being sent. Payments wait in the Waiting list until the rent is paid.", 15f, color = C.MUTED).gravity = android.view.Gravity.CENTER
+            col.text(License.message(prefs, s), 15f, color = C.MUTED).gravity = android.view.Gravity.CENTER
             col.text(prefs.licenseName.ifBlank { "" } + (if (prefs.licenseExpires > 0) "  ·  ended " + android.text.format.DateFormat.format("d MMM yyyy", prefs.licenseExpires) else ""),
                 13f, bold = true, color = C.MUTED).apply { gravity = android.view.Gravity.CENTER; setPadding(0, dp(6), 0, dp(10)) }
-            try { RentPay.lockPay(this, col, prefs) } catch (_: Exception) {}
+            try {
+                RentPay.lockPay(this, col, prefs)
+                rentDisplayErrorReported = false
+            } catch (e: Exception) {
+                android.util.Log.e("RentPay", "Could not display rent payment options", e)
+                if (!rentDisplayErrorReported) {
+                    Crash.log(this, "rent payment display", e)
+                    rentDisplayErrorReported = true
+                }
+                col.text("Pay rent could not be displayed. Do not pay again if you already tried. Contact the owner to check the portal.", 13.5f, bold = true, color = C.WARNING)
+            }
         } else {
             col.text(License.message(prefs, s), 15f, color = C.MUTED).gravity = android.view.Gravity.CENTER
         }
@@ -473,9 +498,11 @@ class MainActivity : AppCompatActivity() {
             handler.postDelayed({ refresh() }, 4000)
         }
         col.button("Log out", R.drawable.ic_error, outlined = true) {
-            prefs.logout()
-            startActivity(Intent(this, LoginActivity::class.java))
-            finish()
+            PhoneMove.show(this, logout = {
+                prefs.logout()
+                startActivity(Intent(this, LoginActivity::class.java))
+                finish()
+            })
         }
     }
 

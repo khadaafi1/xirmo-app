@@ -32,8 +32,8 @@ class AdvancedSettingsActivity : AppCompatActivity() {
         val must = page.input("The SMS must contain (regex)", p.mustContain)
         val amount = page.input("Amount (regex, group 1)", p.amountRegex)
         val phone = page.input("Customer number (regex, group 1)", p.phoneRegex)
+        page.text("Somali phone numbers are stored as 9 digits (format: 71XXXXXXX). +252 and leading-zero formats are normalized automatically.", 12f, color = C.MUTED)
         val txid = page.input("Transaction ID (regex, group 1)", p.txidRegex)
-        val digits = page.input("Number: imisa lambar oo dambe (0 = sidiisa)", p.phoneDigits.toString(), NUM_SIGNED)
 
         page.divider()
         page.text("USSD", 18f, bold = true)
@@ -54,8 +54,7 @@ class AdvancedSettingsActivity : AppCompatActivity() {
         page.addView(modeGroup)
         page.text("Silent: give the bundle a complete code without replies, e.g. *123*2*1*{phone}*{pin}#. Android 8+.", 12f, color = C.MUTED)
         val prog = page.check("\"Processing\" card + Cancel button while USSD runs", p.showProgress)
-        val lenient = page.check("Non-error reply = Sent ✅ (don't move to Waiting)", p.lenientSuccess)
-        page.text("If the operator replies with anything other than wrong PIN / low balance / wrong number / invalid MMI, it counts as success. Off = success words only.", 12f, color = C.MUTED)
+        page.text("Only configured success words or an operator confirmation SMS mark a send as successful. Unknown/error replies stay in Waiting for review.", 12f, color = C.MUTED)
 
         page.button("Save", R.drawable.ic_check) {
             p.senders = senders.text.toString()
@@ -63,11 +62,9 @@ class AdvancedSettingsActivity : AppCompatActivity() {
             p.amountRegex = amount.text.toString()
             p.phoneRegex = phone.text.toString()
             p.txidRegex = txid.text.toString()
-            p.phoneDigits = digits.text.toString().toIntOrNull() ?: 9
             p.successWords = success.text.toString()
             p.timeoutSec = (timeout.text.toString().toIntOrNull() ?: 90).coerceIn(20, 300)
             p.ussdStepMs = ((step.text.toString().replace(",", ".").toDoubleOrNull() ?: 1.5) * 1000).toInt().coerceIn(300, 10000)
-            p.lenientSuccess = lenient.isChecked
             p.showProgress = prog.isChecked
             modes.getOrNull(modeGroup.checkedRadioButtonId - 200)?.let { p.ussdMode = it.first }
             SyncManager.syncSoon(this)

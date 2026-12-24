@@ -11,6 +11,8 @@ object UssdErrors {
     private val rules: List<Triple<String, Regex, Pair<String, Boolean>>> = listOf(
         Triple("cancel", Regex("Dealer ayaa joojiyay|Cancelled by dealer"),
             "⛔ Cancelled — check that the bundle didn't go out before resending." to false),
+        Triple("not_sent", Regex("(?i)(\\b(not|never|hasn't|haven't|has not|have not|wasn't|weren't|was not|were not|isn't|is not)\\s+(been\\s+)?(sent|delivered|loaded|transferred|purchased|activated|completed|successful|successfully)\\b|\\b(could not|cannot|can't|unable to|failed to|didn't)\\s+(send|deliver|load|transfer|purchase|activate|complete)\\b|\\b(lama|laguma)\\s+(?:soo\\s+)?(dirin|shubin|gudbin|hawlgelin|iibsan)\\b|\\bma\\s+(dirin|shubin|gudbin|hawlgelin|iibsan)\\b)"),
+            "❌ The operator says the bundle was not sent." to true),
         Triple("thirdparty", Regex("(?i)(third[- ]?party|times? out|return(s|ed)? an error|request (has )?failed|transaction (has )?failed|operation (has )?failed|could not be (processed|completed))"),
             "🔌 The telecom company's system did not answer (third-party error). The bundle was NOT confirmed — check with the customer, then Send again." to true),
         Triple("pin", Regex("(?i)(pin|lambarka sirta|furaha|password).{0,40}(khald|qald|wrong|incorrect|invalid|sax ma aha|ma saxna|not correct|error|qalad|ghalad)|" +
@@ -24,7 +26,7 @@ object UssdErrors {
             "📵 The phone rejected the USSD code — the code is wrong (* … #), or the SIM has no network / the wrong SIM was chosen." to true),
         Triple("nonetwork", Regex("(?i)(not registered on (the )?network|no service|emergency calls only|mobile network (is )?not available|network not available|cellular network|no network|sim (card )?(not ready|absent|not inserted)|no sim|airplane mode|radio (is )?off|out of service|shabakad (ma|lama))"),
             "📶 The SIM has no network (not registered on network). The bundle was NOT sent — check the SIM signal, or choose the other SIM, then Send again." to true),
-        Triple("number", Regex("(?i)((number|lambar|nambar|msisdn|subscriber|account|customer|user|macmiil).{0,30}(khald|qald|invalid|wrong|ma jiro|not exist|not found|not valid|unknown|does ?n.?t exist|not registered|ma diiwaan)|invalid (number|msisdn|recipient)|\\bno (such )?(subscriber|account|customer|user|number)|lama helin|ma jiro)"),
+        Triple("number", Regex("(?i)((number|phone|lambar|nambar|msisdn|recipient|destination|subscriber|account|customer|user|macmiil).{0,45}(khald|qald|invalid|incorrect|wrong|ma jiro|not exist|not found|not valid|not a valid|not correct|unknown|unavailable|not active|inactive|not registered|does ?n.?t exist|does not belong|ma diiwaan|lama helin|ma shaqeeyo|aan sax ahayn|ma aha sax)|(invalid|incorrect|wrong|unavailable|unknown|not a valid|not valid|not correct)\\s+(number|phone|lambar|recipient|msisdn)|\\bno (such )?(subscriber|account|customer|user|number)|lama helin|ma jiro|lambarka.{0,25}(khaldan|qaldan|ma shaqeeyo|ma aha sax)|macmiil.{0,25}(lama helin|ma jiro))"),
             "📞 The customer's number is wrong or not on this operator." to true),
         Triple("limit", Regex("(?i)(limit|xad|exceed)"),
             "📈 Limit reached — the operator refused." to true),
@@ -44,4 +46,8 @@ object UssdErrors {
         for ((kind, rx, v) in rules) if (rx.containsMatchIn(message)) return Reason(kind, v.first, v.second)
         return null
     }
+
+    fun isSuccessReply(message: String, successWords: List<String>): Boolean =
+        message.isNotBlank() && explain(message) == null &&
+            successWords.any { it.isNotBlank() && message.contains(it, ignoreCase = true) }
 }

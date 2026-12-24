@@ -30,8 +30,8 @@ object Operators {
 
     /** Number → magaca shirkadda (null haddii aan la garanayn). */
     fun of(prefs: Prefs, phone: String): String? {
-        val d = phone.filter { it.isDigit() }.let { if (it.length > 9) it.takeLast(9) else it }
-        if (d.length < 9) return null
+        val d = SomaliPhone.normalize(phone)
+        if (!SomaliPhone.isValid(d)) return null
         return list(prefs).firstOrNull { op -> op.prefixes.any { d.startsWith(it) } }?.name
     }
 

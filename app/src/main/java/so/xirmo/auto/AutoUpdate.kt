@@ -79,7 +79,7 @@ object AutoUpdate {
     /** Nothing is running or waiting to run, and no call is active. */
     private fun idle(ctx: Context): Boolean = try {
         QueueManager.current == null && !Balance.inCall(ctx) &&
-            Db.get(ctx).let { it.nextQueued() == null && it.countSince(Status.REFUND_QUEUED, 0L) == 0 }
+            Db.get(ctx).let { it.count(Status.QUEUED) == 0 && it.countSince(Status.REFUND_QUEUED, 0L) == 0 }
     } catch (_: Exception) { false }
 
     /** Try the given link, then GitHub: some hosts answer with a small web page (bot check) instead of the APK. */

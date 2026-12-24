@@ -28,6 +28,7 @@ object History {
                     if (o.isNull("bundleId")) putNull("bundle_id") else put("bundle_id", o.optLong("bundleId"))
                     put("status", st); put("note", o.optString("note")); put("sms", o.optString("sms"))
                     put("created", o.optLong("created")); put("updated", upd)
+                    put("sync_revision", 1); put("synced_revision", 1)
                 }
                 if (w.insertWithOnConflict("txns", null, v, SQLiteDatabase.CONFLICT_IGNORE) != -1L) maxUpd = maxOf(maxUpd, upd)
             }

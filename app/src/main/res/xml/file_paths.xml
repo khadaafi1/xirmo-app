@@ -2,4 +2,5 @@
 <paths>
     <external-files-path name="apk" path="." />
     <files-path name="upd" path="upd/" />
+    <cache-path name="receipts" path="receipts/" />
 </paths>

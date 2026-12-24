@@ -131,7 +131,7 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
             .setIcon(R.drawable.ic_info)
             .setMessage(
                 "• Payments (EVC, eDahab, MyCash…) arrive by SMS → the bundle is sent automatically.\n" +
-                    "• Payment with no matching bundle → Waiting list.\n" +
+                    "• Unregistered or inactive customer, or no available customer bundle → Waiting list.\n" +
                     "• USSD: {phone} {pin} {amount} {amount*}\n\n" +
                     (if (prefs.contact.isNotBlank()) "Contact: ${prefs.contact}" else "Contact the administrator (superadmin).") +
                     "\n\nDeveloped by ${Config.DEVELOPER}\n${Config.DEVELOPER_URL}"
@@ -145,24 +145,12 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     col.addView(android.view.View(this).apply { setBackgroundColor(C.BORDER) },
         LinearLayout.LayoutParams(MATCH, dp(1)).apply { setMargins(dp(24), dp(14), dp(24), dp(6)) })
     item(R.drawable.ic_logout, "Log out)", danger = true) {
-        val wipe = android.widget.CheckBox(this).apply {
-            text = L("Also delete the PIN (I'm giving this phone to someone else)")
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), 0); addView(wipe) }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Log out?")
-            .setMessage(if (prefs.deviceKey.isNotBlank()) "This phone keeps sending bundles and reporting to the portal. Only the admin can stop it (Portal → Phones → Remove).\n\n🔐 PINs and settings stay on this phone."
-                else "🔐 The PIN and settings on this phone are kept — you won't need to re-enter them when you log in again.\n\nThe portal won't be synced until you log in againo.")
-            .setView(box)
-            .setPositiveButton("Ka bax") { _, _ ->
-                if (wipe.isChecked) prefs.clearPin()
+        PhoneMove.show(this, logout = {
                 prefs.logout()
                 startActivity(Intent(this, LoginActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
-            }
-            .setNegativeButton("No", null).show()
+        }, offerPinRemoval = true)
     }
     col.text("Xirmo Data • ${Config.APP_VERSION}", 11f, color = C.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, 0) }
     col.text("Developed by ${Config.DEVELOPER}", 11f, bold = true, color = C.PRIMARY).apply {

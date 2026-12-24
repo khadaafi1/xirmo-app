@@ -7,12 +7,14 @@ object Config {
      */
     const val PORTAL_URL = "https://xirmodata.online/api.php"
 
-    /** Portal-kii hore (Google Apps Script) — keliya haddii server-ka cusub la gaari waayo (ka hor inta aan la rakibin). */
+    /** Legacy fallback for non-login, non-sync requests only. */
     const val LEGACY_URL = "https://script.google.com/macros/s/AKfycbz-exvxaX5Pcd-zpmBctjr9qzfen8-SDHpCRa7Po3AJUJ4ZzVziRe90d1Mso3G3lSc7wQ/exec"
 
     /** Developer-ka app-ka */
-    const val DEVELOPER = "GEGSOOY ICT SOLUTION"
-    const val DEVELOPER_URL = "https://www.gegsooyict.com/"
+    const val DEVELOPER = "XIRMO DATA COMPANY"
+    const val DEVELOPER_URL = "https://xirmodata.online"
+    const val WHATSAPP_NUMBER = "252710000594"
+    const val WHATSAPP_DISPLAY = "+252 71 000 0594"
 
     const val SYNC_SECONDS = 30
 

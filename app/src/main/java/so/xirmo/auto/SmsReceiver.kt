@@ -30,7 +30,12 @@ class SmsReceiver : BroadcastReceiver() {
                 val db = Db.get(app)
                 items.filter { it.second.isNotBlank() }.forEach { (addr, body) ->
                     try {
-                        db.storeIncomingSms(addr, body, subId)
+                        synchronized(SessionGuard) {
+                            val prefs = Prefs(app)
+                            val tenant = if (WalletProtocol.ENABLED && !prefs.phoneSessionInvalid &&
+                                SmsParser.senderTrusted(prefs, addr)) prefs.walletTenantId else ""
+                            db.storeIncomingSms(addr, body, subId, tenant)
+                        }
                     } catch (e: Exception) {
                         Crash.log(app, "sms inbox", e)
                     }
@@ -74,6 +79,12 @@ class IncomingSmsWorker(context: Context, params: WorkerParameters) : Worker(con
                 if (pending.isEmpty()) break
                 for (sms in pending) {
                     try {
+                        if (WalletProtocol.ENABLED && sms.walletTenant.isNotBlank() && sms.subscriptionId >= 0) {
+                            val prefs = Prefs(app)
+                            val pins = (listOf(prefs.pin) + (0..2).map(prefs::simPin)).filter { it.length >= 3 }.distinct()
+                            val masked = pins.fold(sms.body) { text, pin -> text.replace(pin, "••••") }
+                            WalletStore(db).retainEvidence(sms, masked)
+                        }
                         val simName = if (sms.subscriptionId >= 0) SimHelper.nameOfSub(app, sms.subscriptionId) else ""
                         Incoming.handle(app, sms.address, sms.body, simName)
                         db.completeIncomingSms(sms.id)
@@ -102,9 +113,21 @@ object Incoming {
 
     /** Number-yada shirkaddu SMS ku xaqiijisay (number → waqti) — haddii SMS-ku yimaado ka hor intaan popup-ku dhammaan */
     private val recent = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val typedRecent = java.util.concurrent.ConcurrentHashMap<Long, Pair<Long, Long>>()
     fun confirmedRecently(phone: String, withinMs: Long = 180_000L): Boolean {
-        val t = recent[phone.takeLast(9)] ?: return false
+        val number = SomaliPhone.normalize(phone)
+        if (!SomaliPhone.isValid(number)) return false
+        val t = recent[number] ?: return false
         return System.currentTimeMillis() - t < withinMs
+    }
+
+    fun confirmedForJob(job: QueueManager.Job, withinMs: Long = 180_000L): Boolean {
+        val (started, received) = typedRecent[job.txnId] ?: return false
+        return started == job.startedAt && System.currentTimeMillis() - received in 0 until withinMs
+    }
+
+    fun clearJobConfirmation(job: QueueManager.Job) {
+        typedRecent.computeIfPresent(job.txnId) { _, value -> if (value.first == job.startedAt) null else value }
     }
 
     /** An official wallet SMS saying money / a bundle was SENT (not received). */
@@ -116,6 +139,17 @@ object Incoming {
 
     /** SMS "waxaad u dirtay / lagu shubay … 710000594" → dalabka la isku dayay ee number-kaas → DONE. */
     private fun confirmSent(ctx: Context, address: String, body: String): String? {
+        val prefs = Prefs(ctx)
+        val job = QueueManager.current
+        if (job != null && job.kind == "send" && job.deliveryType != DeliveryType.LEGACY &&
+            job.dialStarted && job.deliverySmsSender.isNotBlank() &&
+            job.deliverySmsSender.equals(address.trim(), ignoreCase = true) && SmsParser.senderTrusted(prefs, address) &&
+            DeliveryConfirmation.matches(job.deliveryType, body, job.deliveryPhone, job.deliveryAmount) &&
+            Db.get(ctx).txn(job.txnId)?.attempts == 0 &&
+            !Db.get(ctx).hasSimilarRecentTxn(job)) {
+            typedRecent[job.txnId] = job.startedAt to System.currentTimeMillis()
+            return "Operator confirmation received for the active send."
+        }
         // Kaliya shirkad (magac ama short code) — ma aha number caadi ah (macmiil ma been abuuri karo)
         val a = address.trim()
         val official = a.any { it.isLetter() } || a.filter { it.isDigit() }.length in 1..6 || SmsParser.senderTrusted(Prefs(ctx), a)
@@ -125,8 +159,10 @@ object Incoming {
         val db = Db.get(ctx)
         val since = System.currentTimeMillis() - 20 * 60_000L
         val cands = (db.txns(Status.WAITING, 50) + db.txns(Status.SENDING, 20))
-            .filter { it.updated >= since && it.phone.length >= 7 && digits.contains(it.phone.takeLast(9)) }
-        cands.forEach { recent[it.phone.takeLast(9)] = System.currentTimeMillis() }
+            .filter { it.updated >= since && SomaliPhone.isValid(it.phone) && digits.contains(it.phone) &&
+                db.deliveryAttemptType(it.id) == DeliveryType.LEGACY &&
+                WalletStore(db).commandForTxn(it.id) == null }
+        cands.forEach { recent[it.phone] = System.currentTimeMillis() }
         var t = cands.filter { it.status == Status.WAITING && it.note.hasAny("Tallaabooyinka USSD", "USSD steps") }.maxByOrNull { it.updated }
         if (t == null && cands.isEmpty()) {
             // SMS-ku number ma laha (tusaale magaca macmiilka oo keliya) → lacagta ku beeg, 10 daqiiqo gudahood, hal dalab oo keliya
@@ -135,6 +171,8 @@ object Incoming {
             if (amt != null && amt > 0) {
                 val near = db.txns(Status.WAITING, 50).filter {
                     it.updated >= System.currentTimeMillis() - 10 * 60_000L && it.note.hasAny("Tallaabooyinka USSD", "USSD steps") &&
+                        db.deliveryAttemptType(it.id) == DeliveryType.LEGACY &&
+                        WalletStore(db).commandForTxn(it.id) == null &&
                         (kotlin.math.abs(it.amount - amt) < 0.001 || it.bundleId?.let { b -> db.bundle(b)?.price }?.let { p -> kotlin.math.abs(p - amt) < 0.001 } == true)
                 }
                 if (near.size == 1) t = near[0]
@@ -189,7 +227,6 @@ object Incoming {
     /** Waxaa loo isticmaalaa SMS dhab ah iyo tijaabada Settings-ka. Wuxuu soo celiyaa sharaxaad. */
     fun handle(ctx: Context, address: String, body: String, simName: String = ""): String {
         val prefs = Prefs(ctx)
-        try { RentPay.onSms(ctx, address, body) } catch (_: Exception) {}
         if (prefs.userRole == "superadmin") return rentSms(ctx, prefs, address, body)
         recordWallet(prefs, address, body)
         simBalance(ctx, prefs, address, body, simName)
@@ -211,6 +248,41 @@ object Incoming {
             )
             if (id != -1L) Notif.waiting(ctx, "SMS not understood — check manually")
             return "Waiting list: $err"
+        }
+
+        if (WalletProtocol.ENABLED) {
+            val walletResult = synchronized(SessionGuard) {
+                val tenant = prefs.walletTenantId
+                check(tenant.isNotBlank()) { "Waiting for a company wallet sync before processing payments" }
+                val customerId = WalletStore(db).customerId(tenant, p.phone)
+                val customer = db.customerFor(p.phone)
+                fun review(reason: String, dataPhone: String): String {
+                    val reference = p.operatorTxid ?: p.txid.takeIf { it.isNotBlank() }
+                        ?: ("H" + SmsParser.sha1(body).take(16))
+                    val deposit = WalletStore(db).insertDeposit(
+                        tenant, checkNotNull(customerId), p.copy(operatorTxid = reference), dataPhone, body, reason)
+                    if (deposit.id != -1L) { Notif.payment(ctx, deposit.id); SyncManager.syncSoon(ctx) }
+                    return "Waiting list: $reason"
+                }
+                if (customerId == null) null
+                else if (customer == null || customer.custId != customerId) {
+                    review("Wallet customer information is out of sync — review payment", p.phone)
+                } else if (customer.status != "active") null
+                else if (p.operatorTxid == null) {
+                    review("Wallet deposit has no operator transaction ID — review payment", customer.dataPhone)
+                } else {
+                    val deposit = WalletStore(db).insertDeposit(tenant, customerId, p, customer.dataPhone, body)
+                    if (deposit.id == -1L) "Ignored: transaction ${p.txid} was already recorded"
+                    else {
+                        Sounds.cash(ctx); SyncManager.syncSoon(ctx)
+                        if (deposit.requiresReview) {
+                            Notif.payment(ctx, deposit.id)
+                            "Waiting list: operator transaction ID needs review"
+                        } else "Wallet deposit: waiting for portal confirmation"
+                    }
+                }
+            }
+            if (walletResult != null) return walletResult
         }
 
         val d = decide(ctx, prefs, db, p.phone, p.amount)
@@ -237,32 +309,34 @@ object Incoming {
         }
     }
 
-    /**
-     * Go'aanka: xirmadee, number-kee, automatic mise waiting?
-     *  - Macmiil kaydsan → number-ka datada (tusaale lacag Hormuud 61x → data Somtel 62x)
-     *  - Xirmada waxaa lagu doortaa lacagta + shirkadda number-ka datada
-     *  - Haddii shirkadda number-ka iyo xirmadu kala duwan yihiin → waiting (data Somtel lagama shubi karo number Hormuud)
-     */
+    internal fun customerBundle(customer: Customer, bundle: (Long) -> Xirmo?): Pair<Xirmo, Int>? =
+        customer.allBundles.takeIf { customer.status == "active" }?.withIndex()?.firstNotNullOfOrNull { (index, id) ->
+            bundle(id)?.takeIf { it.active }?.let { it to index + 1 }
+        }
+
+    internal fun underpaid(amount: Double, price: Double): Boolean = amount + 0.001 < price
+
+    /** Select the first available registered bundle, then apply the normal sending safeguards. */
     fun decide(ctx: Context, prefs: Prefs, db: Db, payer: String, amount: Double): Decision {
         val licensed = License.active(prefs)
         val auto = prefs.autoEnabled && licensed
-        val cust = db.customerFor(payer)
+        val cust = db.customerFor(SmsParser.normalizePhone(prefs, payer))
         val dataPhone = cust?.dataPhone ?: payer
-        val dataOp = Operators.of(prefs, dataPhone)
-        // Xirmada macmiilka (haddii lacagtu la mid tahay qiimaheeda) → iyada; haddii kale lacagta ayaa go'aamisa
-        // the customer's bundle for THIS amount (a customer can have several, one per price)
-        // (their special price counts: $9 → Bulaal Bille $10 for this customer only)
-        val own = cust?.allBundles?.mapNotNull { db.bundle(it) }?.firstOrNull { it.active && kotlin.math.abs(cust.priceOf(it) - amount) < 0.001 }
-        val cands0 = db.bundlesByPrice(amount, dataOp)
-        // several bundles at this price and none set for the customer → the bundle this number got last time for this amount
-        val last = if (own == null && cands0.size > 1) db.lastBundleFor(dataPhone, amount)?.let { id -> cands0.firstOrNull { it.id == id } } else null
-        val pref = own ?: last
-        val cands = if (pref != null) listOf(pref) else cands0
-        val b = pref ?: cands.firstOrNull()
+        if (WalletProtocol.ENABLED) {
+            val tenant = prefs.walletTenantId
+            if (tenant.isBlank())
+                return Decision(null, dataPhone, Status.WAITING, "Wallet company is not yet synced — review payment")
+            if (WalletStore(db).customerId(tenant, SmsParser.normalizePhone(prefs, payer)) != null)
+                return Decision(null, dataPhone, Status.WAITING, "Wallet customer payment requires review before any bundle is sent")
+        }
+        val selected = cust?.let { customerBundle(it, db::bundle) }
+        val b = selected?.first
         val custNote = ((cust?.let { "Paid from $payer → data: $dataPhone (${it.name.ifBlank { "saved customer" }})" } ?: "") +
-            (if (own != null) " • their bundle at $${fmt(amount)}: ${own.name}" else if (last != null) " • same as last time: ${last.name}" else "")).trim().removePrefix("• ")
+            (if (selected != null) " • auto: customer main bundle (${selected.second} of ${cust!!.allBundles.size})" else "")).trim().removePrefix("• ")
         fun join(vararg s: String) = s.filter { it.isNotBlank() }.joinToString(" • ")
 
+        if (prefs.phoneSessionInvalid)
+            return Decision(b, dataPhone, Status.WAITING, join("Phone session expired — log in again", custNote))
         if (!licensed) {
             val why = when (License.state(prefs)) {
                 License.State.EXPIRED -> if (prefs.removedMsg.isNotBlank()) "this phone was removed in the portal" else "the Xirmo rental has expired — pay in Billing"
@@ -270,18 +344,20 @@ object Incoming {
                 License.State.CLOCK -> "the phone's date/time is wrong — turn on automatic time"
                 else -> "locked"
             }
-            return Decision(b, dataPhone, Status.WAITING, join("App is locked: $why. It is sent automatically when the app opens again (within 6 h)", custNote))
+            return Decision(b, dataPhone, Status.WAITING, join("App is locked: $why. The shop must decide whether to send it.", custNote))
         }
         // Macmiilka: diiwaan gashan + firfircoon oo keliya ayaa automatic loo diraa
-        if (cust == null && prefs.onlyRegistered)
-            return Decision(b, dataPhone, Status.WAITING, "👤 Customer not registered ($payer) — send manually or add them in Customers")
-        if (cust != null && cust.status == "blocked")
+        if (cust == null)
+            return Decision(null, dataPhone, Status.WAITING, "👤 Customer not registered ($payer) — send manually or add them in Customers")
+        if (cust.status == "blocked")
             return Decision(b, dataPhone, Status.WAITING, join("⛔ This customer is blocked — not sent automatically", custNote))
-        if (cust != null && cust.status == "inactive")
+        if (cust.status != "active")
             return Decision(b, dataPhone, Status.WAITING, join("⏸ This customer is inactive — not sent automatically", custNote))
-        if (pref == null && cands.size > 1)
-            return Decision(b, dataPhone, Status.WAITING, join("${cands.size} bundles have this price ($${fmt(amount)}): " +
-                cands.joinToString(", ") { it.name } + " — choose one, or set the customer's bundle (Customers)", custNote))
+        if (b == null) return Decision(null, dataPhone, Status.WAITING,
+            join("No available customer bundle (missing, off, or awaiting approval)", custNote))
+        val customerPrice = cust.priceOf(b)
+        if (underpaid(amount, customerPrice)) return Decision(b, dataPhone, Status.WAITING,
+            join("Payment $${fmt(amount)} is below the customer bundle price $${fmt(customerPrice)} — review before sending", custNote))
         // Ka hortagga khiyaanada: liis madow + xadka maalinta
         if (prefs.isBlacklisted(payer) || prefs.isBlacklisted(dataPhone))
             return Decision(b, dataPhone, Status.WAITING, join("⛔ This number is blacklisted — dealer must decide", custNote))
@@ -292,15 +368,6 @@ object Incoming {
             return Decision(b, dataPhone, Status.WAITING, join("⚠️ This number already bought ${prefs.dailyMaxCount} times today (limit) — check", custNote))
         if (prefs.dailyMaxAmount > 0 && db.sumFrom(dataPhone, today) + amount > prefs.dailyMaxAmount)
             return Decision(b, dataPhone, Status.WAITING, join("⚠️ Today's total for this number is over $${fmt(prefs.dailyMaxAmount)} (limit) — check", custNote))
-        if (b == null) return Decision(null, dataPhone, Status.WAITING,
-            join("No bundle costs $${fmt(amount)}" + (dataOp?.let { " ($it)" } ?: ""), custNote))
-        // a bundle the admin set for THIS customer is trusted (e.g. a MyCash/NationLink bundle for an Amtel number);
-        // only bundles picked by the amount alone are checked against the number's operator
-        if (own == null && b.operator.isNotBlank() && dataOp != null && !Operators.same(b.operator, dataOp)) {
-            return Decision(b, dataPhone, Status.WAITING, join(
-                "Number $dataPhone is $dataOp but the bundle is ${b.operator}. The customer's ${b.operator} number is unknown — " +
-                    "add it in Customers, or the customer can SMS from their ${b.operator} number: REG $payer", custNote))
-        }
         if (b.operator.isNotBlank() && prefs.deviceRole != "receive" && prefs.simIndex < 0 && SimHelper.simFor(ctx, b.operator) == null) {
             return Decision(b, dataPhone, Status.WAITING, join("No ${b.operator} SIM in this phone", custNote))
         }
@@ -323,24 +390,35 @@ object Incoming {
     /** Waiting reasons that saving the customer can fix. Never re-sends a payment a USSD was already tried for. */
     private fun fixableByCustomer(note: String): Boolean {
         if (note.hasAny("Tallaabooyinka USSD", "USSD steps") || note.hasAny("— hore —", "— earlier —")) return false
+        if (heldForLicense(note)) return false
         return note.contains("👤") || note.contains("is unknown — add it in Customers") ||
-            note.contains("bundles have this price") || note.contains("No bundle costs")
+            note.contains("bundles have this price") || note.contains("No bundle costs") ||
+            note.contains("No available customer bundle")
     }
 
     /** The app was locked (rental / internet) and is open again: send the payments that arrived meanwhile (last 6 hours). */
-    fun recheckLocked(ctx: Context): Int {
+    fun recheckLocked(ctx: Context): Int = recheckWaiting(ctx, "App is locked", "Unlocked")
+
+    fun recheckSession(ctx: Context): Int =
+        if (Prefs(ctx).phoneSessionInvalid) 0 else recheckWaiting(ctx, "Phone session expired", "Logged in again")
+
+    private fun heldForLicense(note: String): Boolean =
+        note.contains("App is locked:") || note.contains("Not sent: rental expired.")
+
+    private fun recheckWaiting(ctx: Context, reason: String, prefix: String): Int {
         val prefs = Prefs(ctx)
         if (!License.active(prefs)) return 0
         val db = Db.get(ctx)
         val since = System.currentTimeMillis() - 6 * 3600_000L
         var moved = 0
         for (t in db.txns(Status.WAITING, 200)) {
-            if (t.created < since || !t.note.contains("App is locked")) continue
+            if (t.created < since || !t.note.contains(reason)) continue
+            if (heldForLicense(t.note)) continue
             if (t.note.hasAny("Tallaabooyinka USSD", "USSD steps") || t.note.hasAny("— hore —", "— earlier —")) continue
             val payer = t.payer.ifBlank { t.phone }
             if (payer.isBlank()) continue
             val d = decide(ctx, prefs, db, payer, t.amount)
-            db.update(t.id, d.status, "Unlocked — ${d.note}".trimEnd(' ', '—'), d.bundle?.id, d.dataPhone)
+            db.update(t.id, d.status, "$prefix — ${d.note}".trimEnd(' ', '—'), d.bundle?.id, d.dataPhone)
             if (d.status != Status.WAITING) { Notif.cancelPayment(ctx, t.id); moved++ }
         }
         if (moved > 0) { QueueManager.kick(ctx); SyncManager.syncSoon(ctx) }
@@ -371,7 +449,7 @@ object Incoming {
         val db = Db.get(ctx)
         val data = SmsParser.normalizePhone(prefs, sender)
         val payer = SmsParser.normalizePhone(prefs, payerRaw)
-        if (data.length < 9 || payer.length < 9) return "REG: number khaldan"
+        if (!SomaliPhone.isValid(data) || !SomaliPhone.isValid(payer)) return "REG: number khaldan — use 9 digits"
         if (db.customerFor(payer) != null) return "REG: $payer was already registered (not changed)"
         val waiting = db.waitingFrom(payer, System.currentTimeMillis() - DAY)
         if (waiting.isEmpty()) return "REG: waiting payment from $payer doesn't exist — not accepted"
@@ -380,6 +458,7 @@ object Incoming {
         prefs.pendingCustomers = (prefs.pendingCustomers.split(";").filter { it.isNotBlank() } + "$payer:$data").joinToString(";")
         var queued = 0
         for (t in waiting) {
+            if (heldForLicense(t.note)) continue
             val d = decide(ctx, prefs, db, payer, t.amount)
             db.update(t.id, d.status, "Customer registered (REG $data). ${d.note}", d.bundle?.id, d.dataPhone)
             if (d.status != Status.WAITING) queued++

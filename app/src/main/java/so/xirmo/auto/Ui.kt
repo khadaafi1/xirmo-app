@@ -2,22 +2,28 @@ package so.xirmo.auto
 
 import android.app.Activity
 import androidx.activity.enableEdgeToEdge
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.CompoundButton
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.button.MaterialButton
@@ -25,6 +31,7 @@ import com.google.android.material.card.MaterialCardView
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import com.google.android.material.floatingactionbutton.FloatingActionButton
 
 // Midabbada app-ka — light iyo dark mode (si toos ah, sida taleefanka loo dejiyay)
 object C {
@@ -101,6 +108,96 @@ object C {
 
 const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
 const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
+
+fun Activity.whatsAppFloatingButton(onClick: () -> Unit): FloatingActionButton =
+    FloatingActionButton(this).apply {
+        setImageResource(R.drawable.ic_whatsapp)
+        imageTintList = ColorStateList.valueOf(C.WHITE)
+        backgroundTintList = ColorStateList.valueOf(0xFF25D366.toInt())
+        contentDescription = "Open XIRMO DATA COMPANY chat"
+        setOnClickListener { onClick() }
+    }
+
+fun Activity.showWhatsAppChat() {
+    val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(18), dp(12), dp(18), dp(18))
+        setBackgroundColor(C.CARD)
+    }
+    dialog.setContentView(root)
+    root.navPad()
+
+    val header = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(14), dp(14), dp(12), dp(14))
+        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF168C5A.toInt(), 0xFF075E54.toInt())).apply {
+            cornerRadius = dp(18f)
+        }
+    }
+    root.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
+    header.addView(ImageView(this).apply {
+        setImageResource(R.drawable.ic_whatsapp)
+        imageTintList = ColorStateList.valueOf(C.WHITE)
+        contentDescription = null
+    }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(12) })
+    val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    brand.text("XIRMO DATA COMPANY", 15f, bold = true, color = C.WHITE)
+    brand.text("WhatsApp · ${Config.WHATSAPP_DISPLAY}", 12f, color = alpha(C.WHITE, 220))
+    header.addView(brand, LinearLayout.LayoutParams(0, WRAP, 1f))
+    header.addView(TextView(this).apply {
+        text = "×"; textSize = 26f; setTextColor(C.WHITE); gravity = Gravity.CENTER
+        setOnClickListener { dialog.dismiss() }
+    }, LinearLayout.LayoutParams(dp(34), dp(40)))
+
+    val greeting = MaterialCardView(this).apply {
+        radius = dp(18f)
+        setCardBackgroundColor(if (C.dark) 0xFF1E342C.toInt() else 0xFFE7F7EF.toInt())
+        strokeWidth = 0
+        setContentPadding(dp(14), dp(12), dp(14), dp(12))
+    }
+    greeting.addView(TextView(this).apply {
+        text = "Salaan! Ku soo dhawoow XIRMO DATA COMPANY. Sideen kuu caawin karnaa?"
+        textSize = 14f; setTextColor(C.TEXT)
+    })
+    root.addView(greeting, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
+
+    val input = TextInputLayout(this).apply {
+        boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
+        setBoxCornerRadii(dp(14f), dp(14f), dp(14f), dp(14f))
+        hint = "Write your message"
+    }
+    val message = TextInputEditText(input.context).apply {
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        minLines = 2
+        maxLines = 4
+        gravity = Gravity.TOP
+    }
+    input.addView(message, LinearLayout.LayoutParams(MATCH, WRAP))
+    root.addView(input, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) })
+    root.text("Your message opens in WhatsApp for you to review and send.", 12f, color = C.MUTED)
+        .setPadding(0, dp(8), 0, dp(2))
+    root.button("Continue in WhatsApp", R.drawable.ic_whatsapp) {
+        val text = message.text?.toString()?.trim().orEmpty()
+        if (text.isBlank()) {
+            input.error = "Write a message first"
+        } else {
+            input.error = null
+            val uri = Uri.Builder().scheme("https").authority("wa.me")
+                .appendPath(Config.WHATSAPP_NUMBER)
+                .appendQueryParameter("text", "Salaan XIRMO DATA COMPANY,\n\n$text")
+                .build()
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
+                dialog.dismiss()
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(this, "No app is available to open the WhatsApp link.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    dialog.show()
+}
 
 fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 fun alpha(color: Int, a: Int) = ColorUtils.setAlphaComponent(color, a)

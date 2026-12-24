@@ -14,6 +14,34 @@ import androidx.core.content.ContextCompat
 
 object Notif {
     private const val CH = "waiting"
+    private const val HEALTH_ID = 901002
+
+    fun health(ctx: Context, problems: Map<String, String>): Boolean {
+        if (problems.isEmpty()) {
+            NotificationManagerCompat.from(ctx).cancel(HEALTH_ID)
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        val channel = "phone_health"
+        ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(channel, "Phone health", NotificationManager.IMPORTANCE_DEFAULT))
+        if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled() ||
+            ctx.getSystemService(NotificationManager::class.java).getNotificationChannel(channel).importance == NotificationManager.IMPORTANCE_NONE)
+            return false
+        val open = PendingIntent.getActivity(ctx, HEALTH_ID, Intent(ctx, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val text = problems.toSortedMap().values.joinToString("\n")
+        val notification = NotificationCompat.Builder(ctx, channel)
+            .setSmallIcon(R.drawable.ic_launcher_mono)
+            .setContentTitle(L("Phone needs attention"))
+            .setContentText(text.replace("\n", " • "))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open).setAutoCancel(true).build()
+        return try { NotificationManagerCompat.from(ctx).notify(HEALTH_ID, notification); true }
+        catch (e: SecurityException) { android.util.Log.w("PhoneHealth", "Cannot show phone health alert", e); false }
+    }
 
     /** Ogeysiis / promotion ka yimid superadmin-ka. */
     fun announce(ctx: Context, a: Announce.Ann) {
@@ -40,12 +68,15 @@ object Notif {
     }
 
     /** Rent ends soon / has ended: tap opens the app (Pay rent). */
-    fun rent(ctx: Context, title: String, text: String, urgent: Boolean) {
+    fun rent(ctx: Context, title: String, text: String, urgent: Boolean): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
-        ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
+        ) return false
+        val manager = ctx.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
             NotificationChannel("rent", "Rent reminders", NotificationManager.IMPORTANCE_HIGH))
+        if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled() ||
+            manager.getNotificationChannel("rent").importance == NotificationManager.IMPORTANCE_NONE) return false
         val open = PendingIntent.getActivity(ctx, 6500, Intent(ctx, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(ctx, "rent")
@@ -55,10 +86,11 @@ object Notif {
             .setPriority(if (urgent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(open).setAutoCancel(true).setOngoing(false)
             .build()
-        try { NotificationManagerCompat.from(ctx).notify(6500, n) } catch (_: SecurityException) {}
+        return try { NotificationManagerCompat.from(ctx).notify(6500, n); true }
+        catch (e: SecurityException) { android.util.Log.w("RentReminder", "Cannot show rent reminder", e); false }
     }
 
-    fun loginNeeded(ctx: Context) {
+    fun loginNeeded(ctx: Context, phoneStopped: Boolean = false) {
         I18n.init(ctx)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
@@ -74,7 +106,8 @@ object Notif {
         val n = NotificationCompat.Builder(ctx, CH)
             .setSmallIcon(R.drawable.ic_launcher_mono)
             .setContentTitle(L("Portal: log in again"))
-            .setContentText(L("Your session expired. Automation keeps working, but the portal is not syncing."))
+            .setContentText(L(if (phoneStopped) "Phone session expired. Log in again to resume sending."
+                else "Your session expired. Automation keeps working, but the portal is not syncing."))
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
@@ -154,7 +187,9 @@ object Notif {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(choose).setAutoCancel(true).setGroup(GROUP)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setPriority(NotificationCompat.PRIORITY_HIGH)
-        if (sug != null) b.addAction(0, L("✓ Send ${sug.first.name}").take(30), act(NotifAction.SEND, 1))
+        val customer = dbCustomer(ctx, t)
+        if (sug != null && !failedSend(t) && !Incoming.underpaid(t.amount, customer?.priceOf(sug.first) ?: sug.first.price))
+            b.addAction(0, L("✓ Send ${sug.first.name}").take(30), act(NotifAction.SEND, 1))
         b.addAction(0, L("Choose…"), choose)
         b.addAction(0, L("✕ Reject"), act(NotifAction.REJECT, 2))
         try {
@@ -170,6 +205,11 @@ object Notif {
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags))
                 .build())
         } catch (_: SecurityException) {}
+    }
+
+    private fun dbCustomer(ctx: Context, t: Txn): Customer? {
+        val prefs = Prefs(ctx)
+        return Db.get(ctx).customerFor(SmsParser.normalizePhone(prefs, t.payer.ifBlank { t.phone }))
     }
 
     fun cancelPayment(ctx: Context, txnId: Long) {

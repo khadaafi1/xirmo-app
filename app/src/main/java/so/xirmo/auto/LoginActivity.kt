@@ -7,6 +7,7 @@ import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -14,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -34,7 +36,19 @@ class LoginActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scrollView = ScrollView(this).apply { isFillViewport = true; addView(root) }
-        setContentView(scrollView)
+        val screen = FrameLayout(this).apply {
+            addView(scrollView, FrameLayout.LayoutParams(MATCH, MATCH))
+        }
+        val chatFab = whatsAppFloatingButton { showWhatsAppChat() }
+        screen.addView(chatFab, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.END or Gravity.BOTTOM).apply {
+            setMargins(0, 0, dp(20), dp(20))
+        })
+        setContentView(screen)
+        ViewCompat.setOnApplyWindowInsetsListener(screen) { _, insets ->
+            val bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.ime()).bottom
+            (chatFab.layoutParams as FrameLayout.LayoutParams).bottomMargin = dp(18) + bottom
+            insets
+        }
 
         // --- Header: brand gradient, logo, tagline, chips ---
         val head = LinearLayout(this).apply {
@@ -153,27 +167,56 @@ class LoginActivity : AppCompatActivity() {
             io.execute {
                 var portalReached = false
                 val result: String? = try {
+                    val started = android.os.SystemClock.elapsedRealtime()
                     val res = Api.post(url, JSONObject()
                         .put("action", "login").put("username", u).put("password", p).put("device", prefs.deviceId).put("dk", 1)
                         .put("model", android.os.Build.MODEL ?: "").put("hw", prefs.hw))
+                    val received = android.os.SystemClock.elapsedRealtime()
                     portalReached = true
                     if (res.optBoolean("ok")) {
                         val usr = res.getJSONObject("user")
+                        val tenant = res.getString("tenantId")
+                        require(tenant.isNotBlank() || usr.optString("role") == "superadmin") {
+                            "The portal did not identify this company."
+                        }
+                        val previousTenant = prefs.licenseTenant
+                        val sameLogin = prefs.userLogin == usr.optString("username")
+                        val changingCompany = previousTenant.isNotBlank() && previousTenant != tenant
+                        synchronized(SessionGuard) {
+                            val local = Db.get(this).pendingPhoneData(previousTenant)
+                            val unresolved = local.queued > 0 || local.sends > 0 ||
+                                QueueManager.current?.kind == "send" || prefs.pendingAcks.isNotBlank() ||
+                                prefs.pendingCustomers.isNotBlank() || JSONArray(prefs.pendingCustomerOps).length() > 0 ||
+                                JSONArray(prefs.pendingBundleOps).length() > 0 || JSONArray(prefs.pendingRent).length() > 0
+                            require(!unresolved || (!changingCompany && (previousTenant.isNotBlank() || sameLogin))) {
+                                "Pending sends must be reviewed under the original company before changing accounts."
+                            }
+                            if (changingCompany) {
+                                prefs.licenseClock = ""
+                                prefs.licenseExpires = 0L
+                            }
+                            prefs.licenseTenant = tenant
+                        }
                         prefs.serverUrl = ""
-                        prefs.token = res.getString("token")
                         prefs.userLogin = usr.optString("username")
                         prefs.userName = usr.optString("name")
                         prefs.userRole = usr.optString("role")
                         prefs.lastSyncError = ""
                         prefs.loginAt = System.currentTimeMillis()
-                        License.save(prefs, res.optJSONObject("license"), res.optLong("serverTime"), true)
-                        val key = res.optString("deviceKey")
-                        if (key.isNotBlank()) prefs.deviceKey = key
+                        synchronized(SessionGuard) {
+                            License.save(this, prefs, res.optJSONObject("license"), res.optLong("serverTime"), true, started, received)
+                        }
                         prefs.removedMsg = ""
                         val ends = res.optLong("sessionEnds")
                         prefs.sessionEnds = if (ends > 0) ends - prefs.serverOffset else 0L
                         res.optJSONObject("policy")?.let { prefs.lockMinutes = it.optInt("lockMinutes", 0) }
                         SettingsBackup.restore(prefs, res.optJSONObject("settings"))   // dib-u-rakibid: settings-kii hore
+                        synchronized(SessionGuard) {
+                            if (WalletProtocol.ENABLED) prefs.walletTenantId = ""
+                            prefs.token = res.getString("token")
+                            res.optString("deviceKey").takeIf { it.isNotBlank() }?.let { prefs.deviceKey = it }
+                            prefs.phoneSessionInvalid = false
+                        }
                         try { History.restore(this, prefs) } catch (_: Exception) {}       // dib-u-rakibid: payments of the last 30 days
                         null
                     } else res.optString("message", "Login-ku wuu fashilmay")
@@ -204,6 +247,11 @@ class LoginActivity : AppCompatActivity() {
 
     /** Above the form: is this phone still sending while nobody is logged in — or was it removed? */
     private fun phoneStatus(wrap: LinearLayout, prefs: Prefs) {
+        if (prefs.phoneSessionInvalid) {
+            val c = wrap.card(bg = alpha(C.DANGER, 26), stroke = false)
+            c.text("Phone session expired — log in again to resume sending.", 13f, color = C.TEXT)
+            return
+        }
         if (prefs.removedMsg.isNotBlank()) {
             val c = wrap.card(bg = alpha(C.DANGER, 26), stroke = false)
             c.text("⛔ Phone stopped — not sending bundles", 15f, bold = true, color = C.DANGER)

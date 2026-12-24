@@ -9,61 +9,77 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * Pay rent from the app. The owner sets the ways to pay (USSD) in the portal; the app dials it with the SIM of
- * that wallet and its saved PIN, then tells the portal. The company opens for a short time at once and the
- * owner confirms after checking the SMS on his own number.
+ * Pay rent using an owner-configured route and report a matching operator response.
  */
 object RentPay {
     data class Route(val id: String, val name: String, val payOp: String, val to: String, val toName: String, val ussd: String, val replies: String)
 
     private val exec = Executors.newSingleThreadExecutor()
 
-    /** After the USSD: wait for the wallet's SMS that the money was sent to the owner's number. */
-    private class Watch(val to: String, val amount: Double, val since: Long, val done: (String) -> Unit)
-    @Volatile private var watch: Watch? = null
+    internal fun attemptState(ctx: Context, tenant: String): String =
+        Prefs(ctx).let { RentAttempts.state(ctx, tenant, it.deviceId, License.trustedNow(it)) }
 
-    /** Every incoming SMS passes here (SmsReceiver). */
-    fun onSms(ctx: Context, address: String, body: String) {
-        val w = watch ?: return
-        if (System.currentTimeMillis() - w.since > 5 * 60_000L) { watch = null; return }
-        if (!Incoming.isSentSms(ctx, address, body)) return
-        val digits = body.filter { it.isDigit() }
-        if (!digits.contains(w.to.takeLast(7))) return
-        // the amount must be in the SMS too ($1, 1.00, 1.5 …)
-        val amts = Regex("(\\d+(?:[.,]\\d{1,2})?)").findAll(body).mapNotNull { it.value.replace(',', '.').toDoubleOrNull() }.toList()
-        if (amts.none { kotlin.math.abs(it - w.amount) < 0.005 }) return
-        watch = null
-        android.os.Handler(android.os.Looper.getMainLooper()).post { w.done(body) }
-    }
+    internal fun validRoute(r: Route): Boolean =
+        r.id.isNotBlank() && r.payOp.isNotBlank() && SomaliPhone.isValid(r.to) &&
+            r.ussd.isNotBlank() && Regex("^(?:[0-9*#]|\\{to\\}|\\{amount\\}|\\{amount\\*\\}|\\{pin\\})+$").matches(r.ussd.trim()) &&
+            r.replies.split("|").none { it.contains("{pin}") && it.trim() != "{pin}" }
+
+    internal fun claimFields(token: String, deviceKey: String, device: String, route: String, amount: Double): Map<String, Any> =
+        mapOf("action" to "rentPaid", "token" to token, "deviceKey" to deviceKey, "device" to device,
+            "route" to route, "amount" to amount, "ref" to "", "from" to "", "reply" to "")
 
     fun info(p: Prefs): JSONObject? = try { p.rentPayJson.takeIf { it.isNotBlank() }?.let { JSONObject(it) } } catch (_: Exception) { null }
+    internal fun hasPending(info: JSONObject?): Boolean = info?.has("pending") == true && !info.isNull("pending")
+    internal fun configuredOperators(info: JSONObject?): String {
+        val routes = info?.optJSONArray("routes") ?: return ""
+        return (0 until routes.length()).mapNotNull { routes.optJSONObject(it)?.optString("payOp") }
+            .filter { it.isNotBlank() }.joinToString(", ")
+    }
 
     /** Ways to pay that this phone can use (it has a SIM of that wallet). */
     fun routes(act: Activity, p: Prefs): List<Route> {
         val arr = info(p)?.optJSONArray("routes") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map {
             Route(it.optString("id"), it.optString("name"), it.optString("payOp"), it.optString("to"), it.optString("toName"), it.optString("ussd"), it.optString("replies"))
-        }.filter { SimHelper.slotFor(act, it.payOp, -1) != null || (BuildConfig.DEBUG && p.token == "demo") }
+        }.filter { validRoute(it) && (SimHelper.slotFor(act, it.payOp, -1) != null || (BuildConfig.DEBUG && p.token == "demo")) }
     }
 
     /** Home / lock screen: the "Pay rent" card when rent is due, or the "waiting for the owner" card. */
     fun card(act: MainActivity, col: LinearLayout, p: Prefs, locked: Boolean): Boolean {
-        val i = info(p) ?: return false
-        val pend = i.optJSONObject("pending")
-        if (pend != null) {
+        val i = info(p)
+        val pend = i?.optJSONObject("pending")
+        if (hasPending(i)) {
             val c = col.card(bg = alpha(C.WARNING, if (C.dark) 34 else 22))
             c.setPadding(act.dp(16), act.dp(14), act.dp(16), act.dp(14))
+            if (pend == null) {
+                c.text("Rent claim pending — waiting for the owner", 15f, bold = true, color = C.WARNING)
+                c.text("Do not pay again. Ask the owner to check the portal.", 12.5f, color = C.MUTED)
+                return true
+            }
             c.text("⏳ Rent $" + fmt(pend.optDouble("amount")) + " sent — waiting for the owner", 15f, bold = true, color = C.WARNING)
             val until = pend.optLong("until")
-            c.text((if (until > 0) "Open until " + DateFormat.format("d MMM, HH:mm", until) + ". " else "") +
+            c.text((if (until > 0) "Portal expiry: " + DateFormat.format("d MMM, HH:mm", until) + ". " else "") +
                 "The full period is added when the owner confirms. Ref " + pend.optString("ref"), 12.5f, color = C.MUTED)
             return true
         }
+        val attempt = attemptState(act, p.licenseTenant)
+        if (attempt.isNotBlank()) {
+            val c = col.card(bg = alpha(C.WARNING, if (C.dark) 34 else 22))
+            c.setPadding(act.dp(16), act.dp(14), act.dp(16), act.dp(14))
+            c.text(if (attempt in setOf("paid", "recorded")) "Rent payment marked paid" else "Rent payment needs owner review", 15f, bold = true, color = C.WARNING)
+            c.text(when (attempt) {
+                "paid" -> "Do not pay again. Ask the owner to record and link this payment in the portal."
+                "recorded" -> "Payment recorded. Pay Rent stays disabled until the portal confirms the recording and any pending claim is resolved."
+                else -> "Do not pay again. Ask the owner to check the wallet and decide in the portal."
+            }, 12.5f, color = C.MUTED)
+            return true
+        }
+        if (i == null) return false
         val left = License.daysLeft(p)
         if (!locked && !(p.licenseExpires > 0 && left <= 7)) return false
         val amount = i.optDouble("amount", 0.0)
         val rs = routes(act, p)
-        if (amount <= 0 || rs.isEmpty()) return false
+        if (!amount.isFinite() || amount <= 0 || rs.isEmpty()) return false
         val c = col.card(bg = alpha(C.DANGER, if (C.dark) 30 else 16))
         c.setPadding(act.dp(16), act.dp(14), act.dp(16), act.dp(12))
         c.text(if (locked) "⛔ Rent has run out" else if (left <= 0) "⏳ Rent is due today" else "⏳ Rent due in $left day" + (if (left == 1) "" else "s"), 16f, bold = true, color = C.DANGER)
@@ -77,13 +93,11 @@ object RentPay {
     /** Lock screen (rent ended): the amount and a big "Pay rent" button — pay right here. */
     fun lockPay(act: MainActivity, col: LinearLayout, p: Prefs) {
         val i = info(p)
-        val pend = i?.optJSONObject("pending")
-        if (pend != null) { card(act, col, p, locked = true); return }
+        if (hasPending(i) || attemptState(act, p.licenseTenant).isNotBlank()) { card(act, col, p, locked = true); return }
         val amount = i?.optDouble("amount", 0.0) ?: 0.0
         val rs = routes(act, p)
-        if (i == null || amount <= 0 || rs.isEmpty()) {
-            val all = i?.optJSONArray("routes")
-            val ops = if (all == null) "" else (0 until all.length()).joinToString(", ") { all.optJSONObject(it).optString("payOp") }
+        if (i == null || !amount.isFinite() || amount <= 0 || rs.isEmpty()) {
+            val ops = configuredOperators(i)
             val c = col.card(bg = alpha(C.WARNING, if (C.dark) 30 else 18))
             c.setPadding(act.dp(16), act.dp(14), act.dp(16), act.dp(14))
             c.text(if (amount > 0 && ops.isNotBlank()) "Pay rent: this phone has no SIM for the ways to pay ($ops)."
@@ -97,7 +111,20 @@ object RentPay {
         box.text("$" + fmt(amount), 34f, bold = true).gravity = android.view.Gravity.CENTER
         box.text((if (cyc == 1) "1 month" else "$cyc months") + "  ·  " + rs.joinToString(" / ") { it.name }, 13f, color = C.MUTED).gravity = android.view.Gravity.CENTER
         box.button("💳  Pay rent $" + fmt(amount), R.drawable.ic_send) { sheet(act, p, amount, rs) }
-        box.text("Opens again at once after paying.", 12.5f, color = C.MUTED).apply { gravity = android.view.Gravity.CENTER; setPadding(0, act.dp(8), 0, 0) }
+        box.text("The portal decides whether to open the company after the claim.", 12.5f, color = C.MUTED).apply { gravity = android.view.Gravity.CENTER; setPadding(0, act.dp(8), 0, 0) }
+    }
+
+    internal fun reminderLevel(ended: Boolean, expires: Long, now: Long?): Int? {
+        if (ended) return 0
+        if (expires <= 0L || now == null || now >= expires) return null
+        val remaining = expires - now
+        val day = 86_400_000L
+        return when {
+            remaining <= day -> 1
+            remaining <= 3 * day -> 3
+            remaining <= 7 * day -> 7
+            else -> null
+        }
     }
 
     /**
@@ -106,20 +133,20 @@ object RentPay {
      */
     fun remind(ctx: Context) {
         val p = Prefs(ctx)
-        if (p.licenseExpires <= 0L || p.userRole == "superadmin" || (!p.loggedIn && p.deviceKey.isBlank())) return
+        if (p.userRole == "superadmin" || (!p.loggedIn && p.deviceKey.isBlank()) || p.removedMsg.isNotBlank()) return
         val left = License.daysLeft(p)
-        val ended = License.state(p) == License.State.EXPIRED && p.removedMsg.isBlank()
-        val level = when { ended -> 0; left <= 1 -> 1; left <= 3 -> 3; left <= 7 -> 7; else -> return }
+        val ended = License.state(p) == License.State.EXPIRED
+        val level = reminderLevel(ended, p.licenseExpires, License.trustedNow(p)) ?: return
         val sp = ctx.getSharedPreferences("rentNotif", Context.MODE_PRIVATE)
-        val key = "${p.licenseExpires}:$level"
-        if (sp.getString("last", "") == key) return
-        sp.edit().putString("last", key).apply()
+        val key = "${p.licenseTenant}:${p.licenseExpires}:$level"
+        if (sp.getString("lastDelivered", "") == key) return
         val amt = info(p)?.optDouble("amount", 0.0) ?: 0.0
         val pay = if (amt > 0) "Open the app → Pay rent $" + fmt(amt) + "." else "Pay the rent to keep the app working."
-        if (level == 0) Notif.rent(ctx, "⛔ Rent ended — bundles are NOT being sent",
-            "Payments now go to the Waiting list. $pay The app starts sending again as soon as it is paid.", true)
-        else Notif.rent(ctx, "⏳ Rent ends " + (if (left <= 1) "tomorrow" else "in $left days"),
+        val delivered = if (level == 0) Notif.rent(ctx, "⛔ Rent ended — bundles are NOT being sent",
+            "Payments now go to the Waiting list. $pay After renewal, the shop must decide whether to resend held payments.", true)
+        else Notif.rent(ctx, "⏳ Rent ends " + (if (left <= 1) "within 24 hours" else "in $left days"),
             "Active until " + DateFormat.format("d MMM", p.licenseExpires) + ". After that the app stops sending bundles. $pay", level == 1)
+        if (delivered) sp.edit().putString("lastDelivered", key).apply()
     }
 
     /** DEBUG screenshots only. */
@@ -134,73 +161,125 @@ object RentPay {
             .apply { if (what == "rentwait") put("pending", JSONObject().put("amount", 10.0).put("ref", "EVC-88213457").put("until", now + 47 * 3600_000L)) }
             .toString()
     }
-    fun openSheet(act: MainActivity) { val p = Prefs(act); val i = info(p) ?: return; sheet(act, p, i.optDouble("amount"), routes(act, p)) }
+    fun openSheet(act: MainActivity) {
+        val p = Prefs(act); val i = info(p) ?: return; val rs = routes(act, p)
+        if (rs.isNotEmpty() && !hasPending(i) && attemptState(act, p.licenseTenant).isEmpty())
+            sheet(act, p, i.optDouble("amount"), rs)
+    }
 
     private fun sheet(act: MainActivity, p: Prefs, amount: Double, rs: List<Route>) {
-        val f = FormSheet(act, "Pay rent", "Sent from this phone with the saved PIN", R.drawable.ic_money)
+        val f = FormSheet(act, "Pay rent", "Enter the PIN on this phone", R.drawable.ic_money)
         val pick: () -> Int = if (rs.size > 1) { f.section("PAY WITH"); f.chips(rs.map { it.name }, 0) } else { { 0 } }
         val first = rs[0]
         val i = info(p)
         val cyc = i?.optInt("cycle", 1) ?: 1
         f.info("To  ${first.toName.ifBlank { "XIRMO DATA" }}\n" + rs.joinToString("\n") { "${it.name}:  ${it.to}" } +
             "\nAmount  $${fmt(amount)}  (${if (cyc == 1) "1 month" else "$cyc months"})", C.PRIMARY, bold = true)
-        f.info("🔒 The PIN is used on this phone only. The company opens at once for a short time; the full period is added when the owner confirms the money.", C.MUTED)
-        f.actions("Pay $" + fmt(amount) + " now", R.drawable.ic_send, onPrimary = {
+        f.info("🔒 Enter the PIN in the operator popup. If your chosen route requires it in the code, enter it below instead. The portal decides whether to open the company.", C.MUTED)
+        val pin = if (rs.any { it.ussd.contains("{pin}") }) f.field("Wallet PIN (only for routes requiring it in the code)", type = PIN_TYPE).apply {
+            isSaveEnabled = false
+        } else null
+        f.dlg.setOnDismissListener { pin?.text?.clear() }
+        f.actions("Pay $" + fmt(amount) + " now", R.drawable.ic_send, onPrimary = { synchronized(SessionGuard) {
             val r = rs.getOrNull(pick()) ?: first
-            val why = QueueManager.startRent(act, r.ussd, r.replies, r.payOp, r.to, amount) { ok, reply, steps ->
-                if (!ok) fail(act, reply) else waitSms(act, p, r, amount, reply, steps)
+            val tenant = p.licenseTenant
+            val token = p.token
+            val deviceKey = p.deviceKey
+            val serverUrl = p.serverUrl
+            val enteredPin = if (r.ussd.contains("{pin}")) pin?.text?.toString().orEmpty() else ""
+            val latest = info(p)
+            if (tenant.isBlank() || latest == null || hasPending(latest) ||
+                !amount.isFinite() || amount <= 0 || latest.optDouble("amount", 0.0) != amount ||
+                routes(act, p).none { it == r } || attemptState(act, tenant).isNotBlank()) {
+                f.error("Connect to the portal and resolve any existing rent attempt before paying."); false
+            } else if (r.ussd.contains("{pin}") && (enteredPin.isBlank() || enteredPin.any { !it.isDigit() })) {
+                f.error("Enter the wallet PIN."); false
+            } else {
+                val now = License.trustedNow(p)
+                if (now == null) {
+                    f.error("Connect to the portal to check the time before paying.")
+                    return@actions false
+                }
+                val id = try { RentAttempts.begin(act, tenant, p.deviceId, r.id, amount, now) }
+                catch (e: IllegalStateException) {
+                    android.util.Log.e("RentPay", "Could not save rent payment safeguard", e)
+                    f.error("Could not save the payment safeguard. No payment was started.")
+                    return@actions false
+                }
+                pin?.text?.clear()
+                val why = QueueManager.startRent(act, r.ussd, r.replies, r.payOp, r.to, amount, enteredPin) { ok ->
+                    if (!ok) {
+                        RentAttempts.finish(act, tenant, id, "uncertain")
+                        SyncManager.syncSoon(act)
+                        fail(act)
+                    } else report(act, p, tenant, token, deviceKey, serverUrl, r, amount, id)
+                }
+                if (why != null) {
+                    try {
+                        RentAttempts.finish(act, tenant, id, "cancelled")
+                        f.error(why)
+                    } catch (e: IllegalStateException) {
+                        android.util.Log.e("RentPay", "Could not clear the unused rent safeguard", e)
+                        f.error("$why. The payment safeguard could not be cleared; contact the owner.")
+                    }
+                    false
+                } else true
             }
-            if (why != null) { f.error(why); false } else true
-        })
+        } })
         f.show()
     }
 
-    /** The USSD ended without an error → only the wallet's SMS proves the money left. Wait up to 2 minutes. */
-    private fun waitSms(act: MainActivity, p: Prefs, r: Route, amount: Double, reply: String, steps: String) {
+    private fun fail(act: MainActivity) {
         if (act.isFinishing) return
-        val dlg = MaterialAlertDialogBuilder(act).setTitle("Checking the payment…")
-            .setMessage("Waiting for the SMS from ${r.name.substringBefore(" →")} that $" + fmt(amount) + " was sent to ${r.to}.").setCancelable(false).show()
-        val h = android.os.Handler(android.os.Looper.getMainLooper())
-        val timeout = Runnable {
-            if (watch == null) return@Runnable
-            watch = null
-            try { dlg.dismiss() } catch (_: Exception) {}
-            if (act.isFinishing) return@Runnable
-            MaterialAlertDialogBuilder(act).setTitle("Rent not paid")
-                .setMessage("No SMS came from the wallet saying $" + fmt(amount) + " was sent to ${r.to}, so nothing was recorded.\n\n" +
-                    "Check the balance on this SIM and try again. If the money did leave, show the wallet SMS to the owner.\n\nLast reply: " + reply.ifBlank { "—" })
-                .setPositiveButton("OK", null).show()
-        }
-        watch = Watch(r.to, amount, System.currentTimeMillis()) { sms ->
-            h.removeCallbacks(timeout)
-            try { dlg.dismiss() } catch (_: Exception) {}
-            report(act, p, r, amount, sms, "USSD: $reply\n$steps")
-        }
-        h.postDelayed(timeout, 120_000L)
+        MaterialAlertDialogBuilder(act).setTitle("Rent payment not confirmed")
+            .setMessage("The operator reply did not match a supported payment confirmation. The money may still have been sent. Do not pay again; ask the owner to check the wallet and portal records.")
+            .setPositiveButton("OK") { _, _ -> act.refresh() }.show()
     }
 
-    private fun fail(act: MainActivity, reply: String) {
-        if (act.isFinishing) return
-        MaterialAlertDialogBuilder(act).setTitle("Rent not paid")
-            .setMessage("The wallet did not confirm the payment.\n\n" + reply.ifBlank { "No reply" } + "\n\nCheck your balance and try again.")
-            .setPositiveButton("OK", null).show()
-    }
-
-    /** The wallet said OK → tell the portal (it opens the company for a short time). */
-    private fun report(act: MainActivity, p: Prefs, r: Route, amount: Double, reply: String, steps: String) {
-        val ref = try { Regex(p.txidRegex).find(reply)?.let { m -> m.groupValues.getOrNull(1)?.ifBlank { null } ?: m.value } } catch (_: Exception) { null } ?: ""
+    private fun report(act: MainActivity, p: Prefs, tenant: String, token: String, deviceKey: String,
+                       serverUrl: String, r: Route, amount: Double, id: String) {
         exec.execute {
-            val res = try {
-                Api.post(p.serverUrl, JSONObject().put("action", "rentPaid").put("token", p.token).put("deviceKey", p.deviceKey).put("device", p.deviceId)
-                    .put("route", r.id).put("amount", amount).put("ref", ref).put("reply", (reply + "\n\n" + steps).take(800)))
-            } catch (e: Exception) { JSONObject().put("ok", false).put("message", e.message ?: "No internet") }
+            val sessionMatches = synchronized(SessionGuard) {
+                p.licenseTenant == tenant && p.token == token && p.deviceKey == deviceKey && p.serverUrl == serverUrl
+            }
+            val res = if (!sessionMatches) JSONObject().put("ok", false).put("message", "The phone session changed.")
+            else try {
+                Api.post(serverUrl, JSONObject(claimFields(token, deviceKey, p.deviceId, r.id, amount)))
+            } catch (e: java.io.IOException) { JSONObject().put("ok", false).put("message", "The portal response was not received.") }
+            val serverRef = res.opt("ref") as? String
+            val accepted = res.optBoolean("ok") && res.opt("opened") is Boolean &&
+                serverRef != null && serverRef.startsWith("APP-") && serverRef.length in 5..80
+            val recorded = RentAttempts.finish(act, tenant, id, if (accepted) "accepted" else "uncertain") && accepted
+            val error = res.optString("error")
+            val sessionReset = if (error == "auth" || error == "removed") synchronized(SessionGuard) {
+                if (p.token != token || p.deviceKey != deviceKey || p.licenseTenant != tenant) false
+                else {
+                    if (error == "removed") p.removePhone(res.optString("message", "This phone was removed in the portal."))
+                    else {
+                        p.phoneSessionInvalid = true
+                        if (WalletProtocol.ENABLED) p.walletTenantId = ""
+                        p.logout()
+                        p.deviceKey = ""
+                    }
+                    true
+                }
+            } else false
+            if (sessionReset) {
+                Notif.loginNeeded(act, phoneStopped = true)
+                act.runOnUiThread { (act.application as XirmoApp).showLoginIfNeeded() }
+            }
+            SyncManager.syncNow(act)
             act.runOnUiThread {
                 if (act.isFinishing) return@runOnUiThread
-                val ok = res.optBoolean("ok")
-                MaterialAlertDialogBuilder(act).setTitle(if (ok) "✅ Rent paid · $" + fmt(amount) else "Paid — portal not reached")
-                    .setMessage(if (ok) res.optString("message") + (res.optString("ref").let { if (it.isNotBlank()) "\n\nRef $it" else "" })
-                        else "The money was sent, but the portal could not be told (" + res.optString("message") + ").\nShow this to the owner:\n\n" + reply)
-                    .setPositiveButton("Done") { _, _ -> SyncManager.syncNow(act); act.refresh() }.show()
+                val message = if (recorded) {
+                    (if (res.optBoolean("opened")) "The portal temporarily opened the company." else "The portal did not temporarily open the company.") +
+                        "\n\n" + res.optString("message") + "\n\nThe owner must verify the payment."
+                } else {
+                    "The payment or portal claim is uncertain. Do not pay again. Ask the owner to check the wallet and portal records.\n\n" +
+                        res.optString("message", "The portal response was not received.")
+                }
+                MaterialAlertDialogBuilder(act).setTitle(if (recorded) "Rent claim sent" else "Rent needs owner review")
+                    .setMessage(message).setPositiveButton("Done") { _, _ -> act.refresh() }.show()
             }
         }
     }

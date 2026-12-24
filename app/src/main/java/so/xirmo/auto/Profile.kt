@@ -21,6 +21,10 @@ fun MainActivity.showCustomer(g: CustomerGroup) {
     val last = done.maxOfOrNull { it.created } ?: 0L
     val names = db.bundles().associateBy({ it.id }, { it.name })
     val fav = done.groupBy { it.bundleId }.maxByOrNull { it.value.size }
+    val activeBundles = db.bundles(true)
+    val lastBundle = done.maxByOrNull { it.created }?.bundleId?.let { id -> activeBundles.firstOrNull { it.id == id } }
+    val favBundle = fav?.key?.let { id -> activeBundles.firstOrNull { it.id == id } }
+    val quickBundle = lastBundle ?: favBundle
 
     val d = Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar)
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C.BG) }
@@ -64,7 +68,10 @@ fun MainActivity.showCustomer(g: CustomerGroup) {
     }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(4); marginEnd = dp(4) })
     act("📞 Call", false) { try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + g.dataPhone))) } catch (_: Exception) {} }
     act("💬 SMS", false) { try { startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + g.dataPhone))) } catch (_: Exception) {} }
-    act("➤ Send", true) { d.dismiss(); manualSend(fav?.key?.let { id -> db.bundles(true).firstOrNull { it.id == id } }, g.dataPhone) }
+    act(if (lastBundle != null) "↻ Repeat last" else "➤ Send", true) {
+        d.dismiss()
+        manualSend(quickBundle, g.dataPhone)
+    }
 
     val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, 0) }
     col.addView(stats)

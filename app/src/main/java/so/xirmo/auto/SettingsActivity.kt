@@ -1,7 +1,6 @@
 package so.xirmo.auto
 
 import android.content.Intent
-import android.net.Uri
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -34,15 +33,26 @@ class SettingsActivity : AppCompatActivity() {
     private var portalDotView: TextView? = null
     private var portalProgressView: ProgressBar? = null
     private var portalSyncButton: TextView? = null
-    private val backupWorker = Executors.newSingleThreadExecutor()
-    private val createBackupLauncher =
-        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-            if (uri != null) writeBackup(uri)
-        }
-    private val restoreBackupLauncher =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) readBackup(uri)
-        }
+    private val fileWorker = Executors.newSingleThreadExecutor()
+    private var logoOwner: ReceiptBranding.Owner? = null
+    private val logoLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val owner = logoOwner
+        logoOwner = null
+        if (uri != null && owner != null) {
+            fileWorker.execute {
+                try {
+                    ReceiptBranding.save(this, owner, uri)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this, L("Receipt logo saved"), Toast.LENGTH_SHORT).show()
+                            build()
+                        }
+                    }
+                } catch (e: IOException) { reportFileFailure("Could not save receipt logo", e) }
+                catch (e: SecurityException) { reportFileFailure("Could not save receipt logo", e) }
+            }
+        } else if (uri != null) Toast.makeText(this, L("Choose the logo again"), Toast.LENGTH_LONG).show()
+    }
     private val portalWatcher = object : Runnable {
         override fun run() {
             updatePortalSyncUi()
@@ -52,8 +62,16 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val account = savedInstanceState?.getString("logoAccount")
+        val company = savedInstanceState?.getString("logoCompany")
+        if (account != null && company != null) logoOwner = ReceiptBranding.Owner(account, company)
         C.init(this)
         build()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        logoOwner?.let { outState.putString("logoAccount", it.account); outState.putString("logoCompany", it.company) }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -70,80 +88,11 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        backupWorker.shutdown()
+        fileWorker.shutdown()
         super.onDestroy()
     }
 
-    private fun writeBackup(uri: Uri) {
-        backupWorker.execute {
-            try {
-                AppBackup.write(this@SettingsActivity, uri)
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        Toast.makeText(this, L("Backup saved"), Toast.LENGTH_LONG).show()
-                    }
-                }
-            } catch (e: AppBackup.BackupException) {
-                reportBackupFailure("Backup failed", e)
-            } catch (e: IOException) {
-                reportBackupFailure("Backup failed", e)
-            } catch (e: SecurityException) {
-                reportBackupFailure("Backup failed", e)
-            }
-        }
-    }
-
-    private fun readBackup(uri: Uri) {
-        backupWorker.execute {
-            try {
-                val snapshot = AppBackup.read(this@SettingsActivity, uri)
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) confirmRestore(snapshot)
-                }
-            } catch (e: AppBackup.BackupException) {
-                reportBackupFailure("Restore failed", e)
-            } catch (e: IOException) {
-                reportBackupFailure("Restore failed", e)
-            } catch (e: SecurityException) {
-                reportBackupFailure("Restore failed", e)
-            }
-        }
-    }
-
-    private fun confirmRestore(snapshot: AppBackup.Snapshot) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Replace app data?")
-            .setMessage(
-                "This will replace ${snapshot.customers.size} customers, ${snapshot.bundles.size} bundles, " +
-                    "and the included settings. Existing payment history and SMS are left untouched; " +
-                    "bundle definitions needed by that history are kept inactive, and conflicting bundle IDs stop the restore. " +
-                    "PINs and portal credentials are not in the backup. Automatic sending will be turned off " +
-                    "so you can verify your SIM PINs and setup before enabling it. The backup contains customer " +
-                    "phone numbers and should be kept private."
-            )
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Restore") { _, _ -> restoreBackup(snapshot) }
-            .show()
-    }
-
-    private fun restoreBackup(snapshot: AppBackup.Snapshot) {
-        backupWorker.execute {
-            try {
-                AppBackup.restore(this@SettingsActivity, snapshot)
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        C.init(this)
-                        Toast.makeText(this, L("Restore complete. Automatic sending is off."), Toast.LENGTH_LONG).show()
-                        recreate()
-                    }
-                }
-            } catch (e: AppBackup.BackupException) {
-                reportBackupFailure("Restore failed", e)
-            }
-        }
-    }
-
-    private fun reportBackupFailure(action: String, error: Exception) {
+    private fun reportFileFailure(action: String, error: Exception) {
         Log.e("SettingsActivity", action, error)
         runOnUiThread {
             if (!isFinishing && !isDestroyed) {
@@ -293,7 +242,46 @@ class SettingsActivity : AppCompatActivity() {
                 subColor = if (ok) C.MUTED else C.DANGER) { pinSheet { build() } }
         }
         val g1 = page.settingsGroup()
-        g1.settingsRow(R.drawable.ic_bolt, C.PRIMARY2, "Automatic sending", "Send when the amount matches a bundle", switch = p.autoEnabled,
+        g1.settingsRow(R.drawable.ic_company, C.INFO, "Receipt contact",
+            if (p.licenseName.isBlank() || p.userLogin.isBlank()) "Sign in and sync your company name first"
+            else "${p.licenseName} · ${p.receiptContact.ifBlank { "Not set" }}") {
+            if (p.licenseName.isBlank() || p.userLogin.isBlank()) {
+                Toast.makeText(this, L("Sign in and sync your company name before setting a receipt contact"), Toast.LENGTH_LONG).show()
+            } else {
+                val company = p.licenseName
+                val account = p.userLogin
+                val f = FormSheet(this, "Receipt contact", company, R.drawable.ic_company)
+                f.info("Customer-facing contact, saved on this phone for this company and account.", C.INFO)
+                val contact = f.field("Contact details", p.receiptContact, hint = "Phone, WhatsApp or email")
+                f.actions("Save", R.drawable.ic_check, onPrimary = {
+                    val value = contact.text.toString().trim()
+                    if (company != p.licenseName || account != p.userLogin) {
+                        f.error("The company or account changed. Reopen this setting."); false
+                    } else if (value.length > 100 || value.contains('\n')) {
+                        f.error("Use a single line of at most 100 characters"); false
+                    } else { p.receiptContact = value; build(); true }
+                })
+                f.show()
+            }
+            val owner = ReceiptBranding.owner(p)
+            g1.settingsRow(R.drawable.ic_company, C.PRIMARY, "Receipt logo",
+                if (owner == null) "Sign in and sync your company name first"
+                else if (ReceiptBranding.hasLogo(this, owner)) "Logo saved on this phone" else "No logo selected") {
+                if (owner == null) Toast.makeText(this, L("Sign in and sync your company name first"), Toast.LENGTH_LONG).show()
+                else {
+                    val dialog = MaterialAlertDialogBuilder(this).setTitle("Receipt logo")
+                        .setMessage("Choose an image you have permission to use. It stays on this phone and appears on shared receipts.")
+                        .setPositiveButton("Choose image") { _, _ -> logoOwner = owner; logoLauncher.launch(arrayOf("image/*")) }
+                        .setNegativeButton("Cancel", null)
+                    if (ReceiptBranding.hasLogo(this, owner)) dialog.setNeutralButton("Remove") { _, _ ->
+                        try { ReceiptBranding.remove(this, owner); build() }
+                        catch (e: IOException) { reportFileFailure("Could not remove receipt logo", e) }
+                    }
+                    dialog.show()
+                }
+            }
+        }
+        g1.settingsRow(R.drawable.ic_bolt, C.PRIMARY2, "Automatic sending", "Send the customer's first available bundle when fully paid", switch = p.autoEnabled,
             onSwitch = { _, c -> p.autoEnabled = c; Audit.log(p, "automatic", (if (c) "shid" else "dami") + " • settings")
                 if (c) QueueManager.kick(this); SyncManager.syncSoon(this); XirmoWidget.update(this) })
         val roles = listOf("both" to "Receives payments + sends bundles", "receive" to "Receives payments only (EVC SIM)", "send" to "Sends bundles only (data SIM)")
@@ -321,8 +309,6 @@ class SettingsActivity : AppCompatActivity() {
         // ---------- customers & security ----------
         page.settingsHeader("Customers & security")
         val g2 = page.settingsGroup()
-        g2.settingsRow(R.drawable.ic_people, C.SUCCESS, "Registered customers only", "Others go to Waiting", switch = p.onlyRegistered,
-            onSwitch = { _, c -> p.onlyRegistered = c; SyncManager.syncSoon(this) })
         g2.settingsRow(R.drawable.ic_lock, C.WARNING, "App lock", "Fingerprint, face or a 4-digit passcode", switch = p.appLock,
             onSwitch = { sw, c ->
                 if (!c) { p.appLock = false; return@settingsRow }
@@ -413,24 +399,8 @@ class SettingsActivity : AppCompatActivity() {
         g3.settingsRow(R.drawable.ic_download, C.MUTED, "Updates", value = Config.APP_VERSION) { Updater.check(this) }
         g3.settingsRow(R.drawable.ic_bolt, C.PRIMARY, "Auto update", "Installs new versions when the phone is idle", switch = p.autoUpdate,
             onSwitch = { _, c -> p.autoUpdate = c })
-        g3.settingsRow(R.drawable.ic_download, C.INFO, "Back up app data",
-            "Customers, bundles and settings — no payment or SMS history") {
-            MaterialAlertDialogBuilder(this)
-                .setTitle("Create a backup?")
-                .setMessage(
-                    "The file includes customer phone numbers, bundle settings and selected app preferences. " +
-                        "Payment history, SMS, PINs, passwords and portal credentials are excluded. Keep the backup file private."
-                )
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Choose location") { _, _ ->
-                    val stamp = DateFormat.format("yyyyMMdd-HHmm", System.currentTimeMillis())
-                    createBackupLauncher.launch("XirmoData-backup-$stamp.json")
-                }
-                .show()
-        }
-        g3.settingsRow(R.drawable.ic_history, C.WARNING, "Restore app data",
-            "Replace customers, bundles and included settings") {
-            restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+        g3.settingsRow(R.drawable.ic_phone_call, C.INFO, "Change phone / uninstall", "Check unsynced items before leaving this phone") {
+            PhoneMove.show(this)
         }
         g3.settingsRow(R.drawable.ic_wand, C.MUTED, "Advanced", "SMS senders, regex, USSD, test SMS") {
             startActivity(Intent(this, AdvancedSettingsActivity::class.java))
@@ -439,15 +409,12 @@ class SettingsActivity : AppCompatActivity() {
         page.text("Log out", 15f, bold = true, color = C.DANGER).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8))
             setOnClickListener {
-                MaterialAlertDialogBuilder(this@SettingsActivity).setTitle("Log out?")
-                    .setMessage(if (p.deviceKey.isNotBlank()) "This phone keeps sending bundles and reporting to the portal. Only the admin can stop it (Portal → Phones → Remove). Your PINs stay on this phone."
-                        else "Automatic sending (SMS → bundle) keeps working, but the phone won't sync with the portal until you sign in again. Your PINs stay on this phone.")
-                    .setPositiveButton("Log out") { _, _ ->
+                PhoneMove.show(this@SettingsActivity, logout = {
                         p.logout()
                         startActivity(Intent(this@SettingsActivity, LoginActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                         finish()
-                    }.setNegativeButton("Cancel", null).show()
+                })
             }
         }
         portalHandler.post(portalWatcher)

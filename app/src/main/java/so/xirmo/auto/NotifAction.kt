@@ -26,9 +26,18 @@ class NotifAction : BroadcastReceiver() {
             SEND -> {
                 val bId = i.getLongExtra("bundle", -1L)
                 val b = db.bundles(true).firstOrNull { it.id == bId }
-                val phone = SmsParser.normalizePhone(prefs, i.getStringExtra("phone").orEmpty())
-                if (b == null || phone.length < 7) {
+                val phone = SomaliPhone.normalize(i.getStringExtra("phone").orEmpty())
+                if (b == null) {
                     android.widget.Toast.makeText(ctx, L("Open the app to choose the bundle"), android.widget.Toast.LENGTH_LONG).show(); return
+                }
+                if (!SomaliPhone.isValid(phone)) {
+                    android.widget.Toast.makeText(ctx, L(SomaliPhone.ERROR), android.widget.Toast.LENGTH_LONG).show(); return
+                }
+                val customer = db.customerFor(SmsParser.normalizePhone(prefs, payer))
+                if (failedSend(t) || Incoming.underpaid(t.amount, customer?.priceOf(b) ?: b.price)) {
+                    Notif.payment(ctx, id)
+                    android.widget.Toast.makeText(ctx, L("Open the payment to review it before sending"), android.widget.Toast.LENGTH_LONG).show()
+                    return
                 }
                 db.update(id, Status.sendStatus(prefs), "Approved by dealer (notification)", b.id, phone)
                 Audit.log(prefs, "dir", "$payer $${fmt(t.amount)} → $phone (${b.name}) • notification")
