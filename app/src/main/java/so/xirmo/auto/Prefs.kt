@@ -248,6 +248,7 @@ class Prefs(ctx: Context) {
 
     private fun setCredential(key: String, value: String) = synchronized(authLock) {
         if ((secure.getString(key, "") ?: "") == value) return@synchronized
+        clearReceiptShop()
         val db = Db.get(app)
         db.setExpiryTenant("", "")
         db.expiryTransaction {
@@ -348,6 +349,52 @@ class Prefs(ctx: Context) {
         val values = sp.all
         return if (values["licTenantVerified"] == true && values["licAuth"] == binding)
             values["licTenant"] as? String ?: "" else ""
+    }
+
+    internal data class ReceiptShop(val tenantId: String, val name: String, val phone: String)
+
+    private fun clearReceiptShop() {
+        check(sp.edit().remove("receiptTenant").remove("receiptBinding")
+            .remove("receiptName").remove("receiptPhone").commit()) { "Could not clear receipt shop" }
+    }
+
+    internal fun receiptShop(): ReceiptShop? = synchronized(authLock) {
+        val binding = authBinding()
+        if (!loggedIn || sp.getString("receiptBinding", "") != binding) return@synchronized null
+        val tenant = sp.getString("receiptTenant", "").orEmpty()
+        val name = sp.getString("receiptName", null) ?: return@synchronized null
+        if (tenant.isBlank()) return@synchronized null
+        if (licenseBoundTo(binding) && licenseTenant != tenant) return@synchronized null
+        ReceiptShop(tenant, name, sp.getString("receiptPhone", "").orEmpty())
+    }
+
+    internal fun saveReceiptShop(response: org.json.JSONObject, binding: String) = synchronized(authLock) {
+        check(binding == authBinding()) { "The account changed during receipt shop update" }
+        if (!loggedIn) return@synchronized
+        val tenant = response.optString("tenantId", "")
+        val previous = sp.getString("receiptTenant", "").orEmpty()
+        if (previous.isNotBlank() && tenant.isNotBlank() && previous != tenant) clearReceiptShop()
+        if (!response.has("shop")) return@synchronized
+        require(tenant.isNotBlank()) { "Receipt shop response is missing tenantId" }
+        if (response.isNull("shop")) {
+            clearReceiptShop()
+            return@synchronized
+        }
+        val shop = response.getJSONObject("shop")
+        if (shop.optString("tenantId", "") != tenant) {
+            clearReceiptShop()
+            throw IllegalArgumentException("Receipt shop tenant does not match the session")
+        }
+        if (shop.opt("name") !is String || shop.opt("phone") !is String) {
+            clearReceiptShop()
+            throw IllegalArgumentException("Invalid receipt shop details")
+        }
+        val name = shop.getString("name")
+        val phone = shop.getString("phone")
+        check(sp.edit().putString("receiptTenant", tenant).putString("receiptBinding", binding)
+            .putString("receiptName", name).putString("receiptPhone", phone).commit()) {
+            "Could not save receipt shop"
+        }
     }
     internal fun markLicenseContact(boot: Int, elapsed: Long) {
         check(sp.edit().putInt("licContactBoot", boot).putLong("licContactElapsed", elapsed).commit()) {
@@ -563,6 +610,7 @@ class Prefs(ctx: Context) {
 
     /** The PERSON leaves; the phone keeps its key and keeps sending. */
     fun logout() = synchronized(authLock) {
+        clearReceiptShop()
         val bound = licenseBoundTo(authBinding())
         val oldKey = deviceKey
         token = ""; userName = ""; userRole = ""; sessionEnds = 0L

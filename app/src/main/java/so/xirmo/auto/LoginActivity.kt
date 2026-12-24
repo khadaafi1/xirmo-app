@@ -153,6 +153,7 @@ class LoginActivity : AppCompatActivity() {
             io.execute {
                 var portalReached = false
                 val result: String? = try {
+                    val previousBinding = prefs.authBinding()
                     val res = Api.post(url, JSONObject()
                         .put("action", "login").put("username", u).put("password", p).put("device", prefs.deviceId).put("dk", 1)
                         .put("model", android.os.Build.MODEL ?: "").put("hw", prefs.hw))
@@ -169,6 +170,7 @@ class LoginActivity : AppCompatActivity() {
                         License.save(prefs, res.optJSONObject("license"), res.optLong("serverTime"), true)
                         val key = res.optString("deviceKey")
                         if (key.isNotBlank()) prefs.deviceKey = key
+                        prefs.saveReceiptShop(res, prefs.authBinding())
                         prefs.removedMsg = ""
                         val ends = res.optLong("sessionEnds")
                         prefs.sessionEnds = if (ends > 0) ends - prefs.serverOffset else 0L
@@ -176,7 +178,13 @@ class LoginActivity : AppCompatActivity() {
                         SettingsBackup.restore(prefs, res.optJSONObject("settings"))   // dib-u-rakibid: settings-kii hore
                         try { History.restore(this, prefs) } catch (_: Exception) {}       // dib-u-rakibid: payments of the last 30 days
                         null
-                    } else res.optString("message", "Login-ku wuu fashilmay")
+                    } else {
+                        if (res.optString("error") == "license" && prefs.authBinding() == previousBinding &&
+                            (prefs.receiptShop()?.tenantId ?: prefs.boundTenant(previousBinding)) == res.optString("tenantId")) {
+                            prefs.saveReceiptShop(res, previousBinding)
+                        }
+                        res.optString("message", "Login-ku wuu fashilmay")
+                    }
                 } catch (e: Exception) {
                     e.message ?: "Can't reach internet or portal"
                 }

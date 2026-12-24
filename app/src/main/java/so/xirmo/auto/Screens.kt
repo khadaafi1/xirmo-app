@@ -858,6 +858,11 @@ fun MainActivity.txnRow(
         if (d > 0.004) right.text("−$" + fmt(Math.round(d * 100) / 100.0) + " discount", 11.5f, bold = true, color = C.SUCCESS).gravity = Gravity.END
     }
     right.pill(label, color)
+    right.text("Share receipt", 12f, bold = true, color = C.PRIMARY).apply {
+        gravity = Gravity.END
+        setPadding(dp(8), dp(8), 0, dp(8))
+        setOnClickListener { Receipt.share(this@txnRow, t.id) }
+    }
 }
 
 // ===================== Waiting list & Taariikhda =====================

@@ -166,6 +166,7 @@ object SyncManager {
                 // Kiradu way dhacday → app-ku wuu xirmayaa (sync-ku wuu sii socdaa si loo ogaado cusboonaysiinta)
                 License.saveSync(prefs, res.optJSONObject("license"), res.optLong("serverTime"), false,
                     res.optString("message"), res.optString("tenantId"), receivedElapsed, responseBoot, requestElapsed, sentBinding)
+                prefs.saveReceiptShop(res, sentBinding)
                 processExpiryReply(app, db, sentTenant, commandReports, res)
                 db.retryRejectedExpiryReports(prefs.licenseTenant, prefs.loginAt)
                 Announce.save(app, res.optJSONArray("announcements"))
@@ -194,6 +195,7 @@ object SyncManager {
         if (txns.isNotEmpty()) prefs.lastPushAt = txns.last().updated
         License.saveSync(prefs, res.optJSONObject("license"), res.optLong("serverTime"), true,
             "", res.optString("tenantId"), receivedElapsed, responseBoot, requestElapsed, sentBinding)
+        prefs.saveReceiptShop(res, sentBinding)
         processExpiryReply(app, db, sentTenant, commandReports, res)
         db.retryRejectedExpiryReports(prefs.licenseTenant, prefs.loginAt)
         if (res.has("rentPay")) prefs.rentPayJson = res.optJSONObject("rentPay")?.toString() ?: ""
