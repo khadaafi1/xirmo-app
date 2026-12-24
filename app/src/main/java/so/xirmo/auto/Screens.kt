@@ -813,22 +813,6 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         }
     }
 
-    // --- Dhaqdhaqaaqii ugu dambeeyay ---
-    col.sectionTitle("Recent activity")
-    val recent = db.txns(null, 5)
-    val rc = col.card()
-    if (recent.isEmpty()) {
-        rc.text("Nothing recorded yet. When a customer pays, it will show up here.", 14f, color = C.MUTED)
-    } else {
-        val names = db.bundles().associateBy({ it.id }, { it.name })
-        recent.forEachIndexed { i, t ->
-            if (i > 0) rc.divider()
-            txnRow(rc, t, names, showNote = false) {
-                if (t.status == Status.WAITING) decide(t) else details(t, names)
-            }
-        }
-        rc.button("View all", outlined = true) { selectTab(R.id.nav_history) }
-    }
 }
 
 /** Saf hal dhaqdhaqaaq ah: icon status, number, xirmo, waqti, lacag. */
