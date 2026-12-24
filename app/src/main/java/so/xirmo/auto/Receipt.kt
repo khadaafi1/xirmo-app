@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -13,10 +14,16 @@ import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.appcompat.app.AlertDialog
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -113,15 +120,20 @@ internal object Receipt {
         return container
     }
 
-    internal fun shareIntent(context: Context, txn: Txn, shop: Prefs.ReceiptShop?, bundle: String): Intent {
+    private fun render(context: Context, txn: Txn, shop: Prefs.ReceiptShop?, bundle: String): Bitmap {
         val container = content(context, txn, shop, bundle)
         val width = 1000
         container.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         container.layout(0, 0, width, container.measuredHeight)
         val bitmap = Bitmap.createBitmap(width, container.measuredHeight, Bitmap.Config.ARGB_8888)
+        container.draw(Canvas(bitmap))
+        return bitmap
+    }
+
+    internal fun shareIntent(context: Context, txn: Txn, shop: Prefs.ReceiptShop?, bundle: String): Intent {
+        val bitmap = render(context, txn, shop, bundle)
         try {
-            container.draw(Canvas(bitmap))
             val directory = File(context.cacheDir, "receipts")
             check(directory.isDirectory || directory.mkdirs()) { "Could not create receipt folder" }
             val file = File.createTempFile("receipt-", ".png", directory)
@@ -138,19 +150,86 @@ internal object Receipt {
         }
     }
 
-    fun share(activity: MainActivity, txnId: Long) {
+    internal fun preview(activity: MainActivity, txnId: Long): AlertDialog? {
         val txn = Db.get(activity).txn(txnId)
         if (txn == null) {
             Toast.makeText(activity, "Transaction not found", Toast.LENGTH_LONG).show()
-            return
+            return null
         }
-        val shop = Prefs(activity).receiptShop()
+        val prefs = Prefs(activity)
+        if (!prefs.loggedIn) {
+            Toast.makeText(activity, "Sign in to view the receipt.", Toast.LENGTH_LONG).show()
+            return null
+        }
+        val binding = prefs.authBinding()
+        val shop = prefs.receiptShop()
         val bundle = txn.bundleId?.let { Db.get(activity).bundle(it)?.name }.orEmpty()
+        val bitmap = try {
+            render(activity, txn, shop, bundle)
+        } catch (e: IllegalArgumentException) {
+            Toast.makeText(activity, "Could not create receipt: ${e.message}", Toast.LENGTH_LONG).show()
+            return null
+        } catch (e: IllegalStateException) {
+            Toast.makeText(activity, "Could not create receipt: ${e.message}", Toast.LENGTH_LONG).show()
+            return null
+        }
+        val image = ImageView(activity).apply {
+            tag = "receipt_preview_image"
+            adjustViewBounds = true
+            setImageBitmap(bitmap)
+            contentDescription = "Receipt preview"
+        }
+        val scroll = ScrollView(activity).apply { addView(image) }
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle("Receipt preview")
+            .setView(scroll)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Share") { _, _ ->
+                val current = Db.get(activity).txn(txnId)
+                val currentBundle = current?.bundleId?.let { Db.get(activity).bundle(it)?.name }.orEmpty()
+                if (!prefs.loggedIn || prefs.authBinding() != binding || prefs.receiptShop() != shop ||
+                    current != txn || currentBundle != bundle) {
+                    Toast.makeText(activity, "Receipt details changed. Open the receipt again to review.", Toast.LENGTH_LONG).show()
+                } else {
+                    openShare(activity, txn, shop, bundle)
+                }
+            }
+            .create()
+        val settings = activity.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key in setOf("receiptTenant", "receiptBinding", "receiptName", "receiptPhone", "licTenant", "licAuth")) {
+                if (dialog.isShowing) {
+                    dialog.dismiss()
+                    Toast.makeText(activity, "Shop details changed. Open the receipt again to review.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) dialog.dismiss()
+        }
+        dialog.setOnDismissListener {
+            settings.unregisterOnSharedPreferenceChangeListener(listener)
+            activity.lifecycle.removeObserver(observer)
+            image.setImageDrawable(null)
+        }
+        settings.registerOnSharedPreferenceChangeListener(listener)
+        activity.lifecycle.addObserver(observer)
+        dialog.show()
+        return dialog
+    }
+
+    fun share(activity: MainActivity, txnId: Long) {
+        preview(activity, txnId)
+    }
+
+    private fun openShare(activity: MainActivity, txn: Txn, shop: Prefs.ReceiptShop?, bundle: String) {
         try {
             activity.startActivity(Intent.createChooser(shareIntent(activity, txn, shop, bundle), "Share receipt"))
         } catch (e: IOException) {
             Toast.makeText(activity, "Could not create receipt: ${e.message}", Toast.LENGTH_LONG).show()
         } catch (e: IllegalStateException) {
+            Toast.makeText(activity, "Could not create receipt: ${e.message}", Toast.LENGTH_LONG).show()
+        } catch (e: IllegalArgumentException) {
             Toast.makeText(activity, "Could not create receipt: ${e.message}", Toast.LENGTH_LONG).show()
         } catch (e: ActivityNotFoundException) {
             Toast.makeText(activity, "No app available to share the receipt", Toast.LENGTH_LONG).show()
