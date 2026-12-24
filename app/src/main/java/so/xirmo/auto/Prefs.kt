@@ -349,6 +349,14 @@ class Prefs(ctx: Context) {
         return if (values["licTenantVerified"] == true && values["licAuth"] == binding)
             values["licTenant"] as? String ?: "" else ""
     }
+    internal fun whatsappContact(): String {
+        val values = sp.all
+        val tenant = values["licTenant"] as? String ?: ""
+        return if (tenant.isNotBlank() && values["licTenantVerified"] == true &&
+            values["licAuth"] == authBinding() && values["whatsappTenant"] == tenant)
+            values["whatsappContact"] as? String ?: "" else ""
+    }
+
     internal fun markLicenseContact(boot: Int, elapsed: Long) {
         check(sp.edit().putInt("licContactBoot", boot).putLong("licContactElapsed", elapsed).commit()) {
             "Could not save portal contact"
@@ -358,7 +366,7 @@ class Prefs(ctx: Context) {
     internal fun saveLicenseSnapshot(
         expires: Long, blocked: Boolean, message: String, name: String, contact: String,
         grace: Int, offset: Long, clock: String, tenant: String, lastExpires: Long, tenantVerified: Boolean,
-        authBinding: String
+        authBinding: String, whatsappTenant: String? = null, whatsappContact: String? = null
     ) {
         check(sp.edit()
             .putLong("licExp", expires).putBoolean("licBlocked", blocked)
@@ -367,6 +375,12 @@ class Prefs(ctx: Context) {
             .putString("licTenant", tenant).putLong("licLastExpires", lastExpires)
             .putBoolean("licTenantVerified", tenantVerified)
             .putString("licAuth", authBinding)
+            .apply {
+                if (whatsappTenant != null) {
+                    putString("whatsappTenant", whatsappTenant)
+                    putString("whatsappContact", whatsappContact)
+                }
+            }
             .commit()) { "Could not save license state" }
     }
 
