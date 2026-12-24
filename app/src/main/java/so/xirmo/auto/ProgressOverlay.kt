@@ -44,9 +44,9 @@ class ProgressOverlay(private val svc: AccessibilityService) {
         val locked = isDeviceLocked()
         val card = LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(18))
+            setPadding(dp(14), dp(14), dp(14), dp(12))
             background = GradientDrawable().apply {
-                cornerRadius = dp(28).toFloat()
+                cornerRadius = dp(20).toFloat()
                 setColor(C.CARD)
                 setStroke(dp(1), C.BORDER)
             }
@@ -64,13 +64,13 @@ class ProgressOverlay(private val svc: AccessibilityService) {
             isIndeterminate = true
             indeterminateTintList = ColorStateList.valueOf(C.WHITE)
         }
-        icon.addView(sp, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
+        icon.addView(sp, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
         val mk = TextView(svc).apply {
             textSize = 25f; visibility = View.GONE; gravity = Gravity.CENTER
             setTextColor(C.WHITE)
         }
         icon.addView(mk, FrameLayout.LayoutParams(-1, -1))
-        top.addView(icon, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(14) })
+        top.addView(icon, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) })
         val col = LinearLayout(svc).apply { orientation = LinearLayout.VERTICAL }
         top.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         col.addView(TextView(svc).apply {
@@ -83,7 +83,7 @@ class ProgressOverlay(private val svc: AccessibilityService) {
                 "refund" -> L("Refunding money…")
                 else -> L("Sending the bundle…")
             }
-            textSize = 19f; setTextColor(C.TEXT); setTypeface(typeface, Typeface.BOLD)
+            textSize = 16f; setTextColor(C.TEXT); setTypeface(typeface, Typeface.BOLD)
             maxLines = 2
         }
         col.addView(t)
@@ -98,18 +98,18 @@ class ProgressOverlay(private val svc: AccessibilityService) {
         val st = TextView(svc).apply {
             text = if (job.silent) L("Silent USSD — waiting for the reply") else L("Dialing USSD…")
             textSize = 14f; setTextColor(C.TEXT); setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
                 setColor(alpha(C.PRIMARY, if (C.dark) 48 else 18))
                 setStroke(dp(1), alpha(C.PRIMARY, 64))
             }
         }
-        card.addView(st, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+        card.addView(st, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         val bottom = LinearLayout(svc).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(16), 0, 0)
+            setPadding(0, dp(8), 0, 0)
         }
         card.addView(bottom, LinearLayout.LayoutParams(-1, -2))
         bottom.addView(TextView(svc).apply {
@@ -120,6 +120,7 @@ class ProgressOverlay(private val svc: AccessibilityService) {
             text = L("Cancel")
             textSize = 14f; setTypeface(typeface, Typeface.BOLD); setTextColor(C.DANGER)
             gravity = Gravity.CENTER
+            minHeight = dp(48)
             setPadding(dp(18), dp(10), dp(18), dp(10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(22).toFloat()
@@ -136,8 +137,9 @@ class ProgressOverlay(private val svc: AccessibilityService) {
 
         val wrap = LinearLayout(svc).apply {
             gravity = Gravity.CENTER
-            setPadding(dp(20), dp(20), dp(20), dp(20))
-            addView(card, LinearLayout.LayoutParams(-1, -2))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            val width = minOf(dp(320), (svc.resources.displayMetrics.widthPixels - dp(16)).coerceAtLeast(1))
+            addView(card, LinearLayout.LayoutParams(width, -2))
         }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
