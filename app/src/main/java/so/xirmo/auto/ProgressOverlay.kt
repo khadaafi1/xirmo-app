@@ -44,9 +44,9 @@ class ProgressOverlay(private val svc: AccessibilityService) {
         val locked = isDeviceLocked()
         val card = LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(12))
+            setPadding(dp(16), dp(16), dp(16), dp(12))
             background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
+                cornerRadius = dp(22).toFloat()
                 setColor(C.CARD)
                 setStroke(dp(1), C.BORDER)
             }
@@ -57,16 +57,16 @@ class ProgressOverlay(private val svc: AccessibilityService) {
         val icon = FrameLayout(svc).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(C.PRIMARY)
+                setColor(alpha(C.PRIMARY, if (C.dark) 55 else 24))
             }
         }
         val sp = ProgressBar(svc).apply {
             isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(C.WHITE)
+            indeterminateTintList = ColorStateList.valueOf(C.PRIMARY)
         }
         icon.addView(sp, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
         val mk = TextView(svc).apply {
-            textSize = 25f; visibility = View.GONE; gravity = Gravity.CENTER
+            textSize = 22f; visibility = View.GONE; gravity = Gravity.CENTER
             setTextColor(C.WHITE)
         }
         icon.addView(mk, FrameLayout.LayoutParams(-1, -1))
@@ -75,7 +75,7 @@ class ProgressOverlay(private val svc: AccessibilityService) {
         top.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         col.addView(TextView(svc).apply {
             text = L("USSD SESSION")
-            textSize = 10.5f; letterSpacing = 0.12f
+            textSize = 10f; letterSpacing = 0.1f
             setTextColor(C.PRIMARY); setTypeface(typeface, Typeface.BOLD)
         })
         val t = TextView(svc).apply {
@@ -92,17 +92,16 @@ class ProgressOverlay(private val svc: AccessibilityService) {
                 listOf(operator, job.title).filter { it.isNotBlank() }.joinToString("  •  ")
                     .ifBlank { if (job.kind == "refund") L("Refund") else L("Bundle send") }
             }
-            textSize = 13f; setTextColor(C.MUTED)
+            textSize = 12.5f; setTextColor(C.MUTED)
             maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
         })
         val st = TextView(svc).apply {
             text = if (job.silent) L("Silent USSD — waiting for the reply") else L("Dialing USSD…")
-            textSize = 14f; setTextColor(C.TEXT); setTypeface(typeface, Typeface.BOLD)
+            textSize = 13.5f; setTextColor(C.TEXT); setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(alpha(C.PRIMARY, if (C.dark) 48 else 18))
-                setStroke(dp(1), alpha(C.PRIMARY, 64))
+                cornerRadius = dp(12).toFloat()
+                setColor(alpha(C.PRIMARY, if (C.dark) 36 else 12))
             }
         }
         card.addView(st, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
