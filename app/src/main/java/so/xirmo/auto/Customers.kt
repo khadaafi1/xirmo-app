@@ -296,7 +296,9 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
         payGroup.addView(com.google.android.material.chip.Chip(this).apply {
             text = L("＋ other number"); setTextColor(C.PRIMARY)
             setOnClickListener {
-                val inp = android.widget.EditText(this@editCustomer).apply { inputType = InputType.TYPE_CLASS_PHONE; hint = L("615xxxxxx (EVC, eDahab…)") }
+                val inp = android.widget.EditText(this@editCustomer).apply {
+                    inputType = InputType.TYPE_CLASS_PHONE; wrapPhoneNumber(); hint = L("615xxxxxx (EVC, eDahab…)")
+                }
                 val box = LinearLayout(this@editCustomer).apply { setPadding(dp(22), dp(6), dp(22), 0); addView(inp, LinearLayout.LayoutParams(MATCH, WRAP)) }
                 MaterialAlertDialogBuilder(this@editCustomer).setTitle(L("Number they pay from")).setView(box)
                     .setPositiveButton(L("Add")) { _, _ ->

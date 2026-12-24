@@ -241,10 +241,16 @@ fun LinearLayout.input(
     val et = TextInputEditText(til.context).apply {
         setText(value)
         inputType = type
+        if (type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_PHONE) wrapPhoneNumber()
     }
     til.addView(et)
     addView(til)
     return et
+}
+
+fun EditText.wrapPhoneNumber() {
+    setSingleLine(false)
+    setHorizontallyScrolling(false)
 }
 
 fun Context.dp(v: Float) = v * resources.displayMetrics.density

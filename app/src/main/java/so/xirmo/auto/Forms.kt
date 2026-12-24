@@ -88,7 +88,10 @@ class FormSheet(private val act: Activity, title: String, subtitle: String = "",
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = act.dp(10) }
         }
-        val et = TextInputEditText(til.context).apply { setText(value); inputType = type; textSize = 16f }
+        val et = TextInputEditText(til.context).apply {
+            setText(value); inputType = type; textSize = 16f
+            if (type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_PHONE) wrapPhoneNumber()
+        }
         til.addView(et)
         body.addView(til)
         return et
