@@ -8,8 +8,12 @@ object UssdErrors {
 
     data class Reason(val kind: String, val text: String, val notSent: Boolean)
 
-    private val explicitLowBalance = Regex(
-        "(?i)(insufficient|not enough|kuguma\\s+filna|kuma\\s+filna|haraag.{0,25}yar|low balance|lacag.{0,20}(kuma|ma)\\s+filna|balance.{0,15}(low|insufficient))"
+    private const val BALANCE_WORD = """(?:\b(?:balance|funds|credits?|money)\b|\b(?:lacag|haraag)\w*)"""
+    private const val NOT_ENOUGH = """\b(?:insufficient|not\s+enough|kuguma\s+filna|kuma\s+filna)\b"""
+    private val lowBalanceReply = Regex(
+        """(?is)(?:$BALANCE_WORD.{0,25}$NOT_ENOUGH|$NOT_ENOUGH.{0,25}$BALANCE_WORD|""" +
+            """\bharaag\w*.{0,25}\byar\b|\blacag\w*.{0,25}\b(?:kuma|ma)\s+filna\b|""" +
+            """\bbalance\b.{0,25}\blow\b|\blow\b.{0,25}\bbalance\b)"""
     )
 
     private val rules: List<Triple<String, Regex, Pair<String, Boolean>>> = listOf(
@@ -22,7 +26,7 @@ object UssdErrors {
             "🔑 Wrong PIN — fix the PIN in the app Settings. Sending stopped so the account doesn't get locked." to true),
         Triple("blocked", Regex("(?i)(blocked|locked|xiran|la xiray|suspended|la hakiyay)"),
             "⛔ The account/SIM is blocked — contact the operator." to true),
-        Triple("balance", Regex("(?i)(insufficient|not enough|ku filna|kuma filna|kuguma\\s+filna|haraag.{0,25}(yar|ku fil)|low balance|lacag.{0,20}(kuma|ma) filna|balance.{0,15}(low|insufficient))"),
+        Triple("balance", Regex("(?i)(insufficient|not enough|ku filna|kuma filna|haraag.{0,25}(yar|ku fil)|low balance|lacag.{0,20}(kuma|ma) filna|balance.{0,15}(low|insufficient))"),
             "💰 Not enough balance — top up the SIM, then resend." to true),
         Triple("mmi", Regex("(?i)(invalid mmi|connection problem|mmi code|unknown application|ussd code.{0,10}(invalid|unknown))"),
             "📵 The phone rejected the USSD code — the code is wrong (* … #), or the SIM has no network / the wrong SIM was chosen." to true),
@@ -50,7 +54,7 @@ object UssdErrors {
     }
 
     fun lowBalance(message: String): Reason? {
-        if (!explicitLowBalance.containsMatchIn(message)) return null
+        if (!lowBalanceReply.containsMatchIn(message)) return null
         val (_, _, value) = rules.first { it.first == "balance" }
         return Reason("balance", value.first, value.second)
     }

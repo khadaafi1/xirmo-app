@@ -311,7 +311,7 @@ object QueueManager {
             timeoutTask?.let { main.removeCallbacks(it) }
             timeoutTask = null
 
-            val lowBalance = if (job.kind != "balance") UssdErrors.lowBalance(message) else null
+            val lowBalance = if (job.kind == "send" || job.kind == "refund") UssdErrors.lowBalance(message) else null
             var success = success && lowBalance == null
             if (!success && lowBalance == null && job.kind == "send") {
                 val ph = Db.get(app).txn(job.txnId)?.phone.orEmpty()
@@ -328,7 +328,7 @@ object QueueManager {
                     job.log.contains("▸") || job.silent) success = true
             }
             if (job.kind == "rent") {
-                val why0 = lowBalance ?: UssdErrors.explain(message)
+                val why0 = UssdErrors.explain(message)
                 val bad = why0 != null || message.isBlank() || message.hasAny("Timed out", "Not dialed", "Silent USSD failed", "Cancelled by dealer")
                 val ok = success || (!bad && (job.log.contains("▸") || job.silent))
                 UssdService.instance?.hideProgress(ok, if (ok) null else (why0?.text ?: "Not confirmed"))
