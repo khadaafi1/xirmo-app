@@ -77,6 +77,7 @@ class MainActivity : AppCompatActivity() {
     var waitSelect = false
     val waitPicked = mutableSetOf<Long>()
     var justAddedAt = 0L
+    internal var refreshCustomersInPlace: (() -> Boolean)? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -400,10 +401,14 @@ class MainActivity : AppCompatActivity() {
         applyScreenBackground()
         val keepY = if (tab == lastTab) scroll.scrollY else 0
         lastTab = tab
-        scroll.removeAllViews()
 
         val prefs = Prefs(this)
         val lic = License.state(prefs)
+        if (lic == License.State.OK && tab == R.id.nav_customers && refreshCustomersInPlace?.invoke() == true) {
+            updateWaitingNavigation()
+            return
+        }
+        scroll.removeAllViews()
         if (lic != License.State.OK) {      // 🔒 kirada ama internet
             nav.visibility = android.view.View.GONE
             findViewById<View>(R.id.navWrap).visibility = View.GONE
@@ -453,12 +458,7 @@ class MainActivity : AppCompatActivity() {
             else -> buildDashboard(col)
         }
 
-        val waiting = Db.get(this).count(Status.WAITING)
-        nav.getOrCreateBadge(R.id.nav_waiting).apply {
-            isVisible = waiting > 0
-            number = waiting
-        }
-        drawTileNav(waiting)
+        updateWaitingNavigation()
         sv.post { sv.scrollTo(0, keepY) }
         // 2.0: offer the new unlock (fingerprint / face / passcode) once
         val sp = getSharedPreferences("ui2", MODE_PRIVATE)
@@ -470,6 +470,15 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton(L("Turn on")) { _, _ -> AppLock.confirmEnable(this) { ok -> if (ok) { prefs.appLock = true; refresh() } } }
                 .setNegativeButton(L("Not now"), null).show()
         }
+    }
+
+    private fun updateWaitingNavigation() {
+        val waiting = Db.get(this).count(Status.WAITING)
+        nav.getOrCreateBadge(R.id.nav_waiting).apply {
+            isVisible = waiting > 0
+            number = waiting
+        }
+        drawTileNav(waiting)
     }
 
     private fun lockScreen(prefs: Prefs, s: License.State) {
