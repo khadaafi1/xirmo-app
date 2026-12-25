@@ -217,9 +217,44 @@ fun MainActivity.buildCustomers(col: LinearLayout) {
     col.text("", 60f)
 }
 
-private fun splitPhones(prefs: Prefs, s: String): List<String> =
-    s.split(',', ';', '\n', ' ', '/').map { SmsParser.normalizePhone(prefs, it.trim()) }
+internal fun cleanPhone(prefs: Prefs, raw: String): String {
+    val digits = buildString {
+        raw.forEach { ch ->
+            val digit = Character.digit(ch, 10)
+            if (digit >= 0) append(('0'.code + digit).toChar())
+        }
+    }
+    return SmsParser.normalizePhone(prefs, digits)
+}
+
+internal fun splitPhones(prefs: Prefs, s: String): List<String> =
+    s.split(',', ';', '\n', '/').map { cleanPhone(prefs, it) }
         .filter { it.length >= 7 }.distinct()
+
+internal fun android.widget.EditText.cleanCustomerPhoneOnPaste(prefs: Prefs, multiple: Boolean = false) {
+    keyListener = android.text.method.TextKeyListener.getInstance()
+    setRawInputType(InputType.TYPE_CLASS_PHONE)
+    var changedByPaste = false
+    var cleaning = false
+    addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+            if (!cleaning && count > 1) changedByPaste = true
+        }
+        override fun afterTextChanged(s: android.text.Editable?) {
+            if (!changedByPaste || cleaning || s == null) return
+            changedByPaste = false
+            val raw = s.toString()
+            val cleaned = if (multiple) raw.split(',', ';', '\n', '/')
+                .joinToString(", ") { cleanPhone(prefs, it) } else cleanPhone(prefs, raw)
+            if (raw != cleaned) {
+                cleaning = true
+                s.replace(0, s.length, cleaned)
+                cleaning = false
+            }
+        }
+    })
+}
 
 internal fun customerOperatorWarning(bundleOperators: List<String>, numberOperator: String?): String? {
     val operators = bundleOperators.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
@@ -264,14 +299,15 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
 
     step(1, "Data number", "— bundles go here")
     val data = f.field("Data number", g?.dataPhone ?: "", InputType.TYPE_CLASS_PHONE, "71xxxxxxx", R.drawable.ic_send)
+    data.cleanCustomerPhoneOnPaste(prefs)
     val opTag = f.info("", C.MUTED).apply { visibility = android.view.View.GONE; textSize = 12.5f }
     val opWarning = f.info("", C.WARNING).apply { visibility = android.view.View.GONE; textSize = 12.5f }
     val activeOperators = bundles.filter { it.active }.map { it.operator }
     fun showOp() {
-        val op = Operators.of(prefs, SmsParser.normalizePhone(prefs, data.text.toString()))
+        val op = Operators.of(prefs, cleanPhone(prefs, data.text.toString()))
         opTag.visibility = if (op != null) android.view.View.VISIBLE else android.view.View.GONE
         if (op != null) { opTag.text = L("📶 $op number"); opTag.setTextColor(OpLogo.color(prefs, op)) }
-        val warning = customerOperatorWarning(activeOperators, Operators.of(prefs, data.text.toString()))
+        val warning = customerOperatorWarning(activeOperators, Operators.of(prefs, cleanPhone(prefs, data.text.toString())))
         opWarning.visibility = if (warning == null) android.view.View.GONE else android.view.View.VISIBLE
         if (warning != null) opWarning.text = L(warning)
     }
@@ -298,6 +334,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
             setOnClickListener {
                 val inp = android.widget.EditText(this@editCustomer).apply {
                     inputType = InputType.TYPE_CLASS_PHONE; wrapPhoneNumber(); hint = L("615xxxxxx (EVC, eDahab…)")
+                    cleanCustomerPhoneOnPaste(prefs, multiple = true)
                 }
                 val box = LinearLayout(this@editCustomer).apply { setPadding(dp(22), dp(6), dp(22), 0); addView(inp, LinearLayout.LayoutParams(MATCH, WRAP)) }
                 MaterialAlertDialogBuilder(this@editCustomer).setTitle(L("Number they pay from")).setView(box)
@@ -421,7 +458,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     // the data number's operator picks the bundle tab by itself
     data.addTextChangedListener(object : android.text.TextWatcher {
         override fun afterTextChanged(e: android.text.Editable?) {
-            val op = Operators.of(prefs, SmsParser.normalizePhone(prefs, data.text.toString())) ?: return
+            val op = Operators.of(prefs, cleanPhone(prefs, data.text.toString())) ?: return
             val t2 = ops.firstOrNull { it.equals(op, true) } ?: return
             if (t2 != tab) { tab = t2; render() }
         }
@@ -460,7 +497,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     }
 
     f.actions("Save customer", R.drawable.ic_check, onPrimary = {
-        val dp0 = SmsParser.normalizePhone(prefs, data.text.toString().trim())
+        val dp0 = cleanPhone(prefs, data.text.toString())
         val payers = (pays + dp0).filter { it.length >= 7 }.distinct()
         val clash = payers.mapNotNull { p -> db.customerFor(p)?.takeIf { it.key != g?.key }?.let { p to it } }.firstOrNull()
         when {
