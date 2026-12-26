@@ -69,8 +69,8 @@ class PackagesAndRegTest {
         for (i in 1..40) { if (done()) return; s.onActivity { find(start).lastOrNull()?.performClick() }; Thread.sleep(250) }
         assertTrue("no result after tapping $start", done())
     }
-    private fun paid(n: Int, from: String): Txn {
-        val r = Incoming.handle(context, prefs.senderList().first(), "Waxaad $0.50 ka heshay $from, pkg-sms-$n Haraagaagu waa $5.")
+    private fun paid(n: Int, from: String, amount: String = "0.50"): Txn {
+        val r = Incoming.handle(context, prefs.senderList().first(), "Waxaad $$amount ka heshay $from, pkg-sms-$n Haraagaagu waa $5.")
         return db.txns(null, 50).firstOrNull { it.txid == "pkg-sms-$n" } ?: throw AssertionError(r)
     }
     /** Also adds a second $0.50 bundle, so only the package can decide between them. */
@@ -237,5 +237,47 @@ class PackagesAndRegTest {
             s.onActivity { it.registerCustomer(payer, data, null) }
             assertEquals("", ops().last().getString("name"))
         }
+    }
+
+    // ---------- an amount that is not in the customer's package ----------
+
+    private fun saved(onPackage: Boolean) {
+        packages(); bundle("Pkg Test Outside", 0.25)
+        db.saveCustomerGroup(null, listOf(payer, data).map { Customer(it, data, "Test", small, "pkg-c", "active", listOf(small, big)) })
+        if (onPackage) Packages.set(prefs, "pkg-c", Packages.all(prefs).single())
+    }
+    private fun staysInWaiting(t: Txn) {
+        assertEquals(t.note, Status.WAITING, t.status); assertTrue(t.note, t.note.contains("is not in this customer's package (Tanaad)"))
+        repeat(3) { Incoming.recheckUnregistered(context); Incoming.recheckLocked(context) }     // what every sync does
+        assertEquals("a sync never releases or changes it", t, db.txn(t.id))
+    }
+
+    @Test fun packageCustomerWithAnotherAmountWaitsForTheShop() {
+        saved(onPackage = true)
+        for ((n, amount, id) in listOf(Triple(1, "0.50", small), Triple(2, "1.00", big))) {
+            val t = paid(n, payer, amount); assertEquals(t.note, Status.FORWARD, t.status); assertEquals(id, t.bundleId)
+        }
+        staysInWaiting(paid(3, payer, "0.25"))        // a bundle has this price, but not in the package
+        val t = paid(4, payer, "0.30"); staysInWaiting(t)     // no bundle has this price
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.onActivity { it.decide(db.txns(null, 50).first { x -> x.txid == "pkg-sms-3" }) }
+            tap(s, "✓  Send")
+        }
+        val sent = db.txns(null, 50).first { it.txid == "pkg-sms-3" }
+        assertEquals("the shop can still send it", Status.FORWARD, sent.status); assertEquals(data, sent.phone)
+        assertEquals("the package is kept", listOf(small, big), db.customerFor(payer)!!.allBundles)
+        assertEquals("only that one", Status.WAITING, db.txn(t.id)!!.status)
+    }
+
+    @Test fun customersWithoutAPackageAreUnchanged() {
+        saved(onPackage = false)
+        val t = paid(1, payer, "0.25")
+        assertEquals(t.note, Status.FORWARD, t.status); assertEquals("Pkg Test Outside", db.bundle(t.bundleId!!)!!.name)
+    }
+
+    @Test fun aSwitchedOffPackageBundleWaitsInsteadOfSendingAnotherOne() {
+        saved(onPackage = true)
+        db.saveBundle(db.bundle(small)!!.copy(active = false))        // "Pkg Test Other" also costs $0.50 and is still active
+        staysInWaiting(paid(1, payer))
     }
 }

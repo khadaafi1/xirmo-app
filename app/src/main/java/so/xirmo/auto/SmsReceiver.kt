@@ -279,6 +279,10 @@ object Incoming {
             return Decision(b, dataPhone, Status.WAITING, join("⛔ This customer is blocked — not sent automatically", custNote))
         if (cust != null && cust.status == "inactive")
             return Decision(b, dataPhone, Status.WAITING, join("⏸ This customer is inactive — not sent automatically", custNote))
+        // a package customer only gets the package's bundles: any other amount is the shop's decision
+        val pkg = cust?.let { Packages.of(prefs, it.custId) }
+        if (pkg != null && own == null)
+            return Decision(b, dataPhone, Status.WAITING, join("📦 $${fmt(amount)} is not in this customer's package (${pkg.name}) — choose a bundle", custNote))
         if (pref == null && cands.size > 1)
             return Decision(b, dataPhone, Status.WAITING, join("${cands.size} bundles have this price ($${fmt(amount)}): " +
                 cands.joinToString(", ") { it.name } + " — choose one, or set the customer's bundle (Customers)", custNote))
