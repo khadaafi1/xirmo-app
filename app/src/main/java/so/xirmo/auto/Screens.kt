@@ -1705,7 +1705,7 @@ fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Lo
     }
     val id = java.util.UUID.randomUUID().toString().take(8)
     val payers = listOf(payer, dataPhone).filter { it.length >= 7 }.distinct().filter { db.customerFor(it) == null }
-    val nm = name ?: nextCustomerName(db, prefs)
+    val nm = name ?: if (Packages.supported(prefs)) "" else nextCustomerName(db, prefs)   // "" → the portal names them
     if (name == null) Regex("(\\d+)$").find(nm)?.groupValues?.get(1)?.toIntOrNull()?.let { prefs.custNo = it }
     val ids = pkg?.bundleIds ?: listOfNotNull(bundleId)
     Packages.set(prefs, id, pkg)

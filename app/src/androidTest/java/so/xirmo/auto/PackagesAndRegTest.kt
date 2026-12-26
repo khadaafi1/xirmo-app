@@ -212,4 +212,30 @@ class PackagesAndRegTest {
         ActivityScenario.launch(MainActivity::class.java).use { s -> s.onActivity { it.registerCustomer(payer, data, other) } }
         assertEquals(listOf(small, big), db.customerFor(payer)!!.allBundles); assertTrue(ops().isEmpty())
     }
+
+    // ---------- automatic name ----------
+
+    @Test fun anEmptyNameIsLeftForThePortal() {
+        Packages.saveList(prefs, JSONObject().put("packages", JSONArray()))     // a new portal without packages yet
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.onActivity { a -> a.selectTab(R.id.nav_customers); a.editCustomer(CustomerGroup("", "pkg-name", "", data, null, listOf(data)))
+                assertTrue(find("📦 Package").isEmpty()); assertTrue(shows("Name: automatic")) }
+            tapUntil(s, "Save customer") { db.customerFor(data) != null }
+            assertEquals("", ops().single().getString("name")); assertFalse(ops().single().has("packageId"))
+            s.onActivity { it.editCustomer(group().copy(name = "Test Name")) }
+            tapUntil(s, "Save customer") { ops().size == 2 }
+            assertEquals("a name is never emptied", "Test Name", ops().last().getString("name"))
+        }
+    }
+
+    @Test fun addingFromWaitingLeavesTheNameToANewPortalOnly() {
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.onActivity { it.registerCustomer(payer, data, null) }
+            assertTrue(ops().last().getString("name").matches(Regex("Customer \\d+")))
+            db.deleteCustomerGroup(group().key)
+            Packages.saveList(prefs, JSONObject().put("packages", JSONArray()))
+            s.onActivity { it.registerCustomer(payer, data, null) }
+            assertEquals("", ops().last().getString("name"))
+        }
+    }
 }

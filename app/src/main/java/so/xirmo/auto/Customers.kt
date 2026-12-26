@@ -396,9 +396,10 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
         text(L(t).uppercase(), 12f, bold = true, color = C.MUTED).letterSpacing = 0.06f
         if (hint.isNotBlank()) text("  " + L(hint), 11.5f, color = C.MUTED)
     }
-    // name is automatic ("Customer N"); the shop can still type one
-    val autoName = nextCustomerName(db, prefs)
-    val name = f.field("Name", g?.name?.takeIf { it.isNotBlank() } ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, autoName, R.drawable.ic_people)
+    // name is optional: left empty, the portal gives "Customer N" (older portals: this phone does)
+    val autoName = if (Packages.supported(prefs)) "" else nextCustomerName(db, prefs)
+    val name = f.field("Name", g?.name?.takeIf { it.isNotBlank() } ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS,
+        g?.name?.ifBlank { null } ?: L("Empty → automatic name"), R.drawable.ic_people)
     val nameBox = generateSequence(name as android.view.View) { it.parent as? android.view.View }.firstOrNull { it.parent === f.body }
     nameBox?.let { f.body.removeView(it) }
 
@@ -591,7 +592,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     nmRow.addView(nmText, LinearLayout.LayoutParams(0, WRAP, 1f))
     nmRow.addView(android.widget.TextView(this).apply { text = L("✎ Change"); textSize = 14f; setTextColor(C.PRIMARY); setTypeface(typeface, android.graphics.Typeface.BOLD) })
     fun drawNm() { nmText.text = android.text.SpannableStringBuilder(L("Name: ")).apply {
-        val a0 = length; append(name.text.toString().trim().ifBlank { g?.name?.ifBlank { null } ?: autoName }); setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), a0, length, 0) } }
+        val a0 = length; append(name.text.toString().trim().ifBlank { g?.name?.ifBlank { null } ?: autoName.ifBlank { L("automatic") } }); setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), a0, length, 0) } }
     drawNm()
     nmRow.setOnClickListener {
         nmRow.visibility = android.view.View.GONE
@@ -654,10 +655,10 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
                 if (g == null) { justAdded = id; justAddedAt = System.currentTimeMillis(); custSeg = "all"; custQuery = "" }
                 refresh()
                 val root = findViewById<android.view.View>(android.R.id.content)
-                com.google.android.material.snackbar.Snackbar.make(root, L("✓ Saved $nm") + if (waiting.isNotEmpty()) L(" — nothing sent, ${waiting.size} payment(s) in Waiting") else "", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+                com.google.android.material.snackbar.Snackbar.make(root, L("✓ Saved ${nm.ifBlank { "customer" }}") + if (waiting.isNotEmpty()) L(" — nothing sent, ${waiting.size} payment(s) in Waiting") else "", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
                     .apply { if (g == null) setAction(L("Add name")) { db.customerGroups().firstOrNull { it.custId == id }?.let { editCustomer(it) } } }
                     .setAnchorView(findViewById(R.id.navWrap)).show()
-                if (waiting.isNotEmpty()) heldPaymentsSheet(nm, waiting)
+                if (waiting.isNotEmpty()) heldPaymentsSheet(nm.ifBlank { dp0 }, waiting)
                 true
             }
         }

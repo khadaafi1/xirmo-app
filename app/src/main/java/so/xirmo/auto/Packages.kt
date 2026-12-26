@@ -13,6 +13,9 @@ object Packages {
     private fun arr(s: String) = try { JSONArray(s) } catch (_: Exception) { JSONArray() }
     private fun obj(s: String) = try { JSONObject(s) } catch (_: Exception) { JSONObject() }
 
+    /** The portal knows packages and names customers itself (older portals don't send "packages"). */
+    fun supported(p: Prefs) = p.packagesJson.isNotBlank()
+
     fun all(p: Prefs): List<BundlePackage> = arr(p.packagesJson).let { a ->
         (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("id").isNotBlank() }.map { o ->
             val ids = o.optJSONArray("bundleIds") ?: JSONArray()
