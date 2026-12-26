@@ -129,7 +129,8 @@ class PackagesAndRegTest {
             s.onActivity { it.selectTab(R.id.nav_waiting); it.refresh(); find("Confirm").first().performClick() }
             tapUntil(s, "Confirm — save") { db.customerFor(payer) != null }
             Incoming.recheckUnregistered(context)
-            assertEquals(data, db.customerFor(payer)!!.dataPhone); assertEquals("SMS REG", db.customerFor(payer)!!.name)
+            assertEquals(data, db.customerFor(payer)!!.dataPhone)
+            assertTrue("older portal: this phone gives the name", db.customerFor(payer)!!.name.matches(Regex("Customer \\d+")))
             assertEquals("Confirm alone never sends", Status.WAITING, db.txn(t.id)!!.status)
             tapUntil(s, "Send now — Pkg Test Small") { db.txn(t.id)!!.status == Status.FORWARD }
             assertEquals(data, db.txn(t.id)!!.phone)
@@ -146,13 +147,32 @@ class PackagesAndRegTest {
             tapUntil(s, "Confirm — save") { db.customerFor(payer) != null }
             Incoming.recheckUnregistered(context)
             val c = db.customerFor(payer)!!
-            assertEquals(data, c.dataPhone); assertEquals("SMS REG", c.name); assertEquals(listOf(small, big), c.allBundles)
+            assertEquals(data, c.dataPhone); assertEquals(listOf(small, big), c.allBundles)
+            assertEquals("empty name: the portal gives it", "", ops().single().getString("name"))
             assertEquals("Tanaad", Packages.of(prefs, c.custId)!!.name)
             assertEquals("K1", ops().single().getString("packageId"))
             assertEquals("Confirm alone never sends", Status.WAITING, db.txn(t.id)!!.status)
             assertTrue("other requests for this payer are gone", prefs.regRequestList().isEmpty())
             tapUntil(s, "Send now — Pkg Test Small") { db.txn(t.id)!!.status == Status.FORWARD }
             assertEquals(data, db.txn(t.id)!!.phone); assertEquals(small, db.txn(t.id)!!.bundleId)
+        }
+    }
+
+    @Test fun confirmWithATypedNameAndOneByOne() {
+        packages()
+        val t = paid(1, payer)
+        Incoming.handle(context, data, "REG $payer")
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.onActivity { it.selectTab(R.id.nav_waiting); it.refresh(); find("Confirm").first().performClick() }
+            tap(s, "📦 Package"); tap(s, "Confirm — save")
+            s.onActivity { assertTrue("a package must be chosen", shows("Choose a package")) }
+            assertNull(db.customerFor(payer))
+            tap(s, "One by one")
+            s.onActivity { texts().filterIsInstance<EditText>().last().setText("  Test Name ") }
+            tapUntil(s, "Confirm — save") { db.customerFor(payer) != null }
+            assertEquals("Test Name", db.customerFor(payer)!!.name); assertEquals("Test Name", ops().single().getString("name"))
+            assertFalse(ops().single().has("packageId")); assertNull(Packages.of(prefs, db.customerFor(payer)!!.custId))
+            assertEquals(Status.WAITING, db.txn(t.id)!!.status)
         }
     }
 

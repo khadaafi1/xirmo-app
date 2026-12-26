@@ -341,6 +341,7 @@ internal fun MainActivity.confirmReg(payer: String, data: String): FormSheet {
     val prefs = Prefs(this)
     val f = FormSheet(this, "Confirm REG request", "$payer → $data", R.drawable.ic_people, C.PRIMARY2)
     f.info("Pays from $payer. Bundles go to $data. Saving sends nothing.", C.MUTED)
+    val name = f.field("Name", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, "Empty → automatic name", R.drawable.ic_people)
     var byPackage = false
     var pkg: BundlePackage? = null
     packageChooser(f.body, null) { by, chosen -> byPackage = by; pkg = chosen }
@@ -356,12 +357,13 @@ internal fun MainActivity.confirmReg(payer: String, data: String): FormSheet {
         }
         f.error(problem)
         if (problem == null) {
-            registerCustomer(payer, data, null, tellHeld = false, name = "SMS REG", pkg = pkg.takeIf { byPackage })
+            val typed = name.text.toString().trim().ifBlank { null }
+            registerCustomer(payer, data, null, tellHeld = false, name = typed, pkg = pkg.takeIf { byPackage })
             prefs.removeRegRequest(payer)
             val since = System.currentTimeMillis() - 86_400_000L
             val held = db.txns(Status.WAITING, 2000).filter { it.created >= since && it.note == HELD_NOTE && it.payer.ifBlank { it.phone } in listOf(payer, data) }
             SyncManager.syncSoon(this); refresh()
-            if (held.isNotEmpty()) heldPaymentsSheet("SMS REG", held.map { it.id })
+            if (held.isNotEmpty()) heldPaymentsSheet(typed ?: data, held.map { it.id })
         }
         problem == null
     })
