@@ -255,9 +255,9 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     val failedCount = db.txns(Status.WAITING, 500).count { failedSend(it) }
     val overviewActions = listOf<() -> Unit>(
         { selectTab(R.id.nav_customers) },
-        { historyFilter = Status.DONE; selectTab(R.id.nav_history) },
+        { historyFilter = Status.DONE; historyQuery = ""; selectTab(R.id.nav_history) },
         { selectTab(R.id.nav_waiting) },
-        { historyFilter = FILTER_USSD_JOBS; selectTab(R.id.nav_history) }
+        { historyFilter = FILTER_USSD_JOBS; historyQuery = ""; selectTab(R.id.nav_history) }
     )
     val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     col.addView(overview, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) })
@@ -888,11 +888,37 @@ fun MainActivity.txnRow(
 
 // ===================== Waiting list & Taariikhda =====================
 
-fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
-    val db = Db.get(this)
-    val names = db.bundles().associateBy({ it.id }, { it.name })
+/** Numbers are stored as 9 digits: "061 234 5678" or a pasted "+252…" must find them too. Anything else is searched as typed. */
+internal fun historySearchText(prefs: Prefs, query: String): String {
+    if (query.any { it.isLetter() || it in "-./_#" }) return query
+    val cleaned = cleanPhone(prefs, query).trimStart('0')
+    return cleaned.ifBlank { query }
+}
 
-    if (!waiting) {
+fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
+    if (waiting) { renderTxns(col, waiting = true); return }
+
+    // the search field stays; only the list below it is drawn again
+    val search = col.input("Search number, reference or bundle", historyQuery)
+    val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    fun render() { results.removeAllViews(); renderTxns(results, waiting = false) }
+    val searchHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    var searchTask: Runnable? = null
+    search.addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: android.text.Editable?) {
+            searchTask?.let(searchHandler::removeCallbacks)
+            val query = s?.toString()?.trim().orEmpty()
+            if (historyQuery == query) return
+            historyQuery = query
+            searchTask = Runnable {
+                if (search.isAttachedToWindow && historyQuery == query) render()
+            }.also { searchHandler.postDelayed(it, 180) }
+        }
+    })
+
+    run {
         val filters = listOf(
             null to "All", Status.DONE to "Sent", Status.WAITING to "Waiting",
             Status.QUEUED to "Queue", FILTER_USSD_JOBS to "USSD jobs",
@@ -905,7 +931,7 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
                 text = label
                 isCheckable = true
                 isChecked = historyFilter == st
-                setOnClickListener { historyFilter = st; refresh() }
+                setOnClickListener { historyFilter = st; render() }
             })
         }
         col.addView(HorizontalScrollView(this).apply {
@@ -914,8 +940,27 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
         })
     }
 
+    col.addView(results, LinearLayout.LayoutParams(MATCH, WRAP))
+    render()
+    refreshHistoryInPlace = {
+        if (search.isAttachedToWindow && search.hasFocus()) {
+            render()
+            true
+        } else false
+    }
+}
+
+private fun MainActivity.renderTxns(col: LinearLayout, waiting: Boolean) {
+    val db = Db.get(this)
+    val names = db.bundles().associateBy({ it.id }, { it.name })
+
     val list = when {
         waiting -> db.txns(Status.WAITING)
+        historyQuery.isNotBlank() -> db.searchTxns(historySearchText(Prefs(this), historyQuery), when (historyFilter) {
+            null -> null
+            FILTER_USSD_JOBS -> listOf(Status.QUEUED, Status.SENDING)
+            else -> listOfNotNull(historyFilter)
+        })
         historyFilter == FILTER_USSD_JOBS -> db.txns(listOf(Status.QUEUED, Status.SENDING))
         else -> db.txns(historyFilter)
     }
@@ -923,6 +968,8 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
     if (list.isEmpty()) {
         if (waiting) col.emptyState(R.drawable.ic_check, "The waiting list is empty",
             "Any payment without a matching bundle comes here for your decision.")
+        else if (historyQuery.isNotBlank()) col.emptyState(R.drawable.ic_history, "Nothing found",
+            "Try a different search or status filter.")
         else if (historyFilter == FILTER_USSD_JOBS) col.emptyState(R.drawable.ic_queue, "No USSD jobs",
             "Queued and active USSD jobs will appear here.")
         else col.emptyState(R.drawable.ic_history, "Nothing found", "No activity in this section yet.")
@@ -961,7 +1008,8 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
             }
         }
     } else {
-        col.text("${list.size} payments", 13f, color = C.MUTED).setPadding(dp(4), dp(10), 0, 0)
+        col.text(if (historyQuery.isNotBlank() && list.size == 300) "Latest 300 matches" else "${list.size} payments",
+            13f, color = C.MUTED).setPadding(dp(4), dp(10), 0, 0)
     }
 
     var lastDay = ""
@@ -976,7 +1024,7 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
                 lastDay = k
                 val day = byDay[k].orEmpty(); val sent = day.filter { it.status == Status.DONE }
                 val label = when (k) { today -> "TODAY"; yday -> "YESTERDAY"; else -> dayFmt.format(java.util.Date(t.created)).uppercase() }
-                val h = col.row().apply { setPadding(dp(6), dp(if (col.childCount > 2) 16 else 8), dp(6), dp(6)) }
+                val h = col.row().apply { setPadding(dp(6), dp(if (col.childCount > 1) 16 else 8), dp(6), dp(6)) }
                 h.text("$label · ${sent.size} sent" + (if (day.size > sent.size) " · ${day.size - sent.size} other" else ""), 12.5f, bold = true, color = C.MUTED)
                     .apply { letterSpacing = 0.04f }.layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
                 h.text("$" + fmt(Math.round(sent.sumOf { it.amount } * 100) / 100.0), 13.5f, bold = true, color = C.SUCCESS)
