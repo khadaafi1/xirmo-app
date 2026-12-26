@@ -257,6 +257,68 @@ internal fun customerOperatorWarning(bundleOperators: List<String>, numberOperat
     return "This is a $number number, but only $only bundles are available. Check the number before saving."
 }
 
+private const val HELD_NOTE = "Customer saved. Not sent yet — tap this payment to send it."
+
+/** Waiting payments (last 6 h, no USSD tried) from [payers] that the customer re-check would release once the customer is saved. */
+private fun releasableBySaving(db: Db, payers: List<String>): List<Txn> {
+    val since = System.currentTimeMillis() - 6 * 3600_000L
+    return db.txns(Status.WAITING, 2000).filter { t ->
+        t.created >= since && t.payer.ifBlank { t.phone } in payers &&
+            !t.note.hasAny("USSD steps", "Tallaabooyinka USSD", "— earlier —", "— hore —") &&
+            t.note.hasAny("👤", "is unknown — add it in Customers", "bundles have this price", "No bundle costs")
+    }
+}
+
+/** With this note the re-check (every portal sync) leaves the payment in Waiting: only a person can send it. */
+private fun keepInWaiting(db: Db, rows: List<Txn>, dataPhone: String) =
+    rows.forEach { db.update(it.id, Status.WAITING, HELD_NOTE, phone = dataPhone) }
+
+/** After saving a customer: their held payments, each sent only by its own "Send now" tap. */
+internal fun MainActivity.heldPaymentsSheet(name: String, ids: List<Long>): FormSheet {
+    val db = Db.get(this)
+    val prefs = Prefs(this)
+    val f = FormSheet(this, "Payments not sent yet", name, R.drawable.ic_hourglass, C.WARNING)
+    f.info("The customer is saved. Nothing has been sent. Tap Send now for each payment you want to send.", C.MUTED)
+    ids.mapNotNull { db.txn(it) }.forEach { t ->
+        val payer = t.payer.ifBlank { t.phone }
+        /** The bundle to send, or why this payment can't be sent from here. */
+        fun check(): Pair<Xirmo?, String> {
+            val d = Incoming.decide(this, prefs, db, payer, t.amount)
+            val ok = d.bundle != null && (d.status != Status.WAITING || d.note.startsWith("Automatic is OFF"))
+            return if (ok) d.bundle to d.dataPhone else null to plainReason(d.note, t.amount)
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, 0) }
+        f.body.addView(box, LinearLayout.LayoutParams(MATCH, WRAP))
+        val time = android.text.format.DateFormat.format("HH:mm", t.created)
+        box.text("$" + "%.2f".format(java.util.Locale.US, t.amount) + " from $payer · $time", 14.5f, bold = true)
+        val (bundle, info) = check()
+        if (bundle == null) { box.text("Stays in Waiting: $info", 13f, color = C.WARNING); return@forEach }
+        lateinit var b: com.google.android.material.button.MaterialButton
+        b = box.button("Send now — ${bundle.name} → ${info.take(3)}•••${info.takeLast(3)}", R.drawable.ic_send) {
+            val (now, number) = check()
+            val problem = when {
+                // a sync re-checks Waiting on its own thread: never change the same payment at the same moment
+                SyncManager.isSyncing -> "Syncing with the portal — try again in a few seconds."
+                db.txn(t.id)?.let { it.status == Status.WAITING && it.note == HELD_NOTE } != true || now?.id != bundle.id || number != info ->
+                    "This payment has changed. Close this and check Waiting."
+                db.recentSendTo(info, bundle.id, t.id) != null -> "${bundle.name} was sent to this number less than a minute ago. Check with the customer before sending again."
+                else -> null
+            }
+            f.error(problem)
+            if (problem == null) {
+                db.update(t.id, Status.sendStatus(prefs), "Approved by dealer", bundle.id, info)
+                Notif.cancelPayment(this, t.id)
+                Audit.log(prefs, "dir", "$payer $${fmt(t.amount)} → $info (${bundle.name})")
+                b.isEnabled = false; b.text = L("✓ Sending")
+                SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
+            }
+        }
+    }
+    f.body.button("Close — keep the rest in Waiting", null, outlined = true) { f.dlg.dismiss() }
+    f.show()
+    return f
+}
+
 /**
  * New / edit customer in 3 steps: who (name + data number), pays from (chips), bundles —
  * one tab per telecom, tick several (one per price): the amount they send picks the bundle.
@@ -492,6 +554,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
     f.actions("Save customer", R.drawable.ic_check, onPrimary = {
         val dp0 = cleanPhone(prefs, data.text.toString())
         val payers = (pays + dp0).filter { it.length >= 7 }.distinct()
+        val held = releasableBySaving(db, payers)
         val clash = payers.mapNotNull { p -> db.customerFor(p)?.takeIf { it.key != g?.key }?.let { p to it } }.firstOrNull()
         when {
             dp0.length < 7 -> { f.error("📞 Enter the data number"); false }
@@ -507,7 +570,10 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
                     .setNeutralButton(L("Cancel"), null).show()
                 false
             }
+            // a sync could release them while we save
+            held.isNotEmpty() && SyncManager.isSyncing -> { f.error("Syncing with the portal — try again in a few seconds."); false }
             else -> {
+                keepInWaiting(db, held, dp0)   // before the customer exists: saving alone never sends
                 val ids = sel.toList()
                 val id = g?.custId?.ifBlank { null } ?: UUID.randomUUID().toString().take(8)
                 val nm = name.text.toString().trim().ifBlank { g?.name?.ifBlank { null } ?: autoName }
@@ -519,13 +585,16 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
                     .apply { if (isAdmin) put("prices", pricesToJson(keep)) }
                     .apply { if (g != null && g.custId.isBlank()) put("oldPayPhones", JSONArray(g.payPhones)) })
                 Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dp0" + (if (ids.isNotEmpty()) " (bundles ${ids.joinToString(",")})" else ""))
-                val moved = try { Incoming.recheckUnregistered(this) } catch (e: Exception) { 0 }
+                val late = releasableBySaving(db, payers)   // a payment that arrived while saving
+                keepInWaiting(db, late, dp0)
+                val waiting = (held + late).map { it.id }.distinct()
                 if (g == null) { justAdded = id; justAddedAt = System.currentTimeMillis(); custSeg = "all"; custQuery = "" }
                 refresh()
                 val root = findViewById<android.view.View>(android.R.id.content)
-                com.google.android.material.snackbar.Snackbar.make(root, L("✓ Saved $nm") + if (moved > 0) L(" — $moved waiting payment(s) sent") else "", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+                com.google.android.material.snackbar.Snackbar.make(root, L("✓ Saved $nm") + if (waiting.isNotEmpty()) L(" — nothing sent, ${waiting.size} payment(s) in Waiting") else "", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
                     .apply { if (g == null) setAction(L("Add name")) { db.customerGroups().firstOrNull { it.custId == id }?.let { editCustomer(it) } } }
                     .setAnchorView(findViewById(R.id.navWrap)).show()
+                if (waiting.isNotEmpty()) heldPaymentsSheet(nm, waiting)
                 true
             }
         }
