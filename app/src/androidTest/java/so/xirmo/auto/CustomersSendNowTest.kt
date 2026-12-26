@@ -142,4 +142,33 @@ class CustomersSendNowTest {
             s.onActivity { assertTrue(find("Close — keep the rest").isEmpty()) }
         }
     }
+
+    private fun texts() = roots().flatMap { views(it) }.filterIsInstance<TextView>().map { it.text.toString() }
+    private fun heldTo(n: Int, amount: Double, from: String, phone: String = from) =
+        db.insertTxn("send-now-$n", phone, amount, null, Status.WAITING, "👤 Customer not registered ($from) — send manually or add them in Customers", "", from)
+
+    @Test fun approveAndRegisterSendsOnlyThatPayment() {
+        prefs.setupDone = true; addBundle(); db.saveBundle(Xirmo(0, "Send Now Test 1", 1.0, "*#06#", "", true, "Amtel"))
+        val t = heldTo(1, 0.5, payer, amtel)
+        val others = listOf(heldTo(2, 0.5, payer), heldTo(3, 1.0, amtel))     // same payer, and paid from the data number
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.onActivity { it.decide(db.txn(t)!!) }
+            tap(s, "✓  Register & send") { db.txn(t)!!.status != Status.WAITING }
+            recheck()
+            assertEquals(Status.FORWARD, db.txn(t)!!.status); assertEquals(amtel, db.customerFor(payer)?.dataPhone)
+            assertEquals(listOf(Status.WAITING, Status.WAITING), others.map { db.txn(it)!!.status })
+            s.onActivity { assertTrue(texts().toString(), texts().any { it.startsWith("Only this payment is sent. 2 more held payments stay in Waiting: $0.50, $1.00") }) }
+        }
+    }
+
+    @Test fun saveOnlyAlsoHoldsPaymentsFromTheDataNumber() {
+        prefs.setupDone = true; addBundle()
+        val t = heldTo(1, 0.5, payer); val other = heldTo(2, 0.5, amtel)
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.onActivity { a -> views(a.addAsCustomer(db.txn(t)!!).body).filterIsInstance<android.widget.EditText>().first().setText(amtel) }
+            tap(s, "Save only") { db.customerFor(payer) != null }
+            recheck()
+            assertEquals(listOf(Status.WAITING, Status.WAITING), listOf(t, other).map { db.txn(it)!!.status })
+        }
+    }
 }

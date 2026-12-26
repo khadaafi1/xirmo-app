@@ -1588,15 +1588,16 @@ private fun MainActivity.canAddAsCustomer(t: Txn): Boolean =
         t.payer.ifBlank { t.phone }.let { it.length >= 7 && Db.get(this).customerFor(it) == null }
 
 /**
- * Keep every held payment of [payer] in Waiting once they are saved: the customer re-check (Customers, every portal sync)
- * only releases notes that say the customer is missing, so this note stops it. Call it BEFORE saving the customer.
+ * Keep every held payment from [payer] or [dataPhone] (both are saved as the customer's numbers) in Waiting: the customer
+ * re-check (after an approval, every portal sync) only releases notes that say the customer is missing, so this note
+ * stops it. Call it BEFORE saving the customer. Returns the payments it held.
  */
-private fun MainActivity.holdForManualSend(payer: String, dataPhone: String) {
+private fun MainActivity.holdForManualSend(payer: String, dataPhone: String): List<Txn> {
     val db = Db.get(this)
-    db.txns(Status.WAITING, 2000).filter { t ->
-        t.payer.ifBlank { t.phone } == payer && t.attempts == 0 && !t.note.hasAny("USSD steps", "Tallaabooyinka USSD", "— earlier —", "— hore —") &&
+    return db.txns(Status.WAITING, 2000).filter { t ->
+        t.payer.ifBlank { t.phone }.let { it == payer || it == dataPhone } && !t.note.hasAny("USSD steps", "Tallaabooyinka USSD", "— earlier —", "— hore —") &&
             t.note.hasAny("👤", "is unknown — add it in Customers", "bundles have this price", "No bundle costs")
-    }.forEach { db.update(it.id, Status.WAITING, "Customer saved. Not sent yet — tap this payment to send it.", phone = dataPhone) }
+    }.onEach { db.update(it.id, Status.WAITING, "Customer saved. Not sent yet — tap this payment to send it.", phone = dataPhone) }
 }
 
 /**
@@ -1630,13 +1631,13 @@ internal fun MainActivity.addAsCustomer(t: Txn): FormSheet {
             else -> null
         }
         if (problem != null) { f.error(problem); return false }
-        holdForManualSend(payer, num)
+        holdForManualSend(payer, num)   // the approved payment too: only the update below sends it
         if (send != null) {
             db.update(t.id, Status.sendStatus(prefs), "Approved by dealer", send.id, num)
             Notif.cancelPayment(this, t.id)
             Audit.log(prefs, "dir", "$payer $${fmt(t.amount)} → $num (${send.name})")
         }
-        registerCustomer(payer, num, send?.id)
+        registerCustomer(payer, num, send?.id, tellHeld = false)
         SyncManager.syncSoon(this)
         if (send != null) QueueManager.kick(this)
         refresh()
@@ -1664,10 +1665,22 @@ internal fun MainActivity.addAsCustomer(t: Txn): FormSheet {
     return f
 }
 
-/** Macmiil cusub (Waiting-ka): number lacag → number data + xirmadiisa. */
-fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Long?) {
+/**
+ * Macmiil cusub (Waiting-ka): number lacag → number data + xirmadiisa.
+ * Approving one payment never sends the customer's other held payments: they stay in Waiting and [tellHeld] lists them.
+ */
+fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Long?, tellHeld: Boolean = true) {
     val prefs = Prefs(this)
     val db = Db.get(this)
+    val held = holdForManualSend(payer, dataPhone).map { it.id }
+    // posted: by then the approved payment itself has left Waiting
+    if (tellHeld && held.isNotEmpty()) window.decorView.post {
+        val left = held.mapNotNull { db.txn(it) }.filter { it.status == Status.WAITING }.sortedBy { it.created }
+        if (left.isNotEmpty() && !isFinishing) MaterialAlertDialogBuilder(this).setTitle(L("✓ Customer saved"))
+            .setMessage(L("Only this payment is sent. ${left.size} more held payment${if (left.size == 1) " stays" else "s stay"} in Waiting: " +
+                left.joinToString(", ") { "$" + "%.2f".format(java.util.Locale.US, it.amount) } + ". Tap each one in Waiting to send it."))
+            .setPositiveButton("OK", null).show()
+    }
     db.customerFor(payer)?.let { cust ->
         // already a customer: add this bundle to their list if no bundle of theirs has this price yet
         val b = bundleId?.let { db.bundle(it) } ?: return
