@@ -75,7 +75,7 @@ class IncomingSmsWorker(context: Context, params: WorkerParameters) : Worker(con
                 for (sms in pending) {
                     try {
                         val simName = if (sms.subscriptionId >= 0) SimHelper.nameOfSub(app, sms.subscriptionId) else ""
-                        Incoming.handle(app, sms.address, sms.body, simName)
+                        Incoming.handle(app, sms.address, sms.body, simName, sms.received)
                         db.completeIncomingSms(sms.id)
                     } catch (e: Exception) {
                         Crash.log(app, "sms processing", e)
@@ -100,11 +100,25 @@ object Incoming {
         "la hawlgeliyay|hawlgeliyay|you have sent|has been sent|sent to|transferred|purchased|you have bought|activated|successfully)")
     private val RECEIVED = Regex("(?i)(heshay|helay|received|you have received)")
 
-    /** Number-yada shirkaddu SMS ku xaqiijisay (number → waqti) — haddii SMS-ku yimaado ka hor intaan popup-ku dhammaan */
-    private val recent = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    fun confirmedRecently(phone: String, withinMs: Long = 180_000L): Boolean {
-        val t = recent[phone.takeLast(9)] ?: return false
-        return System.currentTimeMillis() - t < withinMs
+    /** Payment id → when the operator's SMS that fits that send arrived (it can come before the popup ends). */
+    private val confirmed = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+    fun confirmedAt(txnId: Long): Long? = confirmed[txnId]
+
+    private val MONEY = Regex("(?i)(?:\\$|usd)\\s?([0-9]+(?:[.,][0-9]+)?)|([0-9]+(?:[.,][0-9]+)?)\\s?(?:\\$|usd\\b)")
+    private val SIZE = Regex("(?i)([0-9]+(?:[.,][0-9]+)?)\\s?(GB|MB)\\b")
+    private val LEFT = Regex("(?i)(haraag\\w*|hadhaa\\w*|balance|bal\\b)[^0-9]{0,30}[0-9]+(?:[.,][0-9]+)?(\\s?(GB|MB|USD|\\$))?")
+    private fun sizes(s: String) = SIZE.findAll(s).mapNotNull { m ->
+        m.groupValues[1].replace(",", ".").toDoubleOrNull()?.let { if (m.groupValues[2].equals("GB", true)) it * 1000 else it }
+    }.toList()
+
+    /** Same number, and the same amount and data size when the SMS has them. The balance left is not the amount. */
+    internal fun fitsSend(body: String, phone: String, amounts: List<Double>, bundleName: String): Boolean {
+        if (phone.length < 7 || !body.filter { it.isDigit() }.contains(phone.takeLast(9))) return false
+        val text = LEFT.replace(body, " ")
+        val money = MONEY.findAll(text).mapNotNull { m -> m.groupValues.drop(1).first { it.isNotBlank() }.replace(",", ".").toDoubleOrNull() }.toList()
+        if (money.isNotEmpty() && money.none { m -> amounts.any { it > 0 && kotlin.math.abs(it - m) < 0.001 } }) return false
+        val got = sizes(text); val sold = sizes(bundleName)
+        return got.isEmpty() || sold.isEmpty() || got.any { g -> sold.any { kotlin.math.abs(it - g) <= it * 0.03 } }
     }
 
     /** An official wallet SMS saying money / a bundle was SENT (not received). */
@@ -115,32 +129,27 @@ object Incoming {
     }
 
     /** SMS "waxaad u dirtay / lagu shubay … 710000594" → dalabka la isku dayay ee number-kaas → DONE. */
-    private fun confirmSent(ctx: Context, address: String, body: String): String? {
+    private fun confirmSent(ctx: Context, address: String, body: String, receivedAt: Long): String? {
         // Kaliya shirkad (magac ama short code) — ma aha number caadi ah (macmiil ma been abuuri karo)
         val a = address.trim()
         val official = a.any { it.isLetter() } || a.filter { it.isDigit() }.length in 1..6 || SmsParser.senderTrusted(Prefs(ctx), a)
         if (!official) return null
         if (!SENT.containsMatchIn(body) || RECEIVED.containsMatchIn(body)) return null
-        val digits = body.filter { it.isDigit() }
         val db = Db.get(ctx)
         val since = System.currentTimeMillis() - 20 * 60_000L
-        val cands = (db.txns(Status.WAITING, 50) + db.txns(Status.SENDING, 20))
-            .filter { it.updated >= since && it.phone.length >= 7 && digits.contains(it.phone.takeLast(9)) }
-        cands.forEach { recent[it.phone.takeLast(9)] = System.currentTimeMillis() }
-        var t = cands.filter { it.status == Status.WAITING && it.note.hasAny("Tallaabooyinka USSD", "USSD steps") }.maxByOrNull { it.updated }
-        if (t == null && cands.isEmpty()) {
-            // SMS-ku number ma laha (tusaale magaca macmiilka oo keliya) → lacagta ku beeg, 10 daqiiqo gudahood, hal dalab oo keliya
-            val amt = SmsParser.parse(Prefs(ctx), body).first?.amount
-                ?: Regex("(?i)(?:\\$|usd)\\s?([0-9]+(?:[.,][0-9]+)?)").find(body)?.groupValues?.get(1)?.replace(",", ".")?.toDoubleOrNull()
-            if (amt != null && amt > 0) {
-                val near = db.txns(Status.WAITING, 50).filter {
-                    it.updated >= System.currentTimeMillis() - 10 * 60_000L && it.note.hasAny("Tallaabooyinka USSD", "USSD steps") &&
-                        (kotlin.math.abs(it.amount - amt) < 0.001 || it.bundleId?.let { b -> db.bundle(b)?.price }?.let { p -> kotlin.math.abs(p - amt) < 0.001 } == true)
-                }
-                if (near.size == 1) t = near[0]
-            }
+        val fits = (db.txns(Status.WAITING, 50) + db.txns(Status.SENDING, 20)).filter { t ->
+            // Waiting: only a bundle send that was tried — not a refund, and never one the dealer cancelled
+            val tried = t.status == Status.SENDING || (t.note.hasAny("Tallaabooyinka USSD", "USSD steps") &&
+                !t.note.hasAny("↩ ", "Dealer ayaa joojiyay", "Cancelled by dealer"))
+            val b = t.bundleId?.let { db.bundle(it) }
+            tried && t.updated >= since && receivedAt >= QueueManager.sendStartedAt(t) &&
+                fitsSend(body, t.phone, listOf(t.amount, b?.price ?: 0.0, b?.cost ?: 0.0), b?.name.orEmpty())
         }
-        if (t == null) return if (cands.isNotEmpty()) "Confirmation SMS: ${cands.first().phone} (still sending)" else null
+        if (fits.isEmpty()) return null
+        // One SMS confirms one send. If it fits two, the shop decides.
+        val t = fits.singleOrNull() ?: return "Confirmation SMS fits ${fits.size} sends — not used, check the Waiting list"
+        confirmed[t.id] = receivedAt
+        if (t.status == Status.SENDING) return "Confirmation SMS: ${t.phone} (still sending)"
         db.update(t.id, Status.DONE, "✅ The operator confirmed by SMS:\n$body\n\n— earlier —\n${t.note}")
         t.bundleId?.let { db.bundle(it) }?.operator?.let { op -> try { Balance.fromSms(ctx, op, body) } catch (_: Exception) {} }
         Audit.log(Prefs(ctx), "xaqiijin:sms", "${t.phone} $${fmt(t.amount)}")
@@ -187,14 +196,14 @@ object Incoming {
     data class Decision(val bundle: Xirmo?, val dataPhone: String, val status: String, val note: String)
 
     /** Waxaa loo isticmaalaa SMS dhab ah iyo tijaabada Settings-ka. Wuxuu soo celiyaa sharaxaad. */
-    fun handle(ctx: Context, address: String, body: String, simName: String = ""): String {
+    fun handle(ctx: Context, address: String, body: String, simName: String = "", receivedAt: Long = System.currentTimeMillis()): String {
         val prefs = Prefs(ctx)
         try { RentPay.onSms(ctx, address, body) } catch (_: Exception) {}
         if (prefs.userRole == "superadmin") return rentSms(ctx, prefs, address, body)
         recordWallet(prefs, address, body)
         simBalance(ctx, prefs, address, body, simName)
         // SMS-ka shirkadda ee xaqiijinaya in xirmadu/lacagtu baxday → dalabka Waiting-ka ku jira "Waa la diray ✅"
-        confirmSent(ctx, address, body)?.let { return it }
+        confirmSent(ctx, address, body, receivedAt)?.let { return it }
         if (prefs.deviceRole == "send") return "Ignored: this phone only sends bundles"
 
         REG.find(body.trim())?.let { m -> return register(ctx, address, m.groupValues[2]) }

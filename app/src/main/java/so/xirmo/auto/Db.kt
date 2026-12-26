@@ -44,7 +44,8 @@ data class IncomingSms(
     val id: Long,
     val address: String,
     val body: String,
-    val subscriptionId: Int
+    val subscriptionId: Int,
+    val received: Long
 )
 
 internal const val LEGACY_UNKNOWN_NOTE =
@@ -271,11 +272,11 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
 
     fun pendingIncomingSms(): List<IncomingSms> =
         readableDatabase.rawQuery(
-            "SELECT id,address,body,subscription_id FROM incoming_sms WHERE status!='DONE' ORDER BY id",
+            "SELECT id,address,body,subscription_id,created FROM incoming_sms WHERE status!='DONE' ORDER BY id",
             null
         ).use { c ->
             buildList {
-                while (c.moveToNext()) add(IncomingSms(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3)))
+                while (c.moveToNext()) add(IncomingSms(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3), c.getLong(4)))
             }
         }
 

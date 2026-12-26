@@ -59,6 +59,14 @@ object QueueManager {
             .also { it.replies.removeFirst(); it.replies.removeFirst() }
     }
 
+    /** When the latest send of each payment started (kept in memory only). */
+    private val sendStarts = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+    fun sendStartedAt(t: Txn): Long = sendStarts[t.id] ?: t.updated
+
+    /** The operator's SMS confirmed this very send. Never true for a send the dealer cancelled. */
+    private fun confirmedBySms(job: Job): Boolean =
+        !job.cancelled && (Incoming.confirmedAt(job.txnId) ?: 0L) >= job.startedAt
+
     @Volatile var serviceAlive = false
 
     private val main = Handler(Looper.getMainLooper())
@@ -169,6 +177,7 @@ object QueueManager {
         db.update(t.id, Status.SENDING, "")
         current = Job(t.id, replies, prefs.successList(), pin, "send", b.operator, silent,
             "${b.name} · $${fmt(t.amount)} → ${t.phone}")
+        current?.let { sendStarts[t.id] = it.startedAt }
         current?.log?.append("☎ ")?.append(current!!.mask(code))?.append('\n')
         start(ctx, prefs, code, b.operator)
     }
@@ -314,8 +323,7 @@ object QueueManager {
             val lowBalance = if (job.kind == "send" || job.kind == "refund") UssdErrors.lowBalance(message) else null
             var success = success && lowBalance == null
             if (!success && lowBalance == null && job.kind == "send") {
-                val ph = Db.get(app).txn(job.txnId)?.phone.orEmpty()
-                if (ph.isNotBlank() && Incoming.confirmedRecently(ph)) success = true // SMS-ka shirkadda ayaa xaqiijiyay
+                if (confirmedBySms(job)) success = true // SMS-ka shirkadda ayaa xaqiijiyay
                 // Jawaab dhab ah (popup-kii ugu dambeeyay) oo aan khalad ahayn → waa la diray
                 else if (Prefs(app).lenientSuccess && job.log.contains("▸") && message.isNotBlank() &&
                     UssdErrors.explain(message) == null && !message.hasAny("Waqtigii", "Timed out") && !message.hasAny("Lama garaacin", "Not dialed")
@@ -425,11 +433,10 @@ object QueueManager {
                     // Wait up to 60 s for its confirmation SMS → Sent. No SMS → try once more with the popup (handles menus).
                     job.log.append("⏳ Waiting 60 s for the operator's SMS before trying the popup\n")
                     timeoutTask?.let { main.removeCallbacks(it) }
-                    val ph = try { Db.get(ctx).txn(job.txnId)?.phone.orEmpty() } catch (_: Exception) { "" }
                     val t0 = System.currentTimeMillis()
                     fun check() {
                         if (current !== job) return
-                        if (ph.isNotBlank() && Incoming.confirmedRecently(ph, 90_000L)) {
+                        if (confirmedBySms(job)) {
                             job.log.append("✅ Operator SMS confirmed it\n"); finish(ctx, true, "Confirmed by the operator's SMS"); return
                         }
                         if (System.currentTimeMillis() - t0 < 60_000L) { main.postDelayed({ check() }, 5_000L); return }
