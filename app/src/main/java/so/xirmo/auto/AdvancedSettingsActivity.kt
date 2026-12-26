@@ -15,7 +15,7 @@ class AdvancedSettingsActivity : AppCompatActivity() {
         val page = scrollPage("Advanced")
         val p = Prefs(this)
         page.text("For technicians. Wrong values here can stop payments from being read or bundles from being sent.", 12.5f, color = C.WARNING)
-        page.text("Customer pays from Hormuud but takes data on Somtel? From their Somtel number they can SMS: REG <their EVC number>. It is accepted while their payment is waiting.", 12f, color = C.MUTED)
+        page.text("Customer pays from Hormuud but takes data on Somtel? From their Somtel number they can SMS: REG <their EVC number>. It is accepted while their payment is waiting, and you confirm it in Waiting.", 12f, color = C.MUTED)
         page.divider()
         page.text("Payment SMS", 18f, bold = true)
         val senders = page.input(

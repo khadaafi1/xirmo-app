@@ -917,6 +917,7 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
         historyFilter == FILTER_USSD_JOBS -> db.txns(listOf(Status.QUEUED, Status.SENDING))
         else -> db.txns(historyFilter)
     }
+    if (waiting && !waitSelect) regRequestCards(col)
     if (list.isEmpty()) {
         if (waiting) col.emptyState(R.drawable.ic_check, "The waiting list is empty",
             "Any payment without a matching bundle comes here for your decision.")
@@ -1675,7 +1676,8 @@ internal fun MainActivity.addAsCustomer(t: Txn): FormSheet {
  * Macmiil cusub (Waiting-ka): number lacag → number data + xirmadiisa.
  * Approving one payment never sends the customer's other held payments: they stay in Waiting and [tellHeld] lists them.
  */
-fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Long?, tellHeld: Boolean = true) {
+fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Long?, tellHeld: Boolean = true,
+                                  name: String? = null) {
     val prefs = Prefs(this)
     val db = Db.get(this)
     val held = holdForManualSend(payer, dataPhone).map { it.id }
@@ -1702,8 +1704,8 @@ fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Lo
     }
     val id = java.util.UUID.randomUUID().toString().take(8)
     val payers = listOf(payer, dataPhone).filter { it.length >= 7 }.distinct().filter { db.customerFor(it) == null }
-    val nm = nextCustomerName(db, prefs)
-    Regex("(\\d+)$").find(nm)?.groupValues?.get(1)?.toIntOrNull()?.let { prefs.custNo = it }
+    val nm = name ?: nextCustomerName(db, prefs)
+    if (name == null) Regex("(\\d+)$").find(nm)?.groupValues?.get(1)?.toIntOrNull()?.let { prefs.custNo = it }
     db.saveCustomerGroup(null, payers.map { Customer(it, dataPhone, nm, bundleId, id, "active") })
     val arr = try { org.json.JSONArray(prefs.pendingCustomerOps) } catch (e: Exception) { org.json.JSONArray() }
     arr.put(org.json.JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", dataPhone).put("status", "active")

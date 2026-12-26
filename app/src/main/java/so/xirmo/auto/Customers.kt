@@ -319,6 +319,51 @@ internal fun MainActivity.heldPaymentsSheet(name: String, ids: List<Long>): Form
     return f
 }
 
+/** Waiting: "REG request" cards. Anyone can text REG, so nothing is saved until Confirm; Confirm itself never sends. */
+internal fun MainActivity.regRequestCards(col: LinearLayout) {
+    val prefs = Prefs(this)
+    val db = Db.get(this)
+    prefs.regRequestList().filter { db.customerFor(it.first) == null }.forEach { (payer, data) ->
+        val c = col.card(bg = alpha(C.PRIMARY, if (C.dark) 40 else 18))
+        c.text("REG request: $payer → $data", 15f, bold = true)
+        c.text("An SMS from $data asks to get the bundles paid from $payer. Check with the customer before you confirm.", 13f, color = C.MUTED)
+        c.button("Confirm", R.drawable.ic_check) { confirmReg(payer, data) }
+        c.button("Reject", null, outlined = true) {
+            prefs.removeRegRequest(payer, data)
+            Audit.log(prefs, "REG rejected", "$payer → $data"); refresh()
+        }
+    }
+}
+
+internal fun MainActivity.confirmReg(payer: String, data: String): FormSheet {
+    val db = Db.get(this)
+    val prefs = Prefs(this)
+    val f = FormSheet(this, "Confirm REG request", "$payer → $data", R.drawable.ic_people, C.PRIMARY2)
+    f.info("Pays from $payer. Bundles go to $data. Saving sends nothing.", C.MUTED)
+    f.actions("Confirm — save customer", R.drawable.ic_check, onPrimary = {
+        val owner = db.customerFor(data)
+        val problem = when {
+            (payer to data) !in prefs.regRequestList() || db.customerFor(payer) != null -> "This request has changed. Close this and check Waiting again."
+            // a sync re-checks Waiting on its own thread: never change the same payment at the same moment
+            SyncManager.isSyncing -> "Syncing with the portal — try again in a few seconds."
+            owner != null -> "$data already belongs to ${owner.name.ifBlank { "another customer" }}. Open them in Customers and add $payer under \"Pays from\"."
+            else -> null
+        }
+        f.error(problem)
+        if (problem == null) {
+            registerCustomer(payer, data, null, tellHeld = false, name = "SMS REG")
+            prefs.removeRegRequest(payer)
+            val since = System.currentTimeMillis() - 86_400_000L
+            val held = db.txns(Status.WAITING, 2000).filter { it.created >= since && it.note == HELD_NOTE && it.payer.ifBlank { it.phone } in listOf(payer, data) }
+            SyncManager.syncSoon(this); refresh()
+            if (held.isNotEmpty()) heldPaymentsSheet("SMS REG", held.map { it.id })
+        }
+        problem == null
+    })
+    f.show()
+    return f
+}
+
 /**
  * New / edit customer in 3 steps: who (name + data number), pays from (chips), bundles —
  * one tab per telecom, tick several (one per price): the amount they send picks the bundle.

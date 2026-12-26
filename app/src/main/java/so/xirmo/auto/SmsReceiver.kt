@@ -376,17 +376,10 @@ object Incoming {
         val waiting = db.waitingFrom(payer, System.currentTimeMillis() - DAY)
         if (waiting.isEmpty()) return "REG: waiting payment from $payer doesn't exist — not accepted"
 
-        db.saveCustomer(Customer(payer, data, "SMS REG"))
-        prefs.pendingCustomers = (prefs.pendingCustomers.split(";").filter { it.isNotBlank() } + "$payer:$data").joinToString(";")
-        var queued = 0
-        for (t in waiting) {
-            val d = decide(ctx, prefs, db, payer, t.amount)
-            db.update(t.id, d.status, "Customer registered (REG $data). ${d.note}", d.bundle?.id, d.dataPhone)
-            if (d.status != Status.WAITING) queued++
-        }
-        QueueManager.kick(ctx)
-        SyncManager.syncSoon(ctx)
-        return "REG: $payer → $data • $queued orders sent"
+        // Anyone can text REG with someone else's paying number: only the shop's Confirm (Waiting) may save it
+        prefs.addRegRequest(payer, data)
+        Notif.waiting(ctx, "REG request: •••${payer.takeLast(3)} → •••${data.takeLast(3)} — Confirm or Reject in Waiting")
+        return "REG request: $payer → $data — nothing is saved or sent until the shop confirms"
     }
 }
 

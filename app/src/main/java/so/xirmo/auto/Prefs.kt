@@ -538,6 +538,23 @@ class Prefs(ctx: Context) {
         get() = sp.getString("pendCustOps", "[]") ?: "[]"
         set(v) = sp.edit().putString("pendCustOps", v).apply()
 
+    /** REG SMS requests waiting for the shop's Confirm / Reject: "payer:data:time;…" (24 h, newest 20). */
+    var regRequests: String
+        get() = sp.getString("regRequests", "") ?: ""
+        set(v) = sp.edit().putString("regRequests", v).apply()
+    fun addRegRequest(payer: String, data: String) = synchronized(authLock) {
+        val now = System.currentTimeMillis()
+        val keep = regRequests.split(";").filter { r -> r.count { it == ':' } == 2 && !r.startsWith("$payer:$data:") && now - (r.substringAfterLast(":").toLongOrNull() ?: 0L) < 86_400_000L }
+        regRequests = (keep + "$payer:$data:$now").takeLast(20).joinToString(";")
+    }
+    /** (payer, data number) of each request that is less than 24 h old, newest first. */
+    fun regRequestList(): List<Pair<String, String>> = regRequests.split(";").map { it.split(":") }
+        .filter { it.size == 3 && System.currentTimeMillis() - (it[2].toLongOrNull() ?: 0L) < 86_400_000L }.map { it[0] to it[1] }.reversed()
+    /** [data] null = every request for this payer. */
+    fun removeRegRequest(payer: String, data: String? = null) = synchronized(authLock) {
+        regRequests = regRequests.split(";").filter { it.isNotBlank() && !it.startsWith(if (data == null) "$payer:" else "$payer:$data:") }.joinToString(";")
+    }
+
     var pendingCustomers: String
         get() = sp.getString("pendCust", "") ?: ""
         set(v) = sp.edit().putString("pendCust", v).apply()
