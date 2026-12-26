@@ -77,7 +77,7 @@ class SettingsActivity : AppCompatActivity() {
             p.lastSyncError.isNotBlank() -> {
                 status.text = L("Portal connection needs attention")
                 status.setTextColor(C.DANGER)
-                detail.text = p.lastSyncError.take(70) + " · $pendingText"
+                detail.text = L(p.lastSyncError).take(70) + " · $pendingText"
             }
             p.lastSyncOk > 0L -> {
                 val ago = (System.currentTimeMillis() - p.lastSyncOk).coerceAtLeast(0L)

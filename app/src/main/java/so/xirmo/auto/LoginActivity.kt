@@ -188,7 +188,7 @@ class LoginActivity : AppCompatActivity() {
                             (prefs.receiptShop()?.tenantId ?: prefs.boundTenant(previousBinding)) == res.optString("tenantId")) {
                             prefs.saveReceiptShop(res, previousBinding)
                         }
-                        res.optString("message", "Login-ku wuu fashilmay")
+                        res.optString("message", "Login failed")
                     }
                 } catch (e: Exception) {
                     e.message ?: "Can't reach internet or portal"
@@ -205,7 +205,7 @@ class LoginActivity : AppCompatActivity() {
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                         finish()
                     } else {
-                        err.text = result
+                        err.text = L(result)
                         portalState.text = if (portalReached) L("Portal reached · check your sign-in details")
                             else L("Could not reach the portal · check your internet")
                         portalState.setTextColor(if (portalReached) C.WARNING else C.DANGER)

@@ -51,7 +51,7 @@
                 android:id="@+id/centerFab"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:layout_gravity="center"
-                android:contentDescription="Dir xirmo"
+                android:contentDescription="Send bundle"
                 app:fabCustomSize="62dp"
                 app:maxImageSize="28dp"
                 app:shapeAppearanceOverlay="@style/Xirmo.Round"

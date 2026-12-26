@@ -189,7 +189,7 @@ object SyncManager {
                 prefs.savedLogin = ""; prefs.logout(); prefs.deviceKey = ""; prefs.lastContact = 0L
                 Notif.loginNeeded(app)
             }
-            prefs.lastSyncError = res.optString("message", "Portal-ku wuu diiday")
+            prefs.lastSyncError = res.optString("message", "The portal refused")
             return
         }
 
@@ -222,8 +222,8 @@ object SyncManager {
             for (i in 0 until rr.length()) {
                 val r = rr.getJSONObject(i)
                 log.put(r.put("time", System.currentTimeMillis()))
-                Notif.waiting(app, if (r.optBoolean("ok")) "✅ Kiro: ${r.optString("tenant")} → ${r.optInt("months")} bilood"
-                    else "⚠️ Kiro: ${r.optString("message")}")
+                Notif.waiting(app, if (r.optBoolean("ok")) "✅ Rental: ${r.optString("tenant")} → ${r.optInt("months")} months"
+                    else "⚠️ Rental: ${r.optString("message")}")
             }
             val keep = JSONArray(); for (i in maxOf(0, log.length() - 50) until log.length()) keep.put(log.get(i))
             prefs.rentLog = keep.toString()

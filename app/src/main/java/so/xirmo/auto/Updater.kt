@@ -73,7 +73,7 @@ object Updater {
                         .setTitle("New version: ${latestVersion(p)}")
                         .setIcon(R.drawable.ic_download)
                         .setMessage("You have ${Config.APP_VERSION}. Download and install now?\nYour data (bundles, customers, history) is kept.")
-                        .setPositiveButton("Cusboonaysii") { _, _ -> start(act) }
+                        .setPositiveButton("Update") { _, _ -> start(act) }
                         .setNegativeButton("Not now", null)
                         .show()
                     silent -> {}

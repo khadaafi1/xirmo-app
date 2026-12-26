@@ -454,7 +454,7 @@ class MainActivity : AppCompatActivity() {
 
         toolbar.title = L(when (tab) {
             R.id.nav_waiting -> "Waiting list"
-            R.id.nav_history -> "Taariikhda"
+            R.id.nav_history -> "History"
             R.id.nav_bundles -> "Bundles"
             R.id.nav_billing -> "Billing"
             R.id.nav_customers -> "Customers"

@@ -20,7 +20,7 @@ class AdvancedSettingsActivity : AppCompatActivity() {
         page.text("Payment SMS", 18f, bold = true)
         val senders = page.input(
             "Operator short code (SMS sender)", p.senders,
-            hint = "e.g.: 192, EVCPlus, eDahab, Zaad (kala saar comma)"
+            hint = "e.g.: 192, EVCPlus, eDahab, Zaad (separate with commas)"
         )
         page.button("Add common senders (EVC, eDahab, Zaad, Sahal, MyCash…)", R.drawable.ic_add, outlined = true) {
             val cur = senders.text.toString().split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -33,11 +33,11 @@ class AdvancedSettingsActivity : AppCompatActivity() {
         val amount = page.input("Amount (regex, group 1)", p.amountRegex)
         val phone = page.input("Customer number (regex, group 1)", p.phoneRegex)
         val txid = page.input("Transaction ID (regex, group 1)", p.txidRegex)
-        val digits = page.input("Number: imisa lambar oo dambe (0 = sidiisa)", p.phoneDigits.toString(), NUM_SIGNED)
+        val digits = page.input("Number: how many last digits (0 = as is)", p.phoneDigits.toString(), NUM_SIGNED)
 
         page.divider()
         page.text("USSD", 18f, bold = true)
-        val success = page.input("Erayada guusha (jawaabta ugu dambeysa, kala saar comma)", p.successWords)
+        val success = page.input("Success words (final reply, comma separated)", p.successWords)
         val timeout = page.input("Max time for one send (seconds)", p.timeoutSec.toString(), NUM_SIGNED)
         val step = page.input("Wait before each reply / PIN (seconds)", fmt(p.ussdStepMs / 1000.0), NUM_DECIMAL, "1.5")
         page.text("If the PIN or number is typed too fast and the operator rejects it, increase this (e.g. 2 or 3).", 12f, color = C.MUTED)
@@ -82,14 +82,14 @@ class AdvancedSettingsActivity : AppCompatActivity() {
         page.divider()
         page.text("Test SMS", 18f, bold = true)
         page.text("Paste a real payment SMS. You'll see what the app understood. (Save first.)", 12f)
-        val testSms = page.input("SMS-ka", "", MULTILINE)
+        val testSms = page.input("SMS text", "", MULTILINE)
         val out = page.text("", 14f)
         page.button("Parse only (nothing is sent)", R.drawable.ic_sms, outlined = true) {
             val pr = Prefs(this)
             val body = testSms.text.toString()
             val (parsed, err) = SmsParser.parse(pr, body)
             val isPay = SmsParser.isPaymentSms(pr, body)
-            out.text = if (parsed == null) "❌ $err\nLacag la helay? ${if (isPay) "Haa" else "Maya"}"
+            out.text = if (parsed == null) "❌ ${L(err)}\nPayment received? ${if (isPay) "Yes" else "No"}"
             else {
                 val b = Db.get(this).findBundleByPrice(parsed.amount)
                 "Payment received? ${if (isPay) "Yes ✅" else "No ❌"}\n" +

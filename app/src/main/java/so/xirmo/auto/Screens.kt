@@ -41,9 +41,9 @@ fun statusStyle(s: String): Triple<Int, Int, String> = when (s) {
     Status.DONE -> Triple(R.drawable.ic_check, C.SUCCESS, "Sent")
     Status.WAITING -> Triple(R.drawable.ic_hourglass, C.WARNING, "Choose")
     Status.QUEUED -> Triple(R.drawable.ic_queue, C.INFO, "Queue")
-    Status.SENDING -> Triple(R.drawable.ic_send, C.INFO, "Dirid…")
+    Status.SENDING -> Triple(R.drawable.ic_send, C.INFO, "Sending…")
     Status.REJECTED -> Triple(R.drawable.ic_error, C.DANGER, "Not sent")
-    Status.FORWARD -> Triple(R.drawable.ic_send, C.PURPLE, "La gudbiyay")
+    Status.FORWARD -> Triple(R.drawable.ic_send, C.PURPLE, "Forwarded")
     Status.REFUND_QUEUED, Status.REFUNDING -> Triple(R.drawable.ic_history, C.PURPLE, "Refunding…")
     Status.REFUNDED -> Triple(R.drawable.ic_money, C.INFO, "Refunded")
     else -> Triple(R.drawable.ic_sms, C.MUTED, s)
@@ -674,7 +674,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
     }
 
     // --- Iibka shirkad kasta (maanta) ---
-    val byOp = db.doneByOperator(today)
+    val byOp = db.doneByOperator(today).map { if (it.first == "Kale") it.copy(first = "Other") else it }   // "Kale" comes from the database query
     if (byOp.isNotEmpty()) {
         col.sectionTitle("Sales per operator")
         val oc = col.card()
@@ -712,7 +712,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         x.row().apply {
             icon(R.drawable.ic_trending, C.PRIMARY, 38)
             text("Today's balance: money ↔ data", 15f, bold = true).layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-            pill(if (kotlin.math.abs(diff) < 0.01) "✓ Balanced" else "⚠ Faraq $" + fmt(diff),
+            pill(if (kotlin.math.abs(diff) < 0.01) "✓ Balanced" else "⚠ Difference $" + fmt(diff),
                 if (kotlin.math.abs(diff) < 0.01) C.SUCCESS else C.WARNING)
         }
         fun line(a: String, b: String, c: Int = C.TEXT) = x.row().apply {
@@ -721,8 +721,8 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             text(b, 14f, bold = true, color = c)
         }
         line("💵 Payment received (EVC/MyCash) • $inCount", "$" + fmt(inSum))
-        line("📶 Data sent (iib)", "$" + fmt(todaySum), C.PRIMARY)
-        line("🏷 Kharashka data-da (qiimaha iibsiga)", "$" + fmt(cost))
+        line("📶 Data sent (sales)", "$" + fmt(todaySum), C.PRIMARY)
+        line("🏷 Data cost (purchase price)", "$" + fmt(cost))
         line("⏳ Waiting (not sent yet)", "$" + fmt(waitSum), C.WARNING)
         line("📈 Profit", "$" + fmt(todaySum - cost), C.SUCCESS)
         // Haraaga: wallet-ka (SMS-ka ugu dambeeyay) iyo SIM-ka data-da (hubinta haraaga)
@@ -1141,7 +1141,7 @@ fun MainActivity.details(t: Txn, names: Map<Long, String>) {
         .setTitle("#${t.id}  •  $label")
         .setIcon(statusStyle(t.status).first)
         .setMessage(
-            "Number: ${t.phone.ifBlank { "—" }}\nLacag: $${fmt(t.amount)}\n" +
+            "Number: ${t.phone.ifBlank { "—" }}\nAmount: $${fmt(t.amount)}\n" +
                 "Bundle: ${t.bundleId?.let { names[it] } ?: "—"}\nTransaction: ${t.txid}\n\n" +
                 "${BundleInfo.mask(Prefs(this), t.note)}\n\nSMS:\n${t.sms.ifBlank { "—" }}"
         )
@@ -1356,7 +1356,7 @@ fun MainActivity.buildBundles(col: LinearLayout) {
         hs.addView(cg); col.addView(hs)
         (listOf("") + ops).forEach { op ->
             cg.addView(Chip(this).apply {
-                text = (if (op.isBlank()) "Dhammaan" else op) + " (" + bundles.count { op.isBlank() || it.operator == op } + ")"
+                text = (if (op.isBlank()) "All" else op) + " (" + bundles.count { op.isBlank() || it.operator == op } + ")"
                 isCheckable = true; isChecked = op == sel
                 if (op.isNotBlank()) {
                     OpLogo.bitmap(this@buildBundles, prefs, op)?.let { chipIcon = android.graphics.drawable.BitmapDrawable(resources, it); isChipIconVisible = true }
@@ -1423,8 +1423,8 @@ fun MainActivity.bundleTile(row: LinearLayout, b: Xirmo, first: Boolean, onClick
     }
     col.text("$" + "%.2f".format(b.price), 21f, bold = true, color = if (b.active) oc else C.MUTED)
     col.text(when {
-        !b.active -> "Dansan"
-        b.cost > 0 -> "Faa'iido +$" + fmt(b.price - b.cost)
+        !b.active -> "Inactive"
+        b.cost > 0 -> "Profit +$" + fmt(b.price - b.cost)
         else -> "Tap to send"
     }, 11.5f, bold = true, color = if (b.active && b.cost > 0) C.SUCCESS else C.MUTED)
 }
@@ -1454,7 +1454,7 @@ fun MainActivity.editBundle(b: Xirmo?) {
     val hide = !BundleInfo.canSeeUssd(prefs)
     val ussd = f.field("USSD code", if (hide) "" else b?.ussd ?: "", InputType.TYPE_CLASS_TEXT, if (hide) "Hidden — leave empty to keep" else "*928*{phone}*{amount*}#", R.drawable.ic_send,
         helper = "{phone} number  •  {amount*} amount (0*10)  •  {pin} PIN")
-    val replies = f.field("Popup replies (optional)", if (hide) "" else b?.replies ?: "", InputType.TYPE_CLASS_TEXT, if (hide) "Hidden — leave empty to keep" else "{pin}  ama  1|{phone}|{pin}", R.drawable.ic_sms,
+    val replies = f.field("Popup replies (optional)", if (hide) "" else b?.replies ?: "", InputType.TYPE_CLASS_TEXT, if (hide) "Hidden — leave empty to keep" else "{pin}  or  1|{phone}|{pin}", R.drawable.ic_sms,
         helper = "Separate with |  — empty if it's a one-step code")
     if (hide) listOf(ussd, replies).forEach { e -> ((e.parent?.parent as? View) ?: e).visibility = View.GONE }
     if (b != null && !prefs.can("b_price") && prefs.userRole != "superadmin") price.isEnabled = false
@@ -1609,15 +1609,15 @@ fun MainActivity.learnSuccessDialog(reply: String) {
 fun MainActivity.buildRentMode(col: LinearLayout) {
     val prefs = Prefs(this)
     val hero = col.heroCard()
-    hero.row().apply { icon(R.drawable.ic_money, C.WHITE, 38); text("Habka kirada (Superadmin)", 15f, bold = true, color = C.WHITE) }
+    hero.row().apply { icon(R.drawable.ic_money, C.WHITE, 38); text("Rent mode (Superadmin)", 15f, bold = true, color = C.WHITE) }
     hero.text("When a shop sends the rental payment (EVC, eDahab…) to this number, its rental is extended automatically and a receipt is sent on Telegram.",
         13f, color = alpha(C.WHITE, 225)).setPadding(0, dp(8), 0, 0)
     val pend = try { org.json.JSONArray(prefs.pendingRent).length() } catch (e: Exception) { 0 }
     if (pend > 0) col.card(bg = alpha(C.WARNING, 24)).text("⏳ $pend payments waiting to be sent to the portal (internet)", 13f, bold = true)
     val st = col.card()
-    st.text("Shuruudaha", 15f, bold = true)
+    st.text("Rules", 15f, bold = true)
     st.text("• The shop number (Companies → Phone) must match the number the payment comes from.\n" +
-        "• Months = amount ÷ (yearly rental ÷ 12). Example $120/sanad → $10 = 1 bil, $30 = 3 months.\n" +
+        "• Months = amount ÷ (yearly rental ÷ 12). Example $120/year → $10 = 1 month, $30 = 3 months.\n" +
         "• Settings → Operator short code: enter the payment SMS senders (EVCPlus, eDahab…).", 13f, color = C.MUTED)
     col.sectionTitle("Latest rental payments")
     val log = try { org.json.JSONArray(prefs.rentLog) } catch (e: Exception) { org.json.JSONArray() }
@@ -1783,7 +1783,7 @@ fun MainActivity.setGoalDialog() {
         .setMessage(L("How many dollars do you want to sell per day? The dashboard shows your progress."))
         .setView(inp)
         .setPositiveButton(L("Save")) { _, _ -> prefs.dailyGoal = inp.text.toString().toFloatOrNull()?.coerceAtLeast(0f) ?: 0f; refresh() }
-        .setNeutralButton(L("Ka saar")) { _, _ -> prefs.dailyGoal = 0f; refresh() }
+        .setNeutralButton(L("Remove")) { _, _ -> prefs.dailyGoal = 0f; refresh() }
         .setNegativeButton(L("Cancel"), null).show()
 }
 
@@ -1993,7 +1993,7 @@ fun MainActivity.accentCard(col: LinearLayout, accent: Int, body: (LinearLayout)
 
 fun agoText(ms: Long): String {
     val s = ms / 1000
-    return when { s < 60 -> "hadda"; s < 3600 -> "${s / 60} daq kahor"; s < 86400 -> "${s / 3600} saac kahor"; else -> "${s / 86400} maalmood kahor" }
+    return when { s < 60 -> "just now"; s < 3600 -> "${s / 60} min ago"; s < 86400 -> "${s / 3600} h ago"; else -> (s / 86400).let { if (it == 1L) "1 day ago" else "$it days ago" } }
 }
 
 

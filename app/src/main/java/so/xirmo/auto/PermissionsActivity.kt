@@ -52,7 +52,7 @@ class PermissionsActivity : AppCompatActivity() {
         val out = mutableListOf<Step>()
         if (receives) out.add(Step(R.drawable.ic_sms, "Payment SMS", "So the app can read EVC / eDahab / Zaad SMS when a customer pays.",
             granted(Manifest.permission.RECEIVE_SMS), true) { ask(Manifest.permission.RECEIVE_SMS) })
-        if (sends) out.add(Step(R.drawable.ic_send, "Wicitaan (USSD)", "So the app can dial the bundle USSD code (e.g. *707#).",
+        if (sends) out.add(Step(R.drawable.ic_send, "Phone calls (USSD)", "So the app can dial the bundle USSD code (e.g. *707#).",
             granted(Manifest.permission.CALL_PHONE), true) { ask(Manifest.permission.CALL_PHONE) })
         out.add(Step(R.drawable.ic_queue, "Phone & SIMs", "So the app can tell SIM 1 from SIM 2 (Hormuud, Somtel…) and send from the right SIM.",
             granted(Manifest.permission.READ_PHONE_STATE), true) { ask(Manifest.permission.READ_PHONE_STATE) })

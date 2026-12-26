@@ -121,7 +121,7 @@ class FingerprintLoginTest {
             SystemClock.sleep(1_000)                   // the home screen settles
             s.onActivity { a -> a.buildDrawer(a.findViewById(R.id.drawerPanel)); a.findViewById<DrawerLayout>(R.id.drawer).openDrawer(GravityCompat.START) }
             SystemClock.sleep(1_000)
-            s.onActivity { a -> press(a.findViewById(R.id.drawerPanel), "Log out)") }
+            s.onActivity { a -> press(a.findViewById(R.id.drawerPanel), "Log out") }
             tapInDialog("Log out"); gone()
         }
     }

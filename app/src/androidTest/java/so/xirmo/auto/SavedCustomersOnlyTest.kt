@@ -72,7 +72,7 @@ class SavedCustomersOnlyTest {
         assertFalse(prefs.askOnlyRegistered); assertTrue(prefs.onlyRegistered)
     }
 
-    @Test fun bothLanguagesAreShownAsWritten() {
+    @Test fun theSavedCustomersTextsAreShownAsWritten() {
         for (s in listOf(I18n.ONLY_SAVED_ASK, I18n.ONLY_SAVED_WHY, I18n.ONLY_SAVED_YES, I18n.ONLY_SAVED_NO, I18n.ONLY_SAVED_TITLE, I18n.ONLY_SAVED_SUB, I18n.ONLY_SAVED_AMTEL, I18n.AMTEL_RULE))
             assertEquals(s, L(s))
         assertEquals("not registered", L("aan diiwaan gashnayn"))

@@ -89,9 +89,9 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
     val t = currentTab
     item(R.drawable.ic_dashboard, "Dashboard", t == R.id.nav_dashboard) { selectTab(R.id.nav_dashboard) }
     item(R.drawable.ic_hourglass, "Waiting list", t == R.id.nav_waiting, db.count(Status.WAITING)) { selectTab(R.id.nav_waiting) }
-    item(R.drawable.ic_history, "Taariikhda", t == R.id.nav_history) { selectTab(R.id.nav_history) }
+    item(R.drawable.ic_history, "History", t == R.id.nav_history) { selectTab(R.id.nav_history) }
     item(R.drawable.ic_tag, "Bundles", t == R.id.nav_bundles, db.bundles(true).size) { selectTab(R.id.nav_bundles) }
-    item(R.drawable.ic_people, "Macaamiisha", t == R.id.nav_customers, db.customerCount()) { selectTab(R.id.nav_customers) }
+    item(R.drawable.ic_people, "Customers", t == R.id.nav_customers, db.customerCount()) { selectTab(R.id.nav_customers) }
     if (prefs.can("billing")) item(R.drawable.ic_money, "Billing", t == R.id.nav_billing) { selectTab(R.id.nav_billing) }
 
     label("Quick actions")
@@ -144,7 +144,7 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
 
     col.addView(android.view.View(this).apply { setBackgroundColor(C.BORDER) },
         LinearLayout.LayoutParams(MATCH, dp(1)).apply { setMargins(dp(24), dp(14), dp(24), dp(6)) })
-    item(R.drawable.ic_logout, "Log out)", danger = true) {
+    item(R.drawable.ic_logout, "Log out", danger = true) {
         val wipe = android.widget.CheckBox(this).apply {
             text = L("Also delete the PIN (I'm giving this phone to someone else)")
             setPadding(dp(8), dp(8), dp(8), dp(8))
@@ -153,9 +153,9 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
         MaterialAlertDialogBuilder(this)
             .setTitle("Log out?")
             .setMessage(if (prefs.deviceKey.isNotBlank()) "This phone keeps sending bundles and reporting to the portal. Only the admin can stop it (Portal → Phones → Remove).\n\n🔐 PINs and settings stay on this phone."
-                else "🔐 The PIN and settings on this phone are kept — you won't need to re-enter them when you log in again.\n\nThe portal won't be synced until you log in againo.")
+                else "🔐 The PIN and settings on this phone are kept — you won't need to re-enter them when you log in again.\n\nThe portal won't be synced until you log in again.")
             .setView(box)
-            .setPositiveButton("Ka bax") { _, _ ->
+            .setPositiveButton("Log out") { _, _ ->
                 if (wipe.isChecked) prefs.clearPin()
                 prefs.logoutByUser()
                 startActivity(Intent(this, LoginActivity::class.java)

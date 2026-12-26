@@ -108,6 +108,12 @@ object I18n {
             "waa kaydsan yahay" to "saved",
             "Portal ayaa celiyay" to "Rejected by portal",
             "Portal-ku wuu diiday" to "The portal rejected",
+            // Words still written by files that must not change: shown in English, stored as they are.
+            "Portal: gacanta" to "Portal: manual send",
+            "SIM-ka" to "SIM",
+            "USSD qarsoon" to "Silent USSD",
+            "Regex khaldan" to "Wrong regex",
+            "— hore —" to "— earlier —",
             "Portal-ku wuxuu soo celiyay HTTP" to "The portal returned HTTP",
             "Portal: dib ayaa loo diray (retry)" to "Portal: resent (retry)",
             "Portal: gacan ahaan waa la xaqiijiyay (waa la diray)" to "Portal: manually confirmed (sent)",
@@ -1034,12 +1040,10 @@ object I18n {
             "Jooji" to "Cancel",
             "Safka" to "Queue",
             "Lacag" to "Payment",
-            "Xirmo" to "Bundle",
             "Wadar" to "Total",
             "Nuqul" to "Copy",
             "Admin" to "Admin",
             "kahor" to "ago",
-            "xirmo" to "bundles",
             "Guud" to "Overview",
             "Celi" to "Reject",
             "Maya" to "No",
@@ -1106,20 +1110,14 @@ object I18n {
             Triple(so, Regex("(?<![\\p{L}\\p{N}'-])" + Regex.escape(so) + "(?![\\p{L}\\p{N}'-])"), e)
         }
     }
-    // Shown in both languages on purpose: t() must not turn the Somali half into English.
-    const val ONLY_SAVED_ASK = "Send bundles only to saved customers?\nXirmooyinka ma loo diraa macaamiisha kaydsan oo keliya?"
-    const val ONLY_SAVED_WHY = "Recommended for Amtel/Somtel shops. If a number you haven't saved pays, the payment goes to Waiting and you decide.\n" +
-        "Waxaa lagula talinayaa dukaamada Amtel/Somtel. Haddii number aan kaydsanayn lacag soo diro, lacagtu waxay tagaysaa Waiting, adigaana go'aaminaya."
-    const val ONLY_SAVED_YES = "Yes, saved only · Haa"
-    const val ONLY_SAVED_NO = "No, everyone · Maya"
-    const val ONLY_SAVED_TITLE = "Send only to saved customers\nU dir macaamiisha kaydsan oo keliya"
-    const val ONLY_SAVED_SUB = "ON: payments from other numbers go to Waiting. OFF: the bundle goes to the number that paid.\n" +
-        "ON: lacagta number-yada kale waxay tagtaa Waiting. OFF: xirmada waxaa loo diraa number-ka lacagta soo diray."
-    const val ONLY_SAVED_AMTEL = "Always ON for shops with an Amtel bundle. Payments from other numbers go to Waiting.\n" +
-        "Had iyo jeer waa ON dukaamada leh xirmo Amtel. Lacagta number-yada kale waxay tagtaa Waiting."
-    const val AMTEL_RULE = "Payments from numbers that aren't saved now wait in Waiting. Save the customer (Pays from + Data number) to send automatically.\n" +
-        "Lacagta ka timaadda number aan kaydsanayn hadda waxay sugaysaa Waiting. Kaydi macmiilka (number-ka lacagta + number-ka data-da) si xirmadu automatic ugu baxdo."
-    private val bothLanguages = setOf(ONLY_SAVED_AMTEL, AMTEL_RULE, ONLY_SAVED_ASK, ONLY_SAVED_WHY, ONLY_SAVED_YES, ONLY_SAVED_NO, ONLY_SAVED_TITLE, ONLY_SAVED_SUB)
+    const val ONLY_SAVED_ASK = "Send bundles only to saved customers?"
+    const val ONLY_SAVED_WHY = "Recommended for Amtel/Somtel shops. If a number you haven't saved pays, the payment goes to Waiting and you decide."
+    const val ONLY_SAVED_YES = "Yes, saved only"
+    const val ONLY_SAVED_NO = "No, everyone"
+    const val ONLY_SAVED_TITLE = "Send only to saved customers"
+    const val ONLY_SAVED_SUB = "ON: payments from other numbers go to Waiting. OFF: the bundle goes to the number that paid."
+    const val ONLY_SAVED_AMTEL = "Always ON for shops with an Amtel bundle. Payments from other numbers go to Waiting."
+    const val AMTEL_RULE = "Payments from numbers that aren't saved now wait in Waiting. Save the customer (Pays from + Data number) to send automatically."
 
     private val marker = Regex("\u0001(\\d+)\u0002")
 
@@ -1143,7 +1141,7 @@ object I18n {
     }
 
     fun t(s: String): String {
-        if (!en || s.isEmpty() || s in bothLanguages) return s
+        if (!en || s.isEmpty()) return s
         // Laba marxaladood: weedh kasta calaamad (marker) → dabadeed English (si aan mar labaad loo tarjumin)
         var o = s
         val out = ArrayList<String>()
