@@ -164,8 +164,8 @@ class PackagesAndRegTest {
         Incoming.handle(context, data, "REG $payer")
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             s.onActivity { it.selectTab(R.id.nav_waiting); it.refresh(); find("Confirm").first().performClick() }
-            tap(s, "📦 Package"); tap(s, "Confirm — save")
-            s.onActivity { assertTrue("a package must be chosen", shows("Choose a package")) }
+            tap(s, "📦 Package")
+            tapUntil(s, "Confirm — save") { var asked = false; s.onActivity { asked = shows("Choose a package") }; asked }   // a package must be chosen
             assertNull(db.customerFor(payer))
             tap(s, "One by one")
             s.onActivity { texts().filterIsInstance<EditText>().last().setText("  Test Name ") }
