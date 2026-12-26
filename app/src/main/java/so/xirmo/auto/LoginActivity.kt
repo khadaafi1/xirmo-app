@@ -166,6 +166,7 @@ class LoginActivity : AppCompatActivity() {
                         prefs.userName = usr.optString("name")
                         prefs.userRole = usr.optString("role")
                         prefs.lastSyncError = ""
+                        License.holdOldQueue(prefs)   // before anything below can unlock the app
                         prefs.loginAt = System.currentTimeMillis()
                         License.save(prefs, res.optJSONObject("license"), res.optLong("serverTime"), true)
                         val key = res.optString("deviceKey")

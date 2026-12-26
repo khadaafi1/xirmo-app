@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Assume.assumeFalse
@@ -75,6 +76,82 @@ class LicenceStopsSendingTest {
         assertTrue(db.txn(id)!!.note.contains("Bundle not found"))
     }
 
+    private fun aged(hours: Double) = queued().also {
+        db.writableDatabase.execSQL("UPDATE txns SET created=? WHERE id=?", arrayOf<Any>(now - (hours * 3_600_000).toLong(), it))
+    }
+
+    @Test fun onlyQueuedBundlesOverSixHoursOldAreHeldWhenTheAppUnlocks() {
+        for (lock in listOf<() -> Unit>(
+            { license(now - 1) },
+            { license(now + 86_400_000); prefs.lastSyncOk = now - 73 * 3_600_000L; prefs.lastContact = 0 }
+        )) {
+            clearRows()
+            val old = aged(6.1); val young = aged(5.9); val future = aged(-24.0)
+            lock()
+            assertEquals(2, License.holdOldQueue(prefs))
+            assertEquals(Status.WAITING, db.txn(old)?.status)
+            assertTrue(db.txn(old)!!.note.contains("Over 6 hours old when"))
+            assertEquals(Status.WAITING, db.txn(future)?.status)
+            assertEquals(Status.QUEUED, db.txn(young)?.status)
+            license(now + 86_400_000); prefs.lastSyncOk = now
+            kick()
+            assertTrue("an old bundle went back to the queue", db.txn(old)!!.note.contains("Over 6 hours old when"))
+            assertTrue("the young bundle was not processed", db.txn(young)!!.note.contains("Bundle not found"))
+        }
+    }
+
+    /** One real sync (SyncManager.syncNow) with this portal reply; nothing leaves the emulator. */
+    private fun syncReply(reply: JSONObject) {
+        FakePortal.reply = reply.toString()
+        prefs.token = "licence-test"
+        prefs.serverUrl = FakePortal.URL
+        val before = FakePortal.hits
+        val end = SystemClock.elapsedRealtime() + 20_000
+        while (FakePortal.hits == before && SystemClock.elapsedRealtime() < end) { SyncManager.syncNow(context); SystemClock.sleep(50) }
+        while (SyncManager.isSyncing && SystemClock.elapsedRealtime() < end) SystemClock.sleep(50)
+        prefs.serverUrl = "http://127.0.0.1:9"
+        assertTrue("no sync ran", FakePortal.hits > before)
+        assertEquals("", prefs.lastSyncError)
+    }
+
+    private fun renewed() = JSONObject().put("ok", true).put("serverTime", now).put("tenantId", "T110")
+        .put("license", JSONObject().put("expires", now + 30 * 86_400_000L))
+
+    @Test fun aRealSyncThatRenewsTheRentalHoldsOnlyTheOldQueue() {
+        license(now - 1)
+        val old = aged(6.1); val young = aged(5.9)
+        syncReply(renewed())
+        assertEquals(License.State.OK, License.state(prefs))
+        kick()
+        assertTrue(db.txn(old)!!.note, db.txn(old)!!.note.contains("Over 6 hours old when"))
+        assertTrue(db.txn(young)!!.note, db.txn(young)!!.note.contains("Bundle not found"))
+    }
+
+    @Test fun aRealSyncAfterDaysOfflineHoldsOnlyTheOldQueue() {
+        license(now + 30 * 86_400_000L); prefs.lastSyncOk = now - 73 * 3_600_000L; prefs.lastContact = 0
+        val old = aged(72.0); val young = aged(1.0)
+        syncReply(renewed())
+        kick()
+        assertTrue(db.txn(old)!!.note, db.txn(old)!!.note.contains("Over 6 hours old when"))
+        assertTrue(db.txn(young)!!.note, db.txn(young)!!.note.contains("Bundle not found"))
+    }
+
+    @Test fun aRealSyncWhileStillExpiredSendsNothing() {
+        license(now - 1)
+        val young = aged(1.0)
+        syncReply(JSONObject().put("ok", false).put("error", "license").put("message", "expired").put("serverTime", now).put("tenantId", "T110"))
+        kick()
+        assertEquals(License.State.EXPIRED, License.state(prefs))
+        assertEquals(Status.QUEUED, db.txn(young)?.status)
+    }
+
+    @Test fun aRunningAppKeepsItsOldQueue() {
+        val id = aged(48.0)
+        license(now + 86_400_000)
+        assertEquals(0, License.holdOldQueue(prefs))
+        assertEquals(Status.QUEUED, db.txn(id)?.status)
+    }
+
     @Test fun refundsStopToo() {
         val id = queued(Status.REFUND_QUEUED)
         license(now - 1)
@@ -97,5 +174,30 @@ class LicenceStopsSendingTest {
         val decision = Incoming.decide(context, prefs, db, "615000111", 0.1)
         assertEquals(Status.WAITING, decision.status)
         assertTrue(decision.note, decision.note.contains("rental has expired"))
+    }
+}
+
+/** Answers https://portal.invalid/ inside the test process; every other address keeps its normal handler. */
+private object FakePortal {
+    const val URL = "https://portal.invalid/api.php"
+    @Volatile var reply = "{}"
+    @Volatile var hits = 0
+
+    init {
+        java.net.URL.setURLStreamHandlerFactory { protocol ->
+            if (protocol != "https") null else object : java.net.URLStreamHandler() {
+                override fun openConnection(u: java.net.URL): java.net.URLConnection {
+                    if (u.host != "portal.invalid") throw java.io.IOException("Tests may not reach ${u.host}")
+                    return object : java.net.HttpURLConnection(u) {
+                        override fun connect() {}
+                        override fun disconnect() {}
+                        override fun usingProxy() = false
+                        override fun getOutputStream() = java.io.ByteArrayOutputStream()
+                        override fun getResponseCode() = 200
+                        override fun getInputStream(): java.io.InputStream { hits++; return reply.byteInputStream() }
+                    }
+                }
+            }
+        }
     }
 }

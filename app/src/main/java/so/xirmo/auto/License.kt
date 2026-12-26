@@ -139,6 +139,24 @@ object License {
         return task.get()
     }
 
+    /**
+     * Call BEFORE a portal answer can unlock the app. Bundles queued longer than 6 hours go to Waiting, like payments
+     * that arrived while locked. While locked the queue can't run, and this is on its thread, so none can slip out.
+     */
+    internal fun holdOldQueue(p: Prefs): Int = onMain {
+        if (BuildConfig.EXPIRY_STOP || state(p) == State.OK) return@onMain 0
+        val db = Db.get(p.appContext)
+        val now = System.currentTimeMillis()
+        // a time in the future means the phone's clock was wrong: the age is unknown, so the shop decides
+        val old = db.txns(Status.QUEUED, Int.MAX_VALUE).filter { it.created !in now - 6 * 3_600_000L..now + 10 * 60_000L }
+        old.forEach {
+            db.update(it.id, Status.WAITING, "⏳ Over 6 hours old when the app opened again — not sent automatically. " +
+                (if (it.note.contains("↻ Retried")) "The first attempt may have been sent. " else "") + "Check, then send or reject.")
+        }
+        if (old.isNotEmpty()) Notif.waiting(p.appContext, "${old.size} old queued bundles were not sent — check the Waiting list")
+        old.size
+    }
+
     internal fun prepareForSync(p: Prefs) = onMain { holdUnknownLegacy(p) }
 
     private fun store(p: Prefs, old: Snapshot, lic: JSONObject?, serverTime: Long, ok: Boolean,

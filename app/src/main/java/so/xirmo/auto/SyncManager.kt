@@ -156,6 +156,7 @@ object SyncManager {
         }
         checkAccount()
         if (res.has("ok")) {
+            License.holdOldQueue(prefs)   // before anything below can unlock the app
             prefs.lastContact = System.currentTimeMillis()
             if (responseBoot >= 0) prefs.markLicenseContact(responseBoot, receivedElapsed)
         }
