@@ -218,10 +218,17 @@ class LicenceStopsSendingTest {
     }
 
     @Test fun aRunningAppKeepsItsOldQueue() {
-        val id = aged(48.0)
-        license(now + 86_400_000)
-        assertEquals(0, License.holdOldQueue(prefs))
-        assertEquals(Status.QUEUED, db.txn(id)?.status)
+        var held = -1
+        var status: String? = null
+        // In one step on the main thread, where the queue runs too: a wake-up left by an earlier test can't take the row.
+        instrumentation.runOnMainSync {
+            val id = aged(48.0)
+            license(now + 86_400_000)
+            held = License.holdOldQueue(prefs)
+            status = db.txn(id)?.status
+        }
+        assertEquals(0, held)
+        assertEquals(Status.QUEUED, status)
     }
 
     @Test fun refundsStopToo() {
