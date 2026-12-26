@@ -32,6 +32,8 @@ object UssdErrors {
             "📵 The phone rejected the USSD code — the code is wrong (* … #), or the SIM has no network / the wrong SIM was chosen." to true),
         Triple("nonetwork", Regex("(?i)(not registered on (the )?network|no service|emergency calls only|mobile network (is )?not available|network not available|cellular network|no network|sim (card )?(not ready|absent|not inserted)|no sim|airplane mode|radio (is )?off|out of service|shabakad (ma|lama))"),
             "📶 The SIM has no network (not registered on network). The bundle was NOT sent — check the SIM signal, or choose the other SIM, then Send again." to true),
+        Triple("samenumber", Regex("(?is)\\bdiraha\\b.{0,30}\\bloo\\s+diraha\\b.{0,30}\\bkala\\s+duwan"),
+            "📞 The sending SIM and the customer have the same number — the bundle was NOT sent. Check the customer's number." to true),
         Triple("number", Regex("(?i)((number|lambar|nambar|msisdn|subscriber|account|customer|user|macmiil).{0,30}(khald|qald|invalid|wrong|ma jiro|not exist|not found|not valid|unknown|does ?n.?t exist|not registered|ma diiwaan)|invalid (number|msisdn|recipient)|\\bno (such )?(subscriber|account|customer|user|number)|lama helin|ma jiro)"),
             "📞 The customer's number is wrong or not on this operator." to true),
         Triple("limit", Regex("(?i)(limit|xad|exceed)"),
