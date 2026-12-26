@@ -288,7 +288,9 @@ object SyncManager {
         res.optJSONArray("perms")?.let { a -> prefs.perms = (0 until a.length()).map { a.getString(it) }.toSet() }
 
         // ↓ Macaamiisha (number lacag → number data)
+        Packages.saveList(prefs, res)
         if (remaining.length() == 0) res.optJSONArray("customers")?.let { arr ->
+            Packages.saveCustomers(prefs, arr)
             db.replaceCustomers((0 until arr.length()).map { i ->
                 val c = arr.getJSONObject(i)
                 val bid = c.optString("bundleId").toLongOrNull()

@@ -555,6 +555,14 @@ class Prefs(ctx: Context) {
         regRequests = regRequests.split(";").filter { it.isNotBlank() && !it.startsWith(if (data == null) "$payer:" else "$payer:$data:") }.joinToString(";")
     }
 
+    /** Portal packages ("" = the portal is older than 10.6.1) and {customer id: {id, name}} — see Packages. */
+    var packagesJson: String
+        get() = sp.getString("packages", "") ?: ""
+        set(v) = sp.edit().putString("packages", v).apply()
+    var customerPackagesJson: String
+        get() = sp.getString("custPackages", "{}") ?: "{}"
+        set(v) = sp.edit().putString("custPackages", v).apply()
+
     var pendingCustomers: String
         get() = sp.getString("pendCust", "") ?: ""
         set(v) = sp.edit().putString("pendCust", v).apply()

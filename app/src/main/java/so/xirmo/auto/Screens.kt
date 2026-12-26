@@ -1677,7 +1677,7 @@ internal fun MainActivity.addAsCustomer(t: Txn): FormSheet {
  * Approving one payment never sends the customer's other held payments: they stay in Waiting and [tellHeld] lists them.
  */
 fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Long?, tellHeld: Boolean = true,
-                                  name: String? = null) {
+                                  name: String? = null, pkg: BundlePackage? = null) {
     val prefs = Prefs(this)
     val db = Db.get(this)
     val held = holdForManualSend(payer, dataPhone).map { it.id }
@@ -1692,6 +1692,7 @@ fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Lo
     db.customerFor(payer)?.let { cust ->
         // already a customer: add this bundle to their list if no bundle of theirs has this price yet
         val b = bundleId?.let { db.bundle(it) } ?: return
+        if (Packages.of(prefs, cust.custId) != null) return   // other bundles would turn the package off in the portal
         if (cust.allBundles.any { id -> db.bundle(id)?.let { kotlin.math.abs(it.price - b.price) < 0.001 } == true }) return
         val grp = db.customerGroups().firstOrNull { it.key == cust.key } ?: return
         val ids = grp.bundleIds + b.id
@@ -1706,10 +1707,13 @@ fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Lo
     val payers = listOf(payer, dataPhone).filter { it.length >= 7 }.distinct().filter { db.customerFor(it) == null }
     val nm = name ?: nextCustomerName(db, prefs)
     if (name == null) Regex("(\\d+)$").find(nm)?.groupValues?.get(1)?.toIntOrNull()?.let { prefs.custNo = it }
-    db.saveCustomerGroup(null, payers.map { Customer(it, dataPhone, nm, bundleId, id, "active") })
+    val ids = pkg?.bundleIds ?: listOfNotNull(bundleId)
+    Packages.set(prefs, id, pkg)
+    db.saveCustomerGroup(null, payers.map { Customer(it, dataPhone, nm, ids.firstOrNull(), id, "active", ids) })
     val arr = try { org.json.JSONArray(prefs.pendingCustomerOps) } catch (e: Exception) { org.json.JSONArray() }
     arr.put(org.json.JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", dataPhone).put("status", "active")
-        .put("bundleId", bundleId ?: "").put("bundleIds", org.json.JSONArray(listOfNotNull(bundleId))).put("payPhones", org.json.JSONArray(payers)))
+        .put("bundleId", ids.firstOrNull() ?: "").put("bundleIds", org.json.JSONArray(ids)).put("payPhones", org.json.JSONArray(payers))
+        .apply { if (pkg != null) put("packageId", pkg.id) })
     prefs.pendingCustomerOps = arr.toString()
     Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dataPhone (Waiting)")
 }

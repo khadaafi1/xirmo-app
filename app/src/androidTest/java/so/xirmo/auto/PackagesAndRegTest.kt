@@ -10,6 +10,8 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -26,6 +28,7 @@ class PackagesAndRegTest {
     private val thief = "711000002"
     private var small = 0L
     private var big = 0L
+    private var other = 0L
 
     @Before fun setup() {
         check(context.packageName.endsWith(".expirytest"))
@@ -70,6 +73,15 @@ class PackagesAndRegTest {
         val r = Incoming.handle(context, prefs.senderList().first(), "Waxaad $0.50 ka heshay $from, pkg-sms-$n Haraagaagu waa $5.")
         return db.txns(null, 50).firstOrNull { it.txid == "pkg-sms-$n" } ?: throw AssertionError(r)
     }
+    /** Also adds a second $0.50 bundle, so only the package can decide between them. */
+    private fun packages() {
+        other = bundle("Pkg Test Other", 0.5)
+        Packages.saveList(prefs, JSONObject().put("packages", JSONArray()
+            .put(JSONObject().put("id", "K1").put("name", "Tanaad").put("bundleIds", JSONArray(listOf(small, big))))))
+    }
+    private fun ops() = JSONArray(prefs.pendingCustomerOps).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+    private fun group() = db.customerGroups().single { payer in it.payPhones || data in it.payPhones }
+
     // ---------- REG ----------
 
     @Test fun regSavesAndSendsNothing() {
@@ -122,5 +134,82 @@ class PackagesAndRegTest {
             tapUntil(s, "Send now — Pkg Test Small") { db.txn(t.id)!!.status == Status.FORWARD }
             assertEquals(data, db.txn(t.id)!!.phone)
         }
+    }
+
+    @Test fun confirmSavesWithThePackageAndSendsOnlyBySendNow() {
+        packages()
+        val t = paid(1, payer)
+        Incoming.handle(context, thief, "REG $payer"); Incoming.handle(context, data, "REG $payer")
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.onActivity { it.selectTab(R.id.nav_waiting); it.refresh(); find("Confirm").first().performClick() }
+            tap(s, "📦 Package"); tap(s, "Tanaad")
+            tapUntil(s, "Confirm — save") { db.customerFor(payer) != null }
+            Incoming.recheckUnregistered(context)
+            val c = db.customerFor(payer)!!
+            assertEquals(data, c.dataPhone); assertEquals("SMS REG", c.name); assertEquals(listOf(small, big), c.allBundles)
+            assertEquals("Tanaad", Packages.of(prefs, c.custId)!!.name)
+            assertEquals("K1", ops().single().getString("packageId"))
+            assertEquals("Confirm alone never sends", Status.WAITING, db.txn(t.id)!!.status)
+            assertTrue("other requests for this payer are gone", prefs.regRequestList().isEmpty())
+            tapUntil(s, "Send now — Pkg Test Small") { db.txn(t.id)!!.status == Status.FORWARD }
+            assertEquals(data, db.txn(t.id)!!.phone); assertEquals(small, db.txn(t.id)!!.bundleId)
+        }
+    }
+
+    // ---------- packages ----------
+
+    @Test fun syncReplyIsReadAndOlderPortalsMeanNone() {
+        packages()
+        assertEquals(BundlePackage("K1", "Tanaad", listOf(small, big)), Packages.all(prefs).single())
+        Packages.saveCustomers(prefs, JSONArray().put(JSONObject().put("id", "c1").put("packageId", "K1").put("packageName", "Tanaad"))
+            .put(JSONObject().put("id", "c2").put("packageId", "").put("packageName", "")).put(JSONObject().put("id", "c3")))
+        assertEquals("K1", Packages.of(prefs, "c1")!!.id); assertNull(Packages.of(prefs, "c2")); assertNull(Packages.of(prefs, "c3")); assertNull(Packages.of(prefs, ""))
+        Packages.saveList(prefs, JSONObject()); Packages.saveCustomers(prefs, JSONArray().put(JSONObject().put("id", "c1")))
+        assertTrue(Packages.all(prefs).isEmpty()); assertNull(Packages.of(prefs, "c1"))
+    }
+
+    @Test fun formPutsACustomerOnAPackageAndBack() {
+        packages()
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.onActivity { a -> a.selectTab(R.id.nav_customers); a.editCustomer(null)
+                texts().filterIsInstance<EditText>().first { it.isShown && it.hint?.toString() != "Search name or number…" }.setText(data) }
+            tap(s, "📦 Package"); tap(s, "Save customer")
+            s.onActivity { assertTrue("a package must be chosen", shows("Choose a package")) }
+            assertNull(db.customerFor(data))
+            tap(s, "Tanaad"); s.onActivity { assertTrue(shows("$0.50 → Pkg Test Small")) }
+            tapUntil(s, "Save customer") { db.customerFor(data) != null }
+            var op = ops().last()
+            assertEquals("K1", op.getString("packageId"))
+            assertEquals(listOf(small, big), db.customerFor(data)!!.allBundles)
+            assertEquals("the package decides between two $0.50 bundles", small, Incoming.decide(context, prefs, db, data, 0.5).bundle!!.id)
+            Thread.sleep(500)
+            s.onActivity { it.refresh(); assertTrue("shown in the list", shows("📦 Tanaad")) }
+
+            s.onActivity { it.editCustomer(group()) }
+            tap(s, "One by one")
+            tapUntil(s, "Save customer") { ops().size == 2 }
+            op = ops().last()
+            assertTrue(op.has("packageId")); assertEquals("", op.getString("packageId"))
+            assertNull(Packages.of(prefs, group().custId))
+        }
+    }
+
+    @Test fun olderPortalKeepsTheOldFormAndNames() {
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.onActivity { a -> a.selectTab(R.id.nav_customers)
+                a.editCustomer(CustomerGroup("", "pkg-old", "", data, null, listOf(data)))
+                assertTrue(find("📦 Package").isEmpty()) }
+            tapUntil(s, "Save customer") { db.customerFor(data) != null }
+        }
+        val op = ops().single()
+        assertFalse(op.has("packageId")); assertTrue(op.getString("name").matches(Regex("Customer \\d+")))
+    }
+
+    @Test fun rememberOneBundleDoesNotBreakThePackage() {
+        packages()
+        db.saveCustomerGroup(null, listOf(Customer(payer, data, "Test", small, "pkg-c", "active", listOf(small, big))))
+        Packages.set(prefs, "pkg-c", Packages.all(prefs).single())
+        ActivityScenario.launch(MainActivity::class.java).use { s -> s.onActivity { it.registerCustomer(payer, data, other) } }
+        assertEquals(listOf(small, big), db.customerFor(payer)!!.allBundles); assertTrue(ops().isEmpty())
     }
 }

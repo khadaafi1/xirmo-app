@@ -131,6 +131,7 @@ private fun MainActivity.renderCustomerResults(col: LinearLayout) {
             t.text((if (pays.isNotEmpty()) "Pays ${pays.joinToString(", ")} → data ${g.dataPhone}" else "Pays & gets data on ${g.dataPhone}") +
                 (Operators.of(Prefs(context), g.dataPhone)?.let { " ($it)" } ?: ""), 12.5f, color = C.MUTED)
             val bs = g.bundleIds.mapNotNull { names[it] }.sortedBy { g.priceOf(it) }
+            Packages.of(Prefs(context), g.custId)?.let { t.pill("📦 " + it.name.ifBlank { it.id }, C.PRIMARY) }
             if (g.prices.isNotEmpty()) t.pill("🏷 Discount", C.SUCCESS)
             if (bs.isNotEmpty()) {
                 val wrap = com.google.android.material.chip.ChipGroup(context).apply { chipSpacingVertical = dp(2) }
@@ -340,6 +341,9 @@ internal fun MainActivity.confirmReg(payer: String, data: String): FormSheet {
     val prefs = Prefs(this)
     val f = FormSheet(this, "Confirm REG request", "$payer → $data", R.drawable.ic_people, C.PRIMARY2)
     f.info("Pays from $payer. Bundles go to $data. Saving sends nothing.", C.MUTED)
+    var byPackage = false
+    var pkg: BundlePackage? = null
+    packageChooser(f.body, null) { by, chosen -> byPackage = by; pkg = chosen }
     f.actions("Confirm — save customer", R.drawable.ic_check, onPrimary = {
         val owner = db.customerFor(data)
         val problem = when {
@@ -347,11 +351,12 @@ internal fun MainActivity.confirmReg(payer: String, data: String): FormSheet {
             // a sync re-checks Waiting on its own thread: never change the same payment at the same moment
             SyncManager.isSyncing -> "Syncing with the portal — try again in a few seconds."
             owner != null -> "$data already belongs to ${owner.name.ifBlank { "another customer" }}. Open them in Customers and add $payer under \"Pays from\"."
+            byPackage && pkg == null -> "📦 Choose a package"
             else -> null
         }
         f.error(problem)
         if (problem == null) {
-            registerCustomer(payer, data, null, tellHeld = false, name = "SMS REG")
+            registerCustomer(payer, data, null, tellHeld = false, name = "SMS REG", pkg = pkg.takeIf { byPackage })
             prefs.removeRegRequest(payer)
             val since = System.currentTimeMillis() - 86_400_000L
             val held = db.txns(Status.WAITING, 2000).filter { it.created >= since && it.note == HELD_NOTE && it.payer.ifBlank { it.phone } in listOf(payer, data) }
@@ -449,6 +454,11 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
 
     // 3 — bundles per telecom, several (one per price)
     step(3, "Bundle for each amount")
+    val oldPkg = g?.let { Packages.of(prefs, it.custId, it.bundleIds) }
+    var byPackage = false
+    var pkg: BundlePackage? = null
+    val pkgBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    f.body.addView(pkgBox)
     val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val sum = f.info("", C.SUCCESS)
@@ -555,6 +565,10 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
         inp.requestFocus()
     }
     render()
+    packageChooser(pkgBox, oldPkg) { by, chosen ->
+        byPackage = by; pkg = chosen
+        listOf(tabs, listBox, sum).forEach { it.visibility = if (by) View.GONE else View.VISIBLE }
+    }
     // the data number's operator picks the bundle tab by itself
     data.addTextChangedListener(object : android.text.TextWatcher {
         override fun afterTextChanged(e: android.text.Editable?) {
@@ -615,18 +629,22 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
                     .setNeutralButton(L("Cancel"), null).show()
                 false
             }
+            byPackage && pkg == null -> { f.error("📦 Choose a package"); false }
             // a sync could release them while we save
             held.isNotEmpty() && SyncManager.isSyncing -> { f.error("Syncing with the portal — try again in a few seconds."); false }
             else -> {
                 keepInWaiting(db, held, dp0)   // before the customer exists: saving alone never sends
-                val ids = sel.toList()
+                val onPkg = pkg.takeIf { byPackage }
+                val ids = onPkg?.bundleIds ?: sel.toList()
                 val id = g?.custId?.ifBlank { null } ?: UUID.randomUUID().toString().take(8)
                 val nm = name.text.toString().trim().ifBlank { g?.name?.ifBlank { null } ?: autoName }
                 Regex("^Customer (\\d+)$").find(nm)?.groupValues?.get(1)?.toIntOrNull()?.let { if (it > prefs.custNo) prefs.custNo = it }
                 val keep = prices.filterKeys { it in ids }
+                Packages.set(prefs, id, onPkg)
                 db.saveCustomerGroup(g?.key, payers.map { Customer(it, dp0, nm, ids.firstOrNull(), id, status, ids, keep) })
                 queueCustomerOp(prefs, JSONObject().put("op", "save").put("id", id).put("name", nm).put("dataPhone", dp0).put("status", status)
                     .put("bundleId", ids.firstOrNull() ?: "").put("bundleIds", JSONArray(ids)).put("payPhones", JSONArray(payers))
+                    .apply { if (onPkg != null) put("packageId", onPkg.id) else if (oldPkg != null) put("packageId", "") }   // "" = back to one by one
                     .apply { if (isAdmin) put("prices", pricesToJson(keep)) }
                     .apply { if (g != null && g.custId.isBlank()) put("oldPayPhones", JSONArray(g.payPhones)) })
                 Audit.log(prefs, "macmiil", "${payers.joinToString(",")} → $dp0" + (if (ids.isNotEmpty()) " (bundles ${ids.joinToString(",")})" else ""))
@@ -648,6 +666,7 @@ fun MainActivity.editCustomer(g: CustomerGroup?, preselect: Long? = null) {
             .setMessage(L("Delete ${gg.name.ifBlank { gg.dataPhone }}?"))
             .setPositiveButton(L("Delete")) { _, _ ->
                 db.deleteCustomerGroup(gg.key)
+                Packages.set(prefs, gg.custId, null)
                 queueCustomerOp(prefs, JSONObject().put("op", "del").put("id", gg.custId).put("payPhones", JSONArray(gg.payPhones)))
                 Audit.log(prefs, "macmiil:tirtir", gg.dataPhone)
                 refresh()
