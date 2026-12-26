@@ -3,6 +3,11 @@ package so.xirmo.auto
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
@@ -145,6 +150,73 @@ class LicenceStopsSendingTest {
         assertEquals(Status.QUEUED, db.txn(young)?.status)
     }
 
+    @Test fun oldRefundsAreHeldByTheTimeTheyWereOrdered() {
+        license(now - 1)
+        fun refund(paidHours: Double, orderedHours: Double) = aged(paidHours).also {
+            db.writableDatabase.execSQL("UPDATE txns SET status=?, updated=? WHERE id=?",
+                arrayOf<Any>(Status.REFUND_QUEUED, now - (orderedHours * 3_600_000).toLong(), it))
+        }
+        val old = refund(paidHours = 7.0, orderedHours = 6.1)
+        val fresh = refund(paidHours = 200.0, orderedHours = 1.0)      // an old payment, refunded just now
+        syncReply(renewed())
+        assertEquals(Status.WAITING, db.txn(old)?.status)
+        assertTrue(db.txn(old)!!.note, db.txn(old)!!.note.contains("Refund NOT sent"))
+        kick()
+        assertTrue("an old refund was started", db.txn(old)!!.note.contains("Refund NOT sent"))
+        // refunds are not set up here, so the queue can only refuse this one: it did pick it up
+        assertTrue(db.txn(fresh)!!.note, db.txn(fresh)!!.note.contains("is not set up"))
+    }
+
+    @Test fun nothingChangesTheOrderTimeOfAQueuedRefundWhileLocked() {
+        license(now - 1)
+        val id = queued(Status.REFUND_QUEUED)
+        val bundle = 987_654L
+        val ordered = now - 5 * 3_600_000L
+        db.writableDatabase.execSQL("UPDATE txns SET updated=?, bundle_id=? WHERE id=?", arrayOf<Any>(ordered, bundle, id))
+        kick()
+        syncReply(JSONObject().put("ok", false).put("error", "license").put("message", "expired").put("serverTime", now).put("tenantId", "T110"))
+        Incoming.recheckLocked(context); Incoming.recheckUnregistered(context)
+        Incoming.handle(context, "192", "You have successfully sent $0.10 to 615000111")
+        db.holdUnknownLegacyQueue(null); db.holdInterruptedExpiredRetries(null); db.timestampLegacyQueue(now)
+        db.remapBundles(mapOf(bundle to bundle + 1))
+        db.clearOldWaitingExceptExpiryReview(1); db.clearWaiting(false, "cleared")
+        XirmoWidget.update(context)
+        val t = db.txn(id)!!
+        assertEquals(Status.REFUND_QUEUED, t.status)
+        assertEquals("the remap did not run, so this proves less than it says", bundle + 1, t.bundleId)
+        assertEquals("the order time was changed", ordered, t.updated)
+    }
+
+    @Test fun loggingInAgainHoldsTheOldQueueToo() {
+        license(now - 1)
+        val old = aged(6.1); val young = aged(5.9)
+        FakePortal.reply = renewed().put("token", "licence-login").put("user", JSONObject().put("username", "test").put("name", "Test").put("role", "dealer")).toString()
+        FakePortal.answerRealAddress = true            // inside this process only: the login screen has a fixed address
+        val home = instrumentation.addMonitor(MainActivity::class.java.name, null, true)
+        try {
+            ActivityScenario.launch(LoginActivity::class.java).use { s ->
+                s.onActivity { a ->
+                    fun views(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { views(v.getChildAt(it)) } else emptyList()
+                    val all = views(a.window.decorView)
+                    all.filterIsInstance<EditText>().let { it[0].setText("test"); it[1].setText("not-a-password") }
+                    all.filterIsInstance<Button>().single { it.text.toString() == "Log in" }.performClick()
+                }
+                val end = SystemClock.elapsedRealtime() + 20_000
+                while (home.hits == 0 && SystemClock.elapsedRealtime() < end) SystemClock.sleep(50)
+            }
+            assertEquals("the login did not finish", 1, home.hits)
+            assertEquals("licence-login", prefs.token)
+            kick()
+            assertTrue(db.txn(old)!!.note, db.txn(old)!!.note.contains("Over 6 hours old when"))
+            assertTrue(db.txn(young)!!.note, db.txn(young)!!.note.contains("Bundle not found"))
+        } finally {
+            prefs.serverUrl = "http://127.0.0.1:9"
+            prefs.savedLogin = ""
+            FakePortal.answerRealAddress = false
+            instrumentation.removeMonitor(home)
+        }
+    }
+
     @Test fun aRunningAppKeepsItsOldQueue() {
         val id = aged(48.0)
         license(now + 86_400_000)
@@ -182,12 +254,13 @@ private object FakePortal {
     const val URL = "https://portal.invalid/api.php"
     @Volatile var reply = "{}"
     @Volatile var hits = 0
+    @Volatile var answerRealAddress = false
 
     init {
         java.net.URL.setURLStreamHandlerFactory { protocol ->
             if (protocol != "https") null else object : java.net.URLStreamHandler() {
                 override fun openConnection(u: java.net.URL): java.net.URLConnection {
-                    if (u.host != "portal.invalid") throw java.io.IOException("Tests may not reach ${u.host}")
+                    if (u.host != "portal.invalid" && !(answerRealAddress && u.toString() == Config.PORTAL_URL)) throw java.io.IOException("Tests may not reach ${u.host}")
                     return object : java.net.HttpURLConnection(u) {
                         override fun connect() {}
                         override fun disconnect() {}
