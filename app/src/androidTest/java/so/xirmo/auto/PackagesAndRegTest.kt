@@ -280,4 +280,66 @@ class PackagesAndRegTest {
         db.saveBundle(db.bundle(small)!!.copy(active = false))        // "Pkg Test Other" also costs $0.50 and is still active
         staysInWaiting(paid(1, payer))
     }
+
+    // ---------- no suggestion outside the package ----------
+
+    /** Swipes the Waiting card whose text contains [part] to the right, like a finger. */
+    private fun swipeRight(s: ActivityScenario<MainActivity>, part: String) = s.onActivity {
+        var v: View = texts().first { it.text.toString().contains(part) }
+        while (!v.isClickable) v = v.parent as View
+        val t0 = SystemClock.uptimeMillis()
+        fun send(action: Int, x: Float) = android.view.MotionEvent.obtain(t0, SystemClock.uptimeMillis(), action, x, 20f, 0).let { e -> v.dispatchTouchEvent(e); e.recycle() }
+        send(android.view.MotionEvent.ACTION_DOWN, 10f); send(android.view.MotionEvent.ACTION_MOVE, 200f)
+        send(android.view.MotionEvent.ACTION_MOVE, 950f); send(android.view.MotionEvent.ACTION_UP, 950f)
+    }
+    private fun notifSend(t: Txn, bundleId: Long) = NotifAction().onReceive(context, android.content.Intent(NotifAction.SEND)
+        .putExtra("txn", t.id).putExtra("bundle", bundleId).putExtra("phone", data))
+
+    @Test fun outsideThePackageThereIsNoSuggestionAndNoSwipeSend() {
+        saved(onPackage = true)
+        val t = paid(1, payer, "0.25"); assertEquals(Status.WAITING, t.status)
+        val outside = db.bundles(true).single { it.name == "Pkg Test Outside" }
+        assertNull("no Send button in the notification", Notif.suggest(context, t))
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.onActivity { a ->
+                a.selectTab(R.id.nav_waiting); a.refresh()
+                assertNull(a.autoChoice(t)); assertTrue(shows("Not in package Tanaad")); assertFalse(shows("Pkg Test Outside"))
+                notifSend(t, outside.id)              // a notification from before
+                assertEquals(Status.WAITING, db.txn(t.id)!!.status)
+            }
+            swipeRight(s, "Not in package Tanaad")
+            assertEquals("a swipe never sends it", Status.WAITING, db.txn(t.id)!!.status)
+            s.onActivity { assertTrue("the swipe opens the chooser", shows("Data number to load") || shows("Choose the bundle yourself")) }
+            tap(s, "Send bundle")
+            s.onActivity { assertTrue("nothing is chosen for the shop", shows("Choose a bundle")); assertFalse(shows("Yes, send")) }
+
+            s.onActivity { a -> val f = a.chooseOutsidePackage(t, Packages.all(prefs).single()); f.pickBundle!!(db.bundles(true).indexOfFirst { it.id == outside.id }) }
+            tap(s, "Send bundle")
+            assertEquals("not before the confirm", Status.WAITING, db.txn(t.id)!!.status)
+            Thread.sleep(300); tap(s, "Yes, send")
+            Thread.sleep(300); assertEquals(Status.FORWARD, db.txn(t.id)!!.status)
+            assertEquals(outside.id, db.txn(t.id)!!.bundleId); assertEquals(data, db.txn(t.id)!!.phone)
+        }
+    }
+
+    @Test fun insideThePackageOnlyThePackageBundleIsSuggested() {
+        saved(onPackage = true)
+        // it arrived before the customer got the package, with the other $0.50 bundle
+        val id = db.insertTxn("pkg-sms-9", data, 0.5, other, Status.WAITING, "Automatic is OFF", "", payer)
+        val t = db.txn(id)!!
+        assertEquals(small, Notif.suggest(context, t)!!.first.id)
+        ActivityScenario.launch(MainActivity::class.java).use { s -> s.onActivity { assertEquals(small, it.autoChoice(t)!!.first.id); notifSend(t, other) } }
+        assertEquals(Status.WAITING, db.txn(id)!!.status)
+    }
+
+    @Test fun withoutAPackageSuggestionAndSwipeAreAsBefore() {
+        saved(onPackage = false); prefs.autoEnabled = false
+        val t = paid(1, payer, "0.25"); assertEquals(Status.WAITING, t.status)
+        assertEquals("Pkg Test Outside", Notif.suggest(context, t)!!.first.name)
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            s.onActivity { it.selectTab(R.id.nav_waiting); it.refresh() }
+            swipeRight(s, "Pkg Test Outside")
+            assertEquals(Status.FORWARD, db.txn(t.id)!!.status)
+        }
+    }
 }

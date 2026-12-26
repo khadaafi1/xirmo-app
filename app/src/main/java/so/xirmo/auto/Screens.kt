@@ -57,6 +57,7 @@ fun plainReason(note: String, amount: Double = 0.0): String {
     val n = note.substringBefore("— Tallaabooyinka").substringBefore("— USSD steps").substringBefore("\n\n— hore —").substringBefore("\n\n— earlier —").trim()
     if (n == LEGACY_UNKNOWN_NOTE) return n
     Regex("(\\d+) bundles have this price \\(\\$([0-9.]+)\\)").find(n)?.let { return "${it.groupValues[1]} bundles cost $${it.groupValues[2]} — choose one" }
+    Regex("is not in this customer's package \\((.*?)\\) — choose").find(n)?.let { return "Not in package ${it.groupValues[1]}" }
     if (n.contains("Customer not registered")) return "New customer — register & send"
     Regex("Number (\\d+) is (\\w+) but the bundle is (\\w+)").find(n)?.let { return "Number is ${it.groupValues[2]}, bundle is ${it.groupValues[3]} — check" }
     if (n.contains("App is locked")) return "App was locked — " + n.substringAfter("App is locked:").substringBefore(".").trim().ifBlank { "check internet / rental" }
@@ -560,9 +561,9 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
                 background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(color) } })
         }
         if (choose.isNotEmpty()) needCard("${choose.size} payment${if (choose.size == 1) "" else "s"} need you · $" + fmt(Math.round(choose.sumOf { it.amount } * 100) / 100.0),
-            "Choose a bundle or reject", 0xFFD97706.toInt(), "Open") { if (choose.size == 1) decide(choose[0]) else selectTab(R.id.nav_waiting) }
+            "Choose a bundle or reject", 0xFFD97706.toInt(), "Open") { if (choose.size == 1) openPayment(choose[0]) else selectTab(R.id.nav_waiting) }
         if (failed.isNotEmpty()) needCard("${failed.size} send${if (failed.size == 1) "" else "s"} failed", failed.first().let { (if (it.phone.length == 9) it.phone.chunked(3).joinToString(" ") else it.phone) + " · " + plainReason(it.note, it.amount) },
-            C.DANGER, "Check") { if (failed.size == 1) decide(failed[0]) else selectTab(R.id.nav_waiting) }
+            C.DANGER, "Check") { if (failed.size == 1) openPayment(failed[0]) else selectTab(R.id.nav_waiting) }
     }
 
     // --- Sending now (live USSD steps) ---
@@ -638,7 +639,7 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
         if (recent.isEmpty()) col.card(stroke = false).text("No payments yet. Each payment shows here: green = sent, amber = choose, red = not sent.", 13f, color = C.MUTED)
         run {
             val names = db.bundles().associateBy({ it.id }, { it.name })
-            recent.forEach { t -> val c = col.card(); txnRow(c, t, names, showNote = false) { if (t.status == Status.WAITING) decide(t) else details(t, names) } }
+            recent.forEach { t -> val c = col.card(); txnRow(c, t, names, showNote = false) { if (t.status == Status.WAITING) openPayment(t) else details(t, names) } }
         }
     }
 
@@ -847,11 +848,12 @@ fun MainActivity.txnRow(
     val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     r.addView(mid, LinearLayout.LayoutParams(0, WRAP, 1f))
     mid.text(t.phone.ifBlank { "(no number)" }.let { p -> if (p.length == 9 && p.all { it.isDigit() }) p.chunked(3).joinToString(" ") else p }, 16f, bold = true)
-    val bundle = t.bundleId?.let { names[it] } ?: "No bundle chosen"
+    val outside = if (t.status == Status.WAITING && !failedSend(t)) Packages.choice(Prefs(this), Db.get(this), t)?.takeIf { it.bundle == null }?.pkg else null
+    val bundle = (if (outside != null) null else t.bundleId)?.let { names[it] } ?: "No bundle chosen"
     val ago = android.text.format.DateUtils.getRelativeTimeSpanString(t.created, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS, android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE)
     mid.text(if (!showNote && (t.status == Status.WAITING || t.status == Status.REJECTED) && t.note.isNotBlank()) plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount)
         else "$bundle  •  $ago", 12.5f, color = C.MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-    if (showNote && t.note.isNotBlank()) mid.text(if (t.status == Status.WAITING) plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount) else BundleInfo.mask(Prefs(this), t.note), 12.5f, bold = t.status == Status.WAITING, color = color).apply {
+    if (showNote && t.note.isNotBlank()) mid.text(if (outside != null) "Not in package ${outside.name}" else if (t.status == Status.WAITING) plainReason(BundleInfo.mask(Prefs(this), t.note), t.amount) else BundleInfo.mask(Prefs(this), t.note), 12.5f, bold = t.status == Status.WAITING, color = color).apply {
         maxLines = if (t.status == Status.WAITING && t.note == LEGACY_UNKNOWN_NOTE) Int.MAX_VALUE else 2
         ellipsize = TextUtils.TruncateAt.END
     }
@@ -987,7 +989,7 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
             txnRow(c, t, names, showNote = true) { if (on) waitPicked.remove(t.id) else waitPicked.add(t.id); refresh() }
             continue
         }
-        txnRow(c, t, names, showNote = true) { if (t.status == Status.WAITING) decide(t) else details(t, names) }
+        txnRow(c, t, names, showNote = true) { if (t.status == Status.WAITING) openPayment(t) else details(t, names) }
         if (waiting && canAddAsCustomer(t)) c.button("＋ Add as customer", null, outlined = true) { addAsCustomer(t) }
         if (waiting) swipeable(c.parent as View, t)
     }
@@ -999,7 +1001,8 @@ fun MainActivity.autoChoice(t: Txn): Pair<Xirmo, String>? {
     val payer = t.payer.ifBlank { t.phone }
     val cust = db.customerFor(SmsParser.normalizePhone(prefs, payer))
     val all = db.bundles(true)
-    val b = t.bundleId?.let { id -> all.firstOrNull { it.id == id } }
+    val inPackage = Packages.choice(prefs, db, t)
+    val b = if (inPackage != null) inPackage.bundle ?: return null else t.bundleId?.let { id -> all.firstOrNull { it.id == id } }
         ?: cust?.allBundles?.mapNotNull { id -> all.firstOrNull { it.id == id } }?.firstOrNull { kotlin.math.abs(cust.priceOf(it) - t.amount) < 0.001 }
         ?: return null
     val num = cust?.dataPhone ?: t.phone.ifBlank { payer }
@@ -1018,7 +1021,7 @@ fun MainActivity.waitSend(list: List<Txn>) {
         Toast.makeText(this, L("${ok.size} sent to the queue") + if (skipped > 0) L(" · $skipped need a bundle choice — open them") else "", Toast.LENGTH_LONG).show()
         waitPicked.clear(); waitSelect = false; SyncManager.syncSoon(this); QueueManager.kick(this); refresh()
     }
-    if (ok.isEmpty()) { Toast.makeText(this, L("Open each one and choose the bundle"), Toast.LENGTH_LONG).show(); if (list.size == 1) decide(list[0]); return }
+    if (ok.isEmpty()) { Toast.makeText(this, L("Open each one and choose the bundle"), Toast.LENGTH_LONG).show(); if (list.size == 1) openPayment(list[0]); return }
     if (retry > 0) MaterialAlertDialogBuilder(this).setTitle(L("Send again?"))
         .setMessage(L("$retry of these were tried before. Make sure the bundle did not arrive — otherwise the customer gets two."))
         .setPositiveButton(L("Send")) { _, _ -> go() }.setNegativeButton(L("Cancel"), null).show()
@@ -1073,7 +1076,7 @@ fun MainActivity.swipeable(card: View, t: Txn) {
                     val dx = e.rawX - x0; val w = card.width.coerceAtLeast(1)
                     card.animate().translationX(0f).setDuration(160).withEndAction { left.visibility = View.INVISIBLE; right.visibility = View.INVISIBLE }.start()
                     if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
-                        if (dx > w * 0.35f) { v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); if (auto) waitSend(listOf(t)) else decide(t) }
+                        if (dx > w * 0.35f) { v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); if (auto) waitSend(listOf(t)) else openPayment(t) }
                         else if (dx < -w * 0.35f) { v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); waitReject(listOf(t)) }
                     }
                     dragging = false; true

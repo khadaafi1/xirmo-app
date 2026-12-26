@@ -27,7 +27,9 @@ class NotifAction : BroadcastReceiver() {
                 val bId = i.getLongExtra("bundle", -1L)
                 val b = db.bundles(true).firstOrNull { it.id == bId }
                 val phone = SmsParser.normalizePhone(prefs, i.getStringExtra("phone").orEmpty())
-                if (b == null || phone.length < 7) {
+                // an older notification may still offer a bundle that is not in the customer's package
+                val outside = Packages.choice(prefs, db, t)?.let { it.bundle?.id != bId } == true
+                if (b == null || phone.length < 7 || outside) {
                     android.widget.Toast.makeText(ctx, L("Open the app to choose the bundle"), android.widget.Toast.LENGTH_LONG).show(); return
                 }
                 db.update(id, Status.sendStatus(prefs), "Approved by dealer (notification)", b.id, phone)

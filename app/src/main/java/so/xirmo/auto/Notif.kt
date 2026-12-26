@@ -121,6 +121,7 @@ object Notif {
         val payer = t.payer.ifBlank { t.phone }
         val cust = db.customerFor(SmsParser.normalizePhone(prefs, payer))
         val bundles = db.bundles(true)
+        Packages.choice(prefs, db, t)?.let { c -> return c.bundle?.let { it to (cust?.dataPhone ?: t.phone) } }   // never a bundle outside the package
         val same = { b: Xirmo -> kotlin.math.abs(b.price - t.amount) < 0.001 }
         val b = t.bundleId?.let { id -> bundles.firstOrNull { it.id == id } }
             ?: cust?.bundleId?.let { id -> bundles.firstOrNull { it.id == id && same(it) } }

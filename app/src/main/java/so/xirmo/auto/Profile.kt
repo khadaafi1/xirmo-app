@@ -91,7 +91,7 @@ fun MainActivity.showCustomer(g: CustomerGroup) {
 
     col.text("History", 15f, bold = true).setPadding(dp(4), dp(16), 0, dp(6))
     if (mine.isEmpty()) col.card(stroke = false).text("No purchase yet — the next payment from this number is sent automatically.", 13f, color = C.MUTED)
-    mine.take(60).forEach { t -> val c = col.card(); txnRow(c, t, names, showNote = false) { d.dismiss(); if (t.status == Status.WAITING) decide(t) else details(t, names) } }
+    mine.take(60).forEach { t -> val c = col.card(); txnRow(c, t, names, showNote = false) { d.dismiss(); if (t.status == Status.WAITING) openPayment(t) else details(t, names) } }
     d.show()
 }
 

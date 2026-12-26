@@ -195,7 +195,7 @@ class MainActivity : AppCompatActivity() {
             i?.removeExtra("decide")
             Notif.cancelPayment(this, dId)
             val t = Db.get(this).txn(dId)
-            if (t != null && t.status == Status.WAITING) window.decorView.post { decide(t) }
+            if (t != null && t.status == Status.WAITING) window.decorView.post { openPayment(t) }
             else android.widget.Toast.makeText(this, L("This payment was already handled"), android.widget.Toast.LENGTH_SHORT).show()
         }
     }

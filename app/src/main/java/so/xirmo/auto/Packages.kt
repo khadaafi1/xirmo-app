@@ -29,6 +29,16 @@ object Packages {
         return all(p).firstOrNull { it.id == o.optString("id") } ?: BundlePackage(o.optString("id"), o.optString("name"), bundleIds)
     }
 
+    /** What may be suggested for a package customer's payment: only the package's bundle at this amount, null = none. */
+    class Choice(val pkg: BundlePackage, val bundle: Xirmo?)
+
+    /** null = not a payment from a package customer: suggestions work as for everyone. */
+    fun choice(p: Prefs, db: Db, t: Txn): Choice? {
+        val cust = db.customerFor(SmsParser.normalizePhone(p, t.payer.ifBlank { return null })) ?: return null
+        val pkg = of(p, cust.custId, cust.allBundles) ?: return null
+        return Choice(pkg, cust.allBundles.mapNotNull { db.bundle(it) }.firstOrNull { it.active && kotlin.math.abs(cust.priceOf(it) - t.amount) < 0.001 })
+    }
+
     /** A save on this phone, before the portal has confirmed it. */
     fun set(p: Prefs, custId: String, pkg: BundlePackage?) {
         val o = obj(p.customerPackagesJson)
@@ -50,6 +60,56 @@ object Packages {
         }
         p.customerPackagesJson = o.toString()
     }
+}
+
+/** Opens a waiting payment. A package customer's payment never opens with a bundle outside the package already chosen. */
+fun MainActivity.openPayment(t: Txn) {
+    val c = Packages.choice(Prefs(this), Db.get(this), t)
+    when {
+        c == null -> decide(t)
+        c.bundle == null -> chooseOutsidePackage(t, c.pkg)
+        else -> decide(t.copy(bundleId = c.bundle.id))
+    }
+}
+
+/** The amount is not in the customer's package: nothing is chosen, the shop picks a bundle and confirms. */
+internal fun MainActivity.chooseOutsidePackage(t: Txn, pkg: BundlePackage): FormSheet {
+    val db = Db.get(this)
+    val prefs = Prefs(this)
+    val bundles = db.bundles(true)
+    val payer = t.payer
+    val cust = db.customerFor(SmsParser.normalizePhone(prefs, payer))
+    val retry = t.attempts > 0 || failedSend(t)
+    val f = FormSheet(this, "Not in package ${pkg.name}", "${cust?.name?.ifBlank { null } ?: "Customer"} · paid from $payer", R.drawable.ic_money, C.WARNING, badge = "$" + fmt(t.amount))
+    f.info("No bundle in this customer's package costs $${fmt(t.amount)}. Choose the bundle yourself, or open More… to reject or refund.", C.WARNING)
+    if (retry) f.info("⚠️ Already attempted. First check with the customer or the operator message that the bundle wasn't delivered.", C.DANGER, bold = true)
+    val phone = f.field("Data number to load", cust?.dataPhone ?: t.phone, android.text.InputType.TYPE_CLASS_PHONE, "", R.drawable.ic_people)
+    f.section("Choose a bundle")
+    val pick = f.bundlePicker(bundles, -1, allowAuto = false)
+    f.actions(if (retry) "Send again" else "Send bundle", R.drawable.ic_send, onPrimary = {
+        val num = cleanPhone(prefs, phone.text.toString())
+        val b = bundles.getOrNull(pick())
+        when {
+            num.length < 7 -> f.error("📞 Enter the data number")
+            b == null -> f.error("🏷 Choose a bundle")
+            else -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(L(if (retry) "Resend?" else "Confirm"))
+                .setMessage(L("Send ${b.name} ($${fmt(b.price)}) to $num? It is not in package ${pkg.name}. The customer paid $${fmt(t.amount)}.") +
+                    if (retry) "\n\n" + L("Make sure it didn't go out the first time — otherwise the customer gets two bundles.") else "")
+                .setPositiveButton(L("Yes, send")) { _, _ ->
+                    if (db.txn(t.id)?.status != Status.WAITING) f.error("This payment was already handled")
+                    else {
+                        if (retry) db.bumpAttempts(t.id)
+                        db.update(t.id, Status.sendStatus(prefs), if (retry) "Dealer: resent (retry)" else "Approved by dealer", b.id, num)
+                        Notif.cancelPayment(this, t.id)
+                        Audit.log(prefs, if (retry) "retry" else "dir", "$payer $${fmt(t.amount)} → $num (${b.name}) • not in package ${pkg.name}")
+                        SyncManager.syncSoon(this); QueueManager.kick(this); refresh(); f.dlg.dismiss()
+                    }
+                }.setNegativeButton(L("No"), null).show()
+        }
+        false
+    }, secondary = "More…" to { moreActions(t, payer) })
+    f.show()
+    return f
 }
 
 /**
