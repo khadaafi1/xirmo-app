@@ -48,7 +48,7 @@ class SavedCustomersOnlyTest {
         db.writableDatabase.delete("txns", "txid LIKE 'saved-only-%'", null)
         db.writableDatabase.delete("bundles", "name='Saved Only Test'", null)
         listOf(payer, amtel, evc, amtelData).forEach { p -> db.writableDatabase.delete("customers", "pay_phone=?", arrayOf(p)) }
-        sp.edit().remove("onlyReg").remove("askOnlyReg").putBoolean("setupDone", true).commit()
+        sp.edit().remove("onlyReg").remove("askOnlyReg").remove("amtelRuleSeen").putBoolean("setupDone", true).commit()
         prefs.logout(); prefs.deviceKey = ""; prefs.deviceRole = "both"; prefs.pendingCustomerOps = "[]"
     }
 
@@ -73,7 +73,7 @@ class SavedCustomersOnlyTest {
     }
 
     @Test fun bothLanguagesAreShownAsWritten() {
-        for (s in listOf(I18n.ONLY_SAVED_ASK, I18n.ONLY_SAVED_WHY, I18n.ONLY_SAVED_YES, I18n.ONLY_SAVED_NO, I18n.ONLY_SAVED_TITLE, I18n.ONLY_SAVED_SUB))
+        for (s in listOf(I18n.ONLY_SAVED_ASK, I18n.ONLY_SAVED_WHY, I18n.ONLY_SAVED_YES, I18n.ONLY_SAVED_NO, I18n.ONLY_SAVED_TITLE, I18n.ONLY_SAVED_SUB, I18n.ONLY_SAVED_AMTEL, I18n.AMTEL_RULE))
             assertEquals(s, L(s))
         assertEquals("not registered", L("aan diiwaan gashnayn"))
     }
@@ -200,14 +200,42 @@ class SavedCustomersOnlyTest {
 
     @Test fun payerOnTheSameNumberMustBeRegisteredFirst() = ownerRule(amtelData)
 
-    /** Documents today's behaviour with the setting OFF: the rule does not hold for a payer on the Amtel number itself. */
-    @Test fun withTheSettingOffAnUnregisteredSameNumberPayerIsSent() {
+    private fun bundle(operator: String, active: Boolean = true) = db.saveBundle(Xirmo(0, "Saved Only Test", 0.5, "*#06#", "", active, operator))
+
+    @Test fun amtelShopsAlwaysWaitForASavedPayer() {
         val txid = prefs.txidRegex
         try {
-            prefs.setupDone = true; prefs.onlyRegistered = false
-            db.saveBundle(Xirmo(0, "Saved Only Test", 0.5, "*#06#", "", true, "Amtel"))
-            assertEquals(Status.FORWARD, paid(1, amtelData).status)
-            assertEquals("no Amtel bundle fits the EVC number", Status.WAITING, paid(2, evc).status)
+            prefs.setupDone = true; prefs.onlyRegistered = false; bundle("Amtel")
+            assertTrue("can't be turned off", prefs.onlyRegistered)
+            for ((n, from) in listOf(1 to amtelData, 2 to evc)) {
+                val t = paid(n, from)
+                assertEquals(Status.WAITING, t.status); assertTrue(t.note, t.note.contains("Customer not registered"))
+            }
         } finally { prefs.txidRegex = txid }
+    }
+
+    @Test fun otherShopsKeepTheirOwnChoice() {
+        val txid = prefs.txidRegex
+        try {
+            prefs.setupDone = true; prefs.onlyRegistered = false; bundle("Hormuud"); bundle("Amtel", active = false)
+            assertFalse(prefs.onlyRegistered); assertFalse(prefs.showAmtelRule)
+            assertEquals(Status.FORWARD, paid(1, evc).status)
+            prefs.onlyRegistered = true
+            assertEquals(Status.WAITING, paid(2, evc).status)
+        } finally { prefs.txidRegex = txid }
+    }
+
+    @Test fun theNoticeIsShownUntilOkAndOnlyWhereTheRuleWasOff() {
+        prefs.setupDone = true; bundle("Amtel")
+        assertTrue(prefs.showAmtelRule); assertFalse(prefs.askOnlyRegistered)
+        prefs.deviceRole = "send"; assertFalse(prefs.showAmtelRule); prefs.deviceRole = "receive"
+        prefs.onlyRegistered = true; assertFalse("nothing changed for this shop", prefs.showAmtelRule); prefs.onlyRegistered = false
+        ActivityScenario.launch(MainActivity::class.java).use { s -> s.onActivity { a ->
+            a.refresh()
+            assertNotNull(button(a.window.decorView, I18n.AMTEL_RULE))
+            button(a.window.decorView, "OK")!!.performClick()
+            assertNull(button(a.window.decorView, I18n.AMTEL_RULE))
+            assertFalse(prefs.showAmtelRule)
+        } }
     }
 }

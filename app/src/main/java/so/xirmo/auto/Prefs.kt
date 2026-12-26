@@ -160,12 +160,23 @@ class Prefs(ctx: Context) {
 
     /** Kaliya macaamiisha diiwaan gashan (oo firfircoon) ayaa automatic loo diraa; kuwa kale → Waiting */
     var onlyRegistered: Boolean
-        get() = sp.getBoolean("onlyReg", false)
+        get() = sp.getBoolean("onlyReg", false) || amtelShop
         set(v) = sp.edit().putBoolean("onlyReg", v).remove("askOnlyReg").apply()   // chosen (Home or Settings) → never ask again
+
+    /** Amtel shops: the paying number is usually on another company, so it must be saved first. The rule can't be turned off. */
+    val amtelShop: Boolean
+        get() = Db.get(app).bundles(activeOnly = true).any { Operators.same(it.operator.trim(), "Amtel") }
+
+    /** Told once (until OK) on phones where the rule was off before. */
+    var amtelRuleSeen: Boolean
+        get() = sp.getBoolean("amtelRuleSeen", false)
+        set(v) = sp.edit().putBoolean("amtelRuleSeen", v).apply()
+    val showAmtelRule: Boolean
+        get() = !amtelRuleSeen && !sp.getBoolean("onlyReg", false) && deviceRole != "send" && userRole != "superadmin" && amtelShop
 
     /** Home asks once "only saved customers?" after the first setup. Phones that were already set up are never asked. */
     val askOnlyRegistered: Boolean
-        get() = sp.getBoolean("askOnlyReg", false) && deviceRole != "send" && userRole != "superadmin"
+        get() = sp.getBoolean("askOnlyReg", false) && deviceRole != "send" && userRole != "superadmin" && !amtelShop
 
     /** Haraaga wallet-ka (EVC/MyCash…) ee SMS-ka lacagta ugu dambeeyay: JSON {sender: {v, t}} */
     var wallets: String

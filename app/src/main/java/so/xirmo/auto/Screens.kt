@@ -177,6 +177,12 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             text("›", 24f, color = C.MUTED)
         }
     }
+    if (prefs.showAmtelRule) {   // stays until OK
+        val note = col.card(bg = alpha(C.WARNING, if (C.dark) 40 else 24))
+        note.setPadding(dp(16), dp(14), dp(16), dp(14))
+        note.text(I18n.AMTEL_RULE, 14.5f, bold = true)
+        note.button("OK", R.drawable.ic_check) { prefs.amtelRuleSeen = true; refresh() }
+    }
     if (prefs.askOnlyRegistered) {   // new phone: asked until answered; the answer can be changed in Settings
         val ask = col.card(bg = alpha(C.PRIMARY, if (C.dark) 40 else 18))
         ask.setPadding(dp(16), dp(14), dp(16), dp(14))

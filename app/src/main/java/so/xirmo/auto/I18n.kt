@@ -1115,7 +1115,11 @@ object I18n {
     const val ONLY_SAVED_TITLE = "Send only to saved customers\nU dir macaamiisha kaydsan oo keliya"
     const val ONLY_SAVED_SUB = "ON: payments from other numbers go to Waiting. OFF: the bundle goes to the number that paid.\n" +
         "ON: lacagta number-yada kale waxay tagtaa Waiting. OFF: xirmada waxaa loo diraa number-ka lacagta soo diray."
-    private val bothLanguages = setOf(ONLY_SAVED_ASK, ONLY_SAVED_WHY, ONLY_SAVED_YES, ONLY_SAVED_NO, ONLY_SAVED_TITLE, ONLY_SAVED_SUB)
+    const val ONLY_SAVED_AMTEL = "Always ON for shops with an Amtel bundle. Payments from other numbers go to Waiting.\n" +
+        "Had iyo jeer waa ON dukaamada leh xirmo Amtel. Lacagta number-yada kale waxay tagtaa Waiting."
+    const val AMTEL_RULE = "Payments from numbers that aren't saved now wait in Waiting. Save the customer (Pays from + Data number) to send automatically.\n" +
+        "Lacagta ka timaadda number aan kaydsanayn hadda waxay sugaysaa Waiting. Kaydi macmiilka (number-ka lacagta + number-ka data-da) si xirmadu automatic ugu baxdo."
+    private val bothLanguages = setOf(ONLY_SAVED_AMTEL, AMTEL_RULE, ONLY_SAVED_ASK, ONLY_SAVED_WHY, ONLY_SAVED_YES, ONLY_SAVED_NO, ONLY_SAVED_TITLE, ONLY_SAVED_SUB)
 
     private val marker = Regex("\u0001(\\d+)\u0002")
 
