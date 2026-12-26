@@ -66,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var swipe: SwipeRefreshLayout
     private lateinit var fab: ExtendedFloatingActionButton
     var historyFilter: String? = null
+    var historyQuery = ""
     var dashMore: Boolean
         get() = Prefs(this).dashMore
         set(v) { Prefs(this).dashMore = v }
@@ -78,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     val waitPicked = mutableSetOf<Long>()
     var justAddedAt = 0L
     internal var refreshCustomersInPlace: (() -> Boolean)? = null
+    internal var refreshHistoryInPlace: (() -> Boolean)? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -405,6 +407,10 @@ class MainActivity : AppCompatActivity() {
         val prefs = Prefs(this)
         val lic = License.state(prefs)
         if (lic == License.State.OK && tab == R.id.nav_customers && refreshCustomersInPlace?.invoke() == true) {
+            updateWaitingNavigation()
+            return
+        }
+        if (lic == License.State.OK && tab == R.id.nav_history && refreshHistoryInPlace?.invoke() == true) {
             updateWaitingNavigation()
             return
         }

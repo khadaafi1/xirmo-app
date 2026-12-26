@@ -536,6 +536,24 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         }
     }
 
+    fun searchTxns(query: String, statuses: List<String>? = null, limit: Int = 300): List<Txn> {
+        require(query.isNotBlank())
+        if (statuses != null && statuses.isEmpty()) return emptyList()
+        val statusWhere = statuses?.let { " AND status IN (${it.joinToString(",") { "?" }})" }.orEmpty()
+        val args = mutableListOf(query, query, query, query).apply { statuses?.let { addAll(it) } }
+        readableDatabase.rawQuery(
+            """SELECT $txnCols FROM txns WHERE
+               (instr(lower(txid), lower(?)) > 0 OR instr(phone, ?) > 0 OR instr(payer, ?) > 0 OR
+                EXISTS (SELECT 1 FROM bundles b WHERE b.id=txns.bundle_id AND instr(lower(b.name), lower(?)) > 0))
+               $statusWhere ORDER BY id DESC LIMIT $limit""",
+            args.toTypedArray()
+        ).use { c ->
+            val out = ArrayList<Txn>()
+            while (c.moveToNext()) out.add(c.toTxn())
+            return out
+        }
+    }
+
     fun next(status: String): Txn? =
         readableDatabase.rawQuery(
             "SELECT $txnCols FROM txns WHERE status=? ORDER BY id ASC LIMIT 1", arrayOf(status)
