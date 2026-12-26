@@ -14,6 +14,9 @@ android {
         targetSdk = 35
         versionCode = 167
         versionName = "2.9.4-test"
+        // Unfinished work: off unless a test build asks for it (-PpayRent=true / -PexpiryStop=true).
+        buildConfigField("boolean", "PAY_RENT", (project.findProperty("payRent") == "true").toString())
+        buildConfigField("boolean", "EXPIRY_STOP", (project.findProperty("expiryStop") == "true").toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { buildConfig = true }

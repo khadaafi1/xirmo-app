@@ -81,7 +81,8 @@ object SyncManager {
         val sentDeviceKey = prefs.deviceKey
         val sentBinding = prefs.authBinding(sentToken, sentDeviceKey)
         val sentTenant = prefs.boundTenant(sentBinding)
-        val expiryReports = db.pendingExpiryReports(sentTenant)
+        // off: reports stored by an earlier build stay on the phone, unsent
+        val expiryReports = if (BuildConfig.EXPIRY_STOP) db.pendingExpiryReports(sentTenant) else emptyList()
         val commandReports = expiryReports.filter { it.commandId != null }
         val localReports = expiryReports.filter { it.commandId == null }
         val audit = Audit.pending(prefs)
@@ -304,6 +305,7 @@ object SyncManager {
         // ↓ Amarrada dealer-ka (portal)
         val acks = mutableListOf<String>()
         var changed = false
+        val commandTenant = res.optString("tenantId")   // blank for the superadmin: nothing to link, but the send must still work
         res.optJSONArray("commands")?.let { arr ->
             for (i in 0 until arr.length()) {
                 checkAccount()
@@ -320,7 +322,7 @@ object SyncManager {
                                 checkAccount()
                                 if (localId == null) {
                                     val txnId = db.insertTxn("P$id", phone, b.price, b.id, Status.QUEUED, "Portal: gacanta", "")
-                                    if (txnId > 0) db.linkExpiryCommand(txnId, res.optString("tenantId"), id, sentBinding)
+                                    if (txnId > 0 && commandTenant.isNotBlank()) db.linkExpiryCommand(txnId, commandTenant, id, sentBinding)
                                     changed = true
                                 } else {
                                     val t = db.txn(localId)
@@ -329,7 +331,7 @@ object SyncManager {
                                         if (t.attempts > 0 || t.note.hasAny("Fashil", "Failed")) db.bumpAttempts(localId)
                                         val status = Status.sendStatus(prefs)
                                         db.update(localId, status, "Portal: resent (retry)", b.id, phone)
-                                        db.linkExpiryCommand(localId, res.optString("tenantId"), id, sentBinding)
+                                        if (commandTenant.isNotBlank()) db.linkExpiryCommand(localId, commandTenant, id, sentBinding)
                                         changed = true
                                     }
                                 }
@@ -343,7 +345,7 @@ object SyncManager {
                                 checkAccount()
                                 val status = Status.sendStatus(prefs)
                                 val txnId = db.insertTxn("B$id", phone, 0.0, b.id, status, "🎁 Bonus — loyal customer", "")
-                                if (txnId > 0) db.linkExpiryCommand(txnId, res.optString("tenantId"), id, sentBinding)
+                                if (txnId > 0 && commandTenant.isNotBlank()) db.linkExpiryCommand(txnId, commandTenant, id, sentBinding)
                                 changed = true
                             }
                         }

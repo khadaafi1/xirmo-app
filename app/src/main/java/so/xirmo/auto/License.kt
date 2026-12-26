@@ -64,7 +64,22 @@ object License {
         return State.OK
     }
 
+    /** 2.9.4-b167 rule, used while EXPIRY_STOP is off. */
+    private fun baseState(p: Prefs): State {
+        val now = System.currentTimeMillis()
+        if (p.licenseBlocked) return State.EXPIRED
+        if (p.licenseExpires <= 0L) return State.OFFLINE
+        val lastCheck = maxOf(p.lastSyncOk, p.loginAt)
+        if (lastCheck > 0 && now < lastCheck - 10 * 60_000L) return State.CLOCK
+        if (now + p.serverOffset >= p.licenseExpires) return State.EXPIRED
+        // any answer from the portal counts as "online": a portal-side error must never lock a working phone
+        val alive = maxOf(lastCheck, p.lastContact)
+        if (now - alive > maxOf(p.graceHours, 24) * 3_600_000L) return State.OFFLINE
+        return State.OK
+    }
+
     fun state(p: Prefs): State {
+        if (!BuildConfig.EXPIRY_STOP) return baseState(p)
         val s = snapshot(p)
         if (!s.blocked && s.authBinding != p.authBinding()) return State.OFFLINE
         return evaluate(s.blocked, s.expires, s.grace, LicenseClock.parse(s.clock),
@@ -73,6 +88,7 @@ object License {
 
     fun active(p: Prefs): Boolean {
         val s = state(p)
+        if (!BuildConfig.EXPIRY_STOP) return s == State.OK
         val app = p.appContext
         if (Looper.myLooper() == Looper.getMainLooper()) {
             holdUnknownLegacy(p)
@@ -85,6 +101,7 @@ object License {
     }
 
     private fun holdUnknownLegacy(p: Prefs) {
+        if (!BuildConfig.EXPIRY_STOP) return
         val db = Db.get(p.appContext)
         if (db.holdUnknownLegacyQueue(QueueManager.current?.txnId) > 0) {
             SyncManager.syncSoon(p.appContext)
@@ -95,6 +112,7 @@ object License {
 
     private fun hold(p: Prefs) {
         check(Looper.myLooper() == Looper.getMainLooper())
+        if (!BuildConfig.EXPIRY_STOP) return
         holdUnknownLegacy(p)
         val db = Db.get(p.appContext)
         val unknownBefore = db.countUnknownExpiryReports()
@@ -107,6 +125,8 @@ object License {
     }
 
     fun daysLeft(p: Prefs): Int {
+        if (!BuildConfig.EXPIRY_STOP)
+            return ceil((p.licenseExpires - (System.currentTimeMillis() + p.serverOffset)) / DAY.toDouble()).toInt()
         val s = snapshot(p)
         val now = LicenseClock.parse(s.clock)?.now(SystemClock.elapsedRealtime(), boot(p)) ?: return 0
         return ceil((s.expires - now) / DAY.toDouble()).toInt()
@@ -158,10 +178,10 @@ object License {
             val changedTenant = old.tenant.isNotBlank() && tenant.isNotBlank() && tenant != old.tenant
             val previousExpiry = if (old.lastExpires > 0) old.lastExpires else old.expires
             val lapsed = !changedTenant && previousExpiry > 0 && serverTime > 0 && serverTime >= previousExpiry
-            val needsHold = changedTenant || !ok || lapsed || state(p) == State.EXPIRED
+            val needsHold = BuildConfig.EXPIRY_STOP && (changedTenant || !ok || lapsed || state(p) == State.EXPIRED)
             if (needsHold && ok) store(p, old, null, 0, false, "Awaiting expiry reconciliation", old.clock,
                 old.tenant, old.lastExpires, p.licenseTenantVerified, old.authBinding)
-            require(tenant.isNotBlank() || p.userRole == "superadmin") { "Portal response is missing tenantId" }
+            require(!BuildConfig.EXPIRY_STOP || tenant.isNotBlank() || p.userRole == "superadmin") { "Portal response is missing tenantId" }
             Db.get(p.appContext).setExpiryTenant(tenant, authBinding,
                 assignUnknown = !changedTenant || old.authBinding != authBinding)
             holdUnknownLegacy(p)
@@ -185,7 +205,8 @@ object License {
 
     fun message(p: Prefs, s: State) = when (s) {
         State.EXPIRED -> p.licenseMsg.ifBlank { "Renew the yearly rental so the app works again." }
-        State.OFFLINE -> "Connect to the internet so the rental can be checked, then tap \"Try again\"."
+        State.OFFLINE -> (if (BuildConfig.EXPIRY_STOP) "" else "The app can't run more than ${p.graceHours} hours without internet. ") +
+            "Connect to the internet so the rental can be checked, then tap \"Try again\"."
         State.CLOCK -> "The phone's date and time were set back. Turn on \"Automatic date & time\" in Settings."
         State.OK -> ""
     }

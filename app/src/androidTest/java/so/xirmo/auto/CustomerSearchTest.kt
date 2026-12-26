@@ -44,6 +44,7 @@ class CustomerSearchTest {
         val clock = LicenseClock(now, SystemClock.elapsedRealtime(), boot).toString()
         prefs.saveLicenseSnapshot(now + 86_400_000, false, "", "", "", 72, 0, clock, "T110",
             now + 86_400_000, true, prefs.authBinding())
+        prefs.lastContact = now
         val db = Db.get(context)
         val phone = "700123987"
         check(db.customerFor(phone) == null)

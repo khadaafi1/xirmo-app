@@ -26,6 +26,7 @@ class ExpirySafeguardsTest {
     private val tenant = "T110"
 
     @Before fun setup() {
+        org.junit.Assume.assumeTrue("Needs -PexpiryStop=true", BuildConfig.EXPIRY_STOP)
         check(context.packageName.endsWith(".expirytest")) { "Tests require the isolated expiryTest application ID" }
         check(Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish")) { "Emulator required" }
         db = Db.get(context)

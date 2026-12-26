@@ -59,6 +59,7 @@ object RentPay {
                 "The full period is added when the owner confirms. Ref " + pend.optString("ref"), 12.5f, color = C.MUTED)
             return true
         }
+        if (!BuildConfig.PAY_RENT) return false   // Home shows its plain "rental expires" notice instead
         val left = License.daysLeft(p)
         if (!locked && !(p.licenseExpires > 0 && left <= 7)) return false
         val amount = i.optDouble("amount", 0.0)
@@ -80,6 +81,12 @@ object RentPay {
         val pend = i?.optJSONObject("pending")
         if (pend != null) { card(act, col, p, locked = true); return }
         val amount = i?.optDouble("amount", 0.0) ?: 0.0
+        if (!BuildConfig.PAY_RENT) {
+            val c = col.card()
+            c.setPadding(act.dp(16), act.dp(14), act.dp(16), act.dp(14))
+            c.text((if (amount > 0) "Rent to pay: $" + fmt(amount) + ". " else "") + "Pay XIRMO DATA directly. The app opens after the owner confirms.", 14f, bold = true)
+            return
+        }
         val rs = routes(act, p)
         if (i == null || amount <= 0 || rs.isEmpty()) {
             val all = i?.optJSONArray("routes")
@@ -115,7 +122,7 @@ object RentPay {
         if (sp.getString("last", "") == key) return
         sp.edit().putString("last", key).apply()
         val amt = info(p)?.optDouble("amount", 0.0) ?: 0.0
-        val pay = if (amt > 0) "Open the app → Pay rent $" + fmt(amt) + "." else "Pay the rent to keep the app working."
+        val pay = if (!BuildConfig.PAY_RENT) "Pay XIRMO DATA directly." else if (amt > 0) "Open the app → Pay rent $" + fmt(amt) + "." else "Pay the rent to keep the app working."
         if (level == 0) Notif.rent(ctx, "⛔ Rent ended — bundles are NOT being sent",
             "Payments now go to the Waiting list. $pay The app starts sending again as soon as it is paid.", true)
         else Notif.rent(ctx, "⏳ Rent ends " + (if (left <= 1) "tomorrow" else "in $left days"),
@@ -137,6 +144,7 @@ object RentPay {
     fun openSheet(act: MainActivity) { val p = Prefs(act); val i = info(p) ?: return; sheet(act, p, i.optDouble("amount"), routes(act, p)) }
 
     private fun sheet(act: MainActivity, p: Prefs, amount: Double, rs: List<Route>) {
+        if (!BuildConfig.PAY_RENT) return   // the only way to QueueManager.startRent
         val f = FormSheet(act, "Pay rent", "Sent from this phone with the saved PIN", R.drawable.ic_money)
         val pick: () -> Int = if (rs.size > 1) { f.section("PAY WITH"); f.chips(rs.map { it.name }, 0) } else { { 0 } }
         val first = rs[0]
