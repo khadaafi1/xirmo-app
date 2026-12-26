@@ -104,6 +104,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (!Prefs(this).setupDone) startActivity(Intent(this, PermissionsActivity::class.java)) // marka ugu horeysa: hage ogolaanshaha
         AppLock.install(application)
+        SavedLogin.tidy(Prefs(this))
         try { Nightly.schedule(this) } catch (_: Throwable) {}
         setContentView(R.layout.activity_main)
         applyScreenBackground()
@@ -532,7 +533,7 @@ class MainActivity : AppCompatActivity() {
             handler.postDelayed({ refresh() }, 4000)
         }
         col.button("Log out", R.drawable.ic_error, outlined = true) {
-            prefs.logout()
+            prefs.logoutByUser()
             startActivity(Intent(this, LoginActivity::class.java))
             finish()
         }

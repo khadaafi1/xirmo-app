@@ -157,7 +157,7 @@ fun MainActivity.buildDrawer(panel: NestedScrollView) {
             .setView(box)
             .setPositiveButton("Ka bax") { _, _ ->
                 if (wipe.isChecked) prefs.clearPin()
-                prefs.logout()
+                prefs.logoutByUser()
                 startActivity(Intent(this, LoginActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()

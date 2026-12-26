@@ -257,7 +257,7 @@ class LicenceStopsSendingTest {
 }
 
 /** Answers https://portal.invalid/ inside the test process; every other address keeps its normal handler. */
-private object FakePortal {
+internal object FakePortal {
     const val URL = "https://portal.invalid/api.php"
     @Volatile var reply = "{}"
     @Volatile var hits = 0

@@ -186,7 +186,7 @@ object SyncManager {
             if (res.optString("error") == "auth") {
                 // the person (or the phone key) must log in again. Don't lock now: the phone keeps sending until the
                 // normal offline limit, which gives the admin time to log in.
-                prefs.logout(); prefs.deviceKey = ""; prefs.lastContact = 0L
+                prefs.savedLogin = ""; prefs.logout(); prefs.deviceKey = ""; prefs.lastContact = 0L
                 Notif.loginNeeded(app)
             }
             prefs.lastSyncError = res.optString("message", "Portal-ku wuu diiday")

@@ -228,7 +228,7 @@ class Prefs(ctx: Context) {
     /** Fingerprint / screen-lock to open the app. */
     var appLock: Boolean
         get() = sp.getBoolean("appLock", false)
-        set(v) = sp.edit().putBoolean("appLock", v).apply()
+        set(v) { sp.edit().putBoolean("appLock", v).apply(); if (!v) savedLogin = "" }   // no App lock → no fingerprint login
 
     // ---------- Portal / login ----------
 
@@ -663,8 +663,11 @@ class Prefs(ctx: Context) {
             check(sp.edit().putString("licAuth", binding).commit()) { "Could not preserve phone license" }
         }
     }
+    /** The person tapped Log out: the fingerprint login goes too. (A session that ends by itself keeps it.) */
+    fun logoutByUser() { savedLogin = ""; logout() }
     /** Removed in the portal (or its key is no longer valid): the phone stops. */
     fun removePhone(msg: String) {
+        savedLogin = ""
         logout(); deviceKey = ""; removedMsg = msg
         licenseBlocked = true; licenseMsg = msg
     }

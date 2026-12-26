@@ -83,11 +83,13 @@ class LoginActivity : AppCompatActivity() {
         pass.typeface = user.typeface   // no monospace in the password box
         (pass.parent?.parent as? com.google.android.material.textfield.TextInputLayout)?.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE
 
-        val bioOk = try { androidx.biometric.BiometricManager.from(this).canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
-            androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS } catch (_: Exception) { false }
+        SavedLogin.tidy(prefs)
+        val strong = SavedLogin.strongReady(this)
+        val canSave = SavedLogin.allowed(prefs, strong)
         val opts = form.row().apply { setPadding(dp(2), dp(10), dp(2), dp(4)) }
         val remember = com.google.android.material.checkbox.MaterialCheckBox(this).apply {
-            text = L(if (bioOk) "Remember me (fingerprint)" else "Remember me"); textSize = 13f; isChecked = prefs.savedLogin.isNotBlank() || bioOk; setTextColor(C.TEXT) }
+            text = L("Remember me (fingerprint)"); textSize = 13f; isChecked = canSave; setTextColor(C.TEXT)
+            visibility = if (canSave) View.VISIBLE else View.INVISIBLE }   // nothing is saved without App lock and a strong fingerprint
         opts.addView(remember, LinearLayout.LayoutParams(0, WRAP, 1f))
         opts.text("Forgot password?", 13f, bold = true, color = C.PRIMARY).setOnClickListener {
             try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Config.PORTAL_URL.substringBeforeLast("/") + "/#forgot"))) } catch (_: Exception) {} }
@@ -106,14 +108,15 @@ class LoginActivity : AppCompatActivity() {
             ).apply { setPadding(0, dp(10), 0, dp(2)) }
         val err = form.text("", 14f, bold = true, color = C.DANGER)
         // fingerprint: fills the saved login and logs in
-        if (bioOk && prefs.savedLogin.contains('\n')) form.button("☝  Log in with fingerprint", null, outlined = true) {
+        if (SavedLogin.offered(prefs, strong)) form.button("☝  Log in with fingerprint", null, outlined = true) {
             val bp = androidx.biometric.BiometricPrompt(this, androidx.core.content.ContextCompat.getMainExecutor(this), object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(r: androidx.biometric.BiometricPrompt.AuthenticationResult) {
+                    if (!SavedLogin.offered(prefs, true)) { err.text = "Enter your phone number and password"; return }   // deleted while this screen was open
                     val (u, pw) = prefs.savedLogin.split('\n', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
                     user.setText(u); pass.setText(pw); btn.performClick()
                 }
             })
-            bp.authenticate(androidx.biometric.BiometricPrompt.PromptInfo.Builder().setTitle(L("Log in to XIRMO DATA"))
+            bp.authenticate(androidx.biometric.BiometricPrompt.PromptInfo.Builder().setAllowedAuthenticators(SavedLogin.AUTH).setTitle(L("Log in to XIRMO DATA"))
                 .setSubtitle(L("Touch the sensor")).setNegativeButtonText(L("Use password")).build())
         }
 
@@ -180,6 +183,7 @@ class LoginActivity : AppCompatActivity() {
                         try { History.restore(this, prefs) } catch (_: Exception) {}       // dib-u-rakibid: payments of the last 30 days
                         null
                     } else {
+                        SavedLogin.afterRefusal(prefs, res, u, p)
                         if (res.optString("error") == "license" && prefs.authBinding() == previousBinding &&
                             (prefs.receiptShop()?.tenantId ?: prefs.boundTenant(previousBinding)) == res.optString("tenantId")) {
                             prefs.saveReceiptShop(res, previousBinding)
@@ -194,7 +198,7 @@ class LoginActivity : AppCompatActivity() {
                     btn.text = L("Log in")
                     portalProgress.visibility = View.GONE
                     if (result == null) {
-                        prefs.savedLogin = if (remember.isChecked) user.text.toString().trim() + "\n" + pass.text.toString() else ""
+                        SavedLogin.afterLogin(prefs, SavedLogin.strongReady(this), remember.isChecked, u, p)
                         AppLock.markUnlocked(this)
                         SyncManager.start(this)
                         startActivity(Intent(this, MainActivity::class.java)

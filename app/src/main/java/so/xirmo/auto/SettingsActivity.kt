@@ -364,7 +364,7 @@ class SettingsActivity : AppCompatActivity() {
                     .setMessage(if (p.deviceKey.isNotBlank()) "This phone keeps sending bundles and reporting to the portal. Only the admin can stop it (Portal → Phones → Remove). Your PINs stay on this phone."
                         else "Automatic sending (SMS → bundle) keeps working, but the phone won't sync with the portal until you sign in again. Your PINs stay on this phone.")
                     .setPositiveButton("Log out") { _, _ ->
-                        p.logout()
+                        p.logoutByUser()
                         startActivity(Intent(this@SettingsActivity, LoginActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                         finish()
