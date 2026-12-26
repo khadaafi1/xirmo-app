@@ -177,6 +177,19 @@ fun MainActivity.buildDashboard(col: LinearLayout) {
             text("›", 24f, color = C.MUTED)
         }
     }
+    if (prefs.askOnlyRegistered) {   // new phone: asked until answered; the answer can be changed in Settings
+        val ask = col.card(bg = alpha(C.PRIMARY, if (C.dark) 40 else 18))
+        ask.setPadding(dp(16), dp(14), dp(16), dp(14))
+        ask.text(I18n.ONLY_SAVED_ASK, 16f, bold = true)
+        ask.text(I18n.ONLY_SAVED_WHY, 13f, color = C.MUTED)
+        fun answer(only: Boolean) {
+            prefs.onlyRegistered = only
+            Audit.log(prefs, "only saved customers", (if (only) "on" else "off") + " • setup")
+            SyncManager.syncSoon(this); refresh()
+        }
+        ask.button(I18n.ONLY_SAVED_YES, R.drawable.ic_check) { answer(true) }
+        ask.button(I18n.ONLY_SAVED_NO, null, outlined = true) { answer(false) }
+    }
     if (prefs.deviceRole != "receive") homeBalance(col)
     val today = dayStart(0)
     val (todaySum, todayCount) = db.doneBetween(today, Long.MAX_VALUE)
@@ -968,6 +981,7 @@ fun MainActivity.buildTxns(col: LinearLayout, waiting: Boolean) {
             continue
         }
         txnRow(c, t, names, showNote = true) { if (t.status == Status.WAITING) decide(t) else details(t, names) }
+        if (waiting && canAddAsCustomer(t)) c.button("＋ Add as customer", null, outlined = true) { addAsCustomer(t) }
         if (waiting) swipeable(c.parent as View, t)
     }
 }
@@ -1567,6 +1581,88 @@ fun MainActivity.buildRentMode(col: LinearLayout) {
     }
 }
 
+
+/** Waiting only because the payer is not saved, and no USSD was tried for it. */
+private fun MainActivity.canAddAsCustomer(t: Txn): Boolean =
+    t.attempts == 0 && t.note.contains("Customer not registered") &&
+        t.payer.ifBlank { t.phone }.let { it.length >= 7 && Db.get(this).customerFor(it) == null }
+
+/**
+ * Keep every held payment of [payer] in Waiting once they are saved: the customer re-check (Customers, every portal sync)
+ * only releases notes that say the customer is missing, so this note stops it. Call it BEFORE saving the customer.
+ */
+private fun MainActivity.holdForManualSend(payer: String, dataPhone: String) {
+    val db = Db.get(this)
+    db.txns(Status.WAITING, 2000).filter { t ->
+        t.payer.ifBlank { t.phone } == payer && t.attempts == 0 && !t.note.hasAny("USSD steps", "Tallaabooyinka USSD", "— earlier —", "— hore —") &&
+            t.note.hasAny("👤", "is unknown — add it in Customers", "bundles have this price", "No bundle costs")
+    }.forEach { db.update(it.id, Status.WAITING, "Customer saved. Not sent yet — tap this payment to send it.", phone = dataPhone) }
+}
+
+/**
+ * New customer from a Waiting payment: the payer is filled in, the shop types the data number (e.g. their Amtel number).
+ * "Save only" never sends. Only a "Save and send …" button releases a payment, and only this one.
+ */
+internal fun MainActivity.addAsCustomer(t: Txn): FormSheet {
+    val db = Db.get(this)
+    val prefs = Prefs(this)
+    val payer = t.payer.ifBlank { t.phone }
+    val f = FormSheet(this, "New customer", "Pays from $payer", R.drawable.ic_people, C.PRIMARY2, badge = "$" + fmt(t.amount))
+    val data = f.field("Data number", "", PHONE, "71xxxxxxx", R.drawable.ic_send)
+    data.cleanCustomerPhoneOnPaste(prefs)
+    val sendBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    f.body.addView(sendBox, LinearLayout.LayoutParams(MATCH, WRAP))
+    f.info("Next time this customer pays, the bundle goes to this number automatically (if automatic sending is on).", C.MUTED)
+
+    fun number() = cleanPhone(prefs, data.text.toString())
+    fun complete(num: String) = num.length >= maxOf(prefs.phoneDigits, 7)
+    /** [send] = the bundle to send now, null = save only. */
+    fun save(send: Xirmo?): Boolean {
+        val num = number()
+        val owner = db.customerFor(num)
+        val problem = when {
+            !complete(num) -> "📞 Enter the data number"
+            // a sync re-checks Waiting on its own thread: never change the same payment at the same moment
+            SyncManager.isSyncing -> "Syncing with the portal — try again in a few seconds."
+            db.customerFor(payer) != null || db.txn(t.id)?.status != Status.WAITING -> "This payment or customer has just changed. Close this and check Waiting again."
+            owner != null -> "$num already belongs to ${owner.name.ifBlank { "another customer" }}. Open them in Customers and add $payer under \"Pays from\"."
+            send != null && db.recentSendTo(num, send.id, t.id) != null -> "${send.name} was sent to this number less than a minute ago. Check with the customer before sending again."
+            else -> null
+        }
+        if (problem != null) { f.error(problem); return false }
+        holdForManualSend(payer, num)
+        if (send != null) {
+            db.update(t.id, Status.sendStatus(prefs), "Approved by dealer", send.id, num)
+            Notif.cancelPayment(this, t.id)
+            Audit.log(prefs, "dir", "$payer $${fmt(t.amount)} → $num (${send.name})")
+        }
+        registerCustomer(payer, num, send?.id)
+        SyncManager.syncSoon(this)
+        if (send != null) QueueManager.kick(this)
+        refresh()
+        android.widget.Toast.makeText(this, L(if (send != null) "✓ Customer saved — sending ${send.name}" else "✓ Customer saved — nothing was sent"), android.widget.Toast.LENGTH_LONG).show()
+        return true
+    }
+    fun drawSend() {
+        sendBox.removeAllViews()
+        val num = number()
+        if (!complete(num)) return
+        val fits = db.bundlesByPrice(t.amount, Operators.of(prefs, num))
+        val masked = num.take(3) + "•••" + num.takeLast(3)
+        fits.take(5).forEach { b ->
+            sendBox.button("Save and send $${"%.2f".format(java.util.Locale.US, t.amount)} — ${b.name} → $masked", R.drawable.ic_send) { if (save(b)) f.dlg.dismiss() }
+        }
+        if (fits.isEmpty()) sendBox.text("No bundle costs $${fmt(t.amount)} for this number. Save the customer, then choose a bundle in Waiting.", 13f, color = C.WARNING)
+    }
+    data.addTextChangedListener(object : android.text.TextWatcher {
+        override fun afterTextChanged(e: android.text.Editable?) { f.error(null); drawSend() }
+        override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+        override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+    })
+    f.actions("Save only — don't send", R.drawable.ic_check, onPrimary = { save(null) })
+    f.show()
+    return f
+}
 
 /** Macmiil cusub (Waiting-ka): number lacag → number data + xirmadiisa. */
 fun MainActivity.registerCustomer(payer: String, dataPhone: String, bundleId: Long?) {

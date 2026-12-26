@@ -1106,6 +1106,17 @@ object I18n {
             Triple(so, Regex("(?<![\\p{L}\\p{N}'-])" + Regex.escape(so) + "(?![\\p{L}\\p{N}'-])"), e)
         }
     }
+    // Shown in both languages on purpose: t() must not turn the Somali half into English.
+    const val ONLY_SAVED_ASK = "Send bundles only to saved customers?\nXirmooyinka ma loo diraa macaamiisha kaydsan oo keliya?"
+    const val ONLY_SAVED_WHY = "Recommended for Amtel/Somtel shops. If a number you haven't saved pays, the payment goes to Waiting and you decide.\n" +
+        "Waxaa lagula talinayaa dukaamada Amtel/Somtel. Haddii number aan kaydsanayn lacag soo diro, lacagtu waxay tagaysaa Waiting, adigaana go'aaminaya."
+    const val ONLY_SAVED_YES = "Yes, saved only · Haa"
+    const val ONLY_SAVED_NO = "No, everyone · Maya"
+    const val ONLY_SAVED_TITLE = "Send only to saved customers\nU dir macaamiisha kaydsan oo keliya"
+    const val ONLY_SAVED_SUB = "ON: payments from other numbers go to Waiting. OFF: the bundle goes to the number that paid.\n" +
+        "ON: lacagta number-yada kale waxay tagtaa Waiting. OFF: xirmada waxaa loo diraa number-ka lacagta soo diray."
+    private val bothLanguages = setOf(ONLY_SAVED_ASK, ONLY_SAVED_WHY, ONLY_SAVED_YES, ONLY_SAVED_NO, ONLY_SAVED_TITLE, ONLY_SAVED_SUB)
+
     private val marker = Regex("\u0001(\\d+)\u0002")
 
     private fun hasWholePhrase(text: String, phrase: String): Boolean {
@@ -1128,7 +1139,7 @@ object I18n {
     }
 
     fun t(s: String): String {
-        if (!en || s.isEmpty()) return s
+        if (!en || s.isEmpty() || s in bothLanguages) return s
         // Laba marxaladood: weedh kasta calaamad (marker) → dabadeed English (si aan mar labaad loo tarjumin)
         var o = s
         val out = ArrayList<String>()

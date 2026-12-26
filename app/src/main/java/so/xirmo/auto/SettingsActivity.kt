@@ -248,7 +248,7 @@ class SettingsActivity : AppCompatActivity() {
         // ---------- customers & security ----------
         page.settingsHeader("Customers & security")
         val g2 = page.settingsGroup()
-        g2.settingsRow(R.drawable.ic_people, C.SUCCESS, "Registered customers only", "Others go to Waiting", switch = p.onlyRegistered,
+        g2.settingsRow(R.drawable.ic_people, C.SUCCESS, I18n.ONLY_SAVED_TITLE, I18n.ONLY_SAVED_SUB, switch = p.onlyRegistered,
             onSwitch = { _, c -> p.onlyRegistered = c; SyncManager.syncSoon(this) })
         g2.settingsRow(R.drawable.ic_lock, C.WARNING, "App lock", "Fingerprint, face or a 4-digit passcode", switch = p.appLock,
             onSwitch = { sw, c ->

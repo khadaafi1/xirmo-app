@@ -161,7 +161,11 @@ class Prefs(ctx: Context) {
     /** Kaliya macaamiisha diiwaan gashan (oo firfircoon) ayaa automatic loo diraa; kuwa kale → Waiting */
     var onlyRegistered: Boolean
         get() = sp.getBoolean("onlyReg", false)
-        set(v) = sp.edit().putBoolean("onlyReg", v).apply()
+        set(v) = sp.edit().putBoolean("onlyReg", v).remove("askOnlyReg").apply()   // chosen (Home or Settings) → never ask again
+
+    /** Home asks once "only saved customers?" after the first setup. Phones that were already set up are never asked. */
+    val askOnlyRegistered: Boolean
+        get() = sp.getBoolean("askOnlyReg", false) && deviceRole != "send" && userRole != "superadmin"
 
     /** Haraaga wallet-ka (EVC/MyCash…) ee SMS-ka lacagta ugu dambeeyay: JSON {sender: {v, t}} */
     var wallets: String
@@ -604,7 +608,10 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putString("annDismissed", v).apply()
     var setupDone: Boolean
         get() = sp.getBoolean("setupDone", false)
-        set(v) = sp.edit().putBoolean("setupDone", v).apply()
+        set(v) {
+            val firstSetup = v && !setupDone && !sp.contains("onlyReg")
+            sp.edit().putBoolean("setupDone", v).apply { if (firstSetup) putBoolean("askOnlyReg", true) }.apply()
+        }
 
     val loggedIn get() = token.isNotBlank()
 
