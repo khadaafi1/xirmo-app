@@ -50,6 +50,7 @@ class EnglishOnlyTest {
     }
 
     @After fun clean() {
+        prefs.serverUrl = "http://127.0.0.1:9"
         db.writableDatabase.delete("txns", null, null)
         db.writableDatabase.delete("bundles", "name LIKE 'English _'", null)
         prefs.logout(); prefs.deviceKey = ""; prefs.userRole = ""; prefs.deviceRole = "both"; prefs.lastSyncError = ""; prefs.bundleFilter = ""
@@ -145,7 +146,12 @@ class EnglishOnlyTest {
     }
 
     @Test fun theSettingsScreensAreEnglish() {
-        prefs.lastSyncError = "Portal-ku wuu diiday"      // left by an older version
+        // left by an older version; a sync that runs meanwhile gets the same text from the fake portal
+        FakePortal.reply = org.json.JSONObject().put("ok", false).put("error", "server").put("message", "Portal-ku wuu diiday").toString()
+        prefs.serverUrl = FakePortal.URL
+        val end = now + 20_000
+        while (SyncManager.isSyncing && now < end) Thread.sleep(50)
+        prefs.lastSyncError = "Portal-ku wuu diiday"
         screen(SettingsActivity::class.java) { check("Settings", "Send only to saved customers", "The portal rejected") }
         screen(AdvancedSettingsActivity::class.java) { a ->
             check("Advanced", "Number: how many last digits", "Success words", "SMS text", "separate with commas")
