@@ -22,6 +22,9 @@ class SavedCustomersOnlyTest {
     private lateinit var prefs: Prefs
     private val payer = "610000987"
     private val amtel = "710000123"
+    // made-up numbers for the owner's rule (26 Dec 2026): pays by EVC from the Hormuud number, the data goes to the Amtel number
+    private val evc = "615000001"
+    private val amtelData = "711000001"
 
     @Before fun setup() {
         check(context.packageName.endsWith(".expirytest"))
@@ -44,7 +47,7 @@ class SavedCustomersOnlyTest {
     @After fun clean() {
         db.writableDatabase.delete("txns", "txid LIKE 'saved-only-%'", null)
         db.writableDatabase.delete("bundles", "name='Saved Only Test'", null)
-        listOf(payer, amtel).forEach { p -> db.writableDatabase.delete("customers", "pay_phone=?", arrayOf(p)) }
+        listOf(payer, amtel, evc, amtelData).forEach { p -> db.writableDatabase.delete("customers", "pay_phone=?", arrayOf(p)) }
         sp.edit().remove("onlyReg").remove("askOnlyReg").putBoolean("setupDone", true).commit()
         prefs.logout(); prefs.deviceKey = ""; prefs.deviceRole = "both"; prefs.pendingCustomerOps = "[]"
     }
@@ -147,5 +150,64 @@ class SavedCustomersOnlyTest {
             a.selectTab(R.id.nav_waiting)
             assertEquals(1, views(a.window.decorView).filterIsInstance<TextView>().count { it.text.toString() == "＋ Add as customer" })
         } }
+    }
+
+    /** A payment SMS through the app's real receive path. Returns the stored payment. */
+    private fun paid(n: Int, from: String): Txn {
+        val txid = "saved-only-sms-$n"
+        prefs.txidRegex = "(saved-only-sms-\\d+)"
+        val r = Incoming.handle(context, prefs.senderList().first(), "Waxaad $0.50 ka heshay $from, $txid Haraagaagu waa $5.")
+        return db.txns(null, 50).firstOrNull { it.txid == txid } ?: throw AssertionError(r)
+    }
+
+    private fun ownerRule(paysFrom: String) {
+        val txid = prefs.txidRegex
+        try {
+            prefs.setupDone = true; prefs.onlyRegistered = true
+            db.saveBundle(Xirmo(0, "Saved Only Test", 0.5, "*#06#", "", true, "Amtel"))
+            val first = paid(1, paysFrom)
+            assertEquals(paysFrom, first.payer); assertEquals(Status.WAITING, first.status)
+            assertTrue(first.note, first.note.contains("Customer not registered"))
+            Incoming.recheckUnregistered(context)
+            assertEquals("still not registered", Status.WAITING, db.txn(first.id)!!.status)
+
+            ActivityScenario.launch(MainActivity::class.java).use { s ->
+                lateinit var f: FormSheet
+                s.onActivity { a ->
+                    f = a.addAsCustomer(db.txn(first.id)!!)
+                    val form = views(f.dlg.window!!.decorView)
+                    assertTrue(form.filterIsInstance<TextView>().any { it.text.toString() == "Pays from $paysFrom" })
+                    form.filterIsInstance<EditText>().single().setText(amtelData)
+                }
+                for (i in 1..40) {
+                    if (db.customerFor(paysFrom) != null) break
+                    s.onActivity { views(f.dlg.window!!.decorView).filterIsInstance<TextView>().single { it.isClickable && it.text.toString().startsWith("Save only") }.performClick() }
+                    Thread.sleep(250)
+                }
+            }
+            assertEquals(amtelData, db.customerFor(paysFrom)?.dataPhone)
+            Incoming.recheckUnregistered(context)
+            assertEquals("saving alone never sends", Status.WAITING, db.txn(first.id)!!.status)
+
+            val next = paid(2, paysFrom)
+            assertEquals(next.note, Status.FORWARD, next.status)
+            assertEquals(amtelData, next.phone); assertEquals(paysFrom, next.payer)
+            assertNull(QueueManager.current)
+        } finally { prefs.txidRegex = txid }
+    }
+
+    @Test fun payerOnAnotherNumberMustBeLinkedToTheDataNumberFirst() = ownerRule(evc)
+
+    @Test fun payerOnTheSameNumberMustBeRegisteredFirst() = ownerRule(amtelData)
+
+    /** Documents today's behaviour with the setting OFF: the rule does not hold for a payer on the Amtel number itself. */
+    @Test fun withTheSettingOffAnUnregisteredSameNumberPayerIsSent() {
+        val txid = prefs.txidRegex
+        try {
+            prefs.setupDone = true; prefs.onlyRegistered = false
+            db.saveBundle(Xirmo(0, "Saved Only Test", 0.5, "*#06#", "", true, "Amtel"))
+            assertEquals(Status.FORWARD, paid(1, amtelData).status)
+            assertEquals("no Amtel bundle fits the EVC number", Status.WAITING, paid(2, evc).status)
+        } finally { prefs.txidRegex = txid }
     }
 }
