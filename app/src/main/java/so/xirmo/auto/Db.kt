@@ -112,7 +112,10 @@ fun pricesToJson(m: Map<Long, Pair<Double, String>>): org.json.JSONObject = org.
     m.forEach { (id, v) -> put(id.toString(), org.json.JSONObject().put("p", v.first).put("r", v.second)) }
 }
 
-class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 10) {
+internal const val LEGACY_UNKNOWN_NOTE =
+    "From before the app update — company not known. Not sent automatically. Check, then send or reject by hand."
+
+class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 11) {
 
     class HistoricalBundleConflictException : IllegalStateException(
         "A bundle used by existing payment history has different details in this backup."
@@ -145,6 +148,51 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
         db.execSQL("CREATE INDEX idx_txn_status ON txns(status)")
         createCustomers(db)
         createIncomingSms(db)
+        createExpiryTables(db)
+    }
+
+    /** Same as 2.9.5: this version does not use them, but a phone must keep them for the versions after this one. */
+    private fun createExpiryTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_commands(txn_id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, command_id TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_reports(id INTEGER PRIMARY KEY AUTOINCREMENT, tenant TEXT NOT NULL, command_id TEXT, details TEXT NOT NULL, created INTEGER NOT NULL, state INTEGER NOT NULL DEFAULT 0, rejected_login INTEGER NOT NULL DEFAULT 0, UNIQUE(tenant, command_id))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_sending(txn_id INTEGER PRIMARY KEY)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_legacy_queue(txn_id INTEGER PRIMARY KEY, queued_at INTEGER, origin TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_review(txn_id INTEGER PRIMARY KEY, note TEXT NOT NULL, previous_note TEXT NOT NULL DEFAULT '', unknown INTEGER NOT NULL, legacy INTEGER NOT NULL, resolved INTEGER NOT NULL DEFAULT 0, interrupted INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_context(id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, auth_binding TEXT NOT NULL)")
+        db.execSQL("INSERT OR IGNORE INTO expiry_context(id,tenant,auth_binding) VALUES(1,'','')")
+        db.execSQL("CREATE TABLE IF NOT EXISTS expiry_txn_origin(txn_id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, command_id TEXT, auth_binding TEXT NOT NULL)")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS expiry_origin_insert AFTER INSERT ON txns
+            BEGIN INSERT INTO expiry_txn_origin(txn_id,tenant,command_id,auth_binding)
+            SELECT NEW.id,tenant,NULL,auth_binding FROM expiry_context WHERE id=1; END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS expiry_origin_requeue AFTER UPDATE OF status ON txns
+            WHEN OLD.status<>'QUEUED' AND NEW.status='QUEUED'
+            AND NOT EXISTS(SELECT 1 FROM expiry_review WHERE txn_id=NEW.id AND (resolved=0 OR unknown=1))
+            BEGIN INSERT OR REPLACE INTO expiry_txn_origin(txn_id,tenant,command_id,auth_binding)
+            SELECT NEW.id,tenant,NULL,auth_binding FROM expiry_context WHERE id=1; END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS expiry_legacy_dequeue AFTER UPDATE OF status ON txns
+            WHEN OLD.status='QUEUED' AND NEW.status<>'QUEUED'
+            BEGIN DELETE FROM expiry_legacy_queue WHERE txn_id=OLD.id; END""")
+        val manualDecision = """(NEW.status IN ('QUEUED','FORWARD') AND
+            (NEW.note LIKE 'Approved by dealer%' OR NEW.note LIKE 'Dealer: resent%')) OR
+            (NEW.status='REJECTED' AND NEW.note LIKE 'Rejected by dealer%') OR
+            (NEW.status='REFUND_QUEUED' AND NEW.note='Dealer: refund')"""
+        val reviewNote = "(SELECT note FROM expiry_review WHERE txn_id=NEW.id)"
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS expiry_review_hold AFTER UPDATE ON txns
+            WHEN EXISTS(SELECT 1 FROM expiry_review WHERE txn_id=NEW.id AND resolved=0)
+            AND NOT ($manualDecision) AND (NEW.status<>'WAITING' OR NEW.note<>$reviewNote)
+            BEGIN UPDATE txns SET status='WAITING',note=$reviewNote WHERE id=NEW.id; END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS expiry_review_resolve AFTER UPDATE ON txns
+            WHEN EXISTS(SELECT 1 FROM expiry_review WHERE txn_id=NEW.id AND resolved=0) AND ($manualDecision)
+            BEGIN UPDATE expiry_review SET resolved=1 WHERE txn_id=NEW.id; END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS expiry_legacy_sending_stopped AFTER UPDATE OF status ON txns
+            WHEN OLD.status='SENDING' AND NEW.status='WAITING'
+            AND EXISTS(SELECT 1 FROM expiry_legacy_queue WHERE txn_id=NEW.id)
+            BEGIN
+                INSERT OR IGNORE INTO expiry_review(txn_id,note,previous_note,unknown,legacy,interrupted)
+                    VALUES(NEW.id,'$LEGACY_UNKNOWN_NOTE',OLD.note,1,1,1);
+                UPDATE txns SET note='$LEGACY_UNKNOWN_NOTE' WHERE id=NEW.id;
+                DELETE FROM expiry_legacy_queue WHERE txn_id=NEW.id;
+            END""")
     }
 
     private fun createIncomingSms(db: SQLiteDatabase) {
@@ -198,6 +246,10 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
             if ("prices" !in cols) db.execSQL("ALTER TABLE customers ADD COLUMN prices TEXT NOT NULL DEFAULT ''")
         }
         if (oldVersion < 10) createIncomingSms(db)
+        if (oldVersion < 11) {
+            createExpiryTables(db)
+            db.execSQL("INSERT INTO expiry_legacy_queue(txn_id,origin) SELECT id, CASE WHEN (txid LIKE 'P%' AND note LIKE 'Portal: gacanta%') OR (txid LIKE 'B%' AND note LIKE '🎁 Bonus%') THEN 'portal' ELSE 'legacy' END FROM txns WHERE status IN ('QUEUED','SENDING')")
+        }
     }
 
     fun storeIncomingSms(address: String, body: String, subscriptionId: Int): Long {
