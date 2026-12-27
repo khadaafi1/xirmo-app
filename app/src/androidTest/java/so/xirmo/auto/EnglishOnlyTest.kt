@@ -149,10 +149,17 @@ class EnglishOnlyTest {
         // left by an older version; a sync that runs meanwhile gets the same text from the fake portal
         FakePortal.reply = org.json.JSONObject().put("ok", false).put("error", "server").put("message", "Portal-ku wuu diiday").toString()
         prefs.serverUrl = FakePortal.URL
-        val end = now + 20_000
-        while (SyncManager.isSyncing && now < end) Thread.sleep(50)
         prefs.lastSyncError = "Portal-ku wuu diiday"
-        screen(SettingsActivity::class.java) { check("Settings", "Send only to saved customers", "The portal rejected") }
+        ActivityScenario.launch(SettingsActivity::class.java).use { s ->
+            val end = now + 30_000
+            var shown = false
+            while (!shown && now < end) {                 // "Connecting…" while a sync runs
+                s.onActivity { shown = texts().any { it.contains("The portal rejected") } }
+                if (!shown) Thread.sleep(200)
+            }
+            s.onActivity { check("Settings", "Send only to saved customers") }
+            assertTrue("the sync error is not shown in English", shown)
+        }
         screen(AdvancedSettingsActivity::class.java) { a ->
             check("Advanced", "Number: how many last digits", "Success words", "SMS text", "separate with commas")
             views(a.window.decorView).filterIsInstance<TextView>().single { it.text.toString() == "Parse only (nothing is sent)" }.performClick()
