@@ -119,6 +119,7 @@ fun pricesToJson(m: Map<Long, Pair<Double, String>>): org.json.JSONObject = org.
 class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "xirmo.db", null, 11) {
 
     companion object {
+        private const val EARLIER = "\n\n— earlier —\n"
         @Volatile private var inst: Db? = null
         fun get(ctx: Context): Db =
             inst ?: synchronized(this) { inst ?: Db(ctx.applicationContext).also { inst = it } }
@@ -775,7 +776,11 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
             arrayOf(Status.WAITING, cut.toString())
         ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
         ids.forEach { id ->
-            update(id, Status.REJECTED, "⌛ Cleared from Waiting: no decision in $hours h. No bundle was sent and the money was NOT refunded — open it in History if the customer asks.")
+            val t = txn(id) ?: return@forEach
+            val tried = t.attempts > 0 || t.note.hasAny("Tallaabooyinka USSD", "USSD steps") || t.note.hasAny("The app stopped while", "Refund stopped midway")
+            val result = if (tried) "⚠ It was tried before and may have gone through — check with the operator before you send or refund it again."
+                else "No bundle was sent and the money was NOT refunded — open it in History if the customer asks."
+            update(id, Status.REJECTED, "⌛ Cleared from Waiting: no decision in $hours h. $result" + earlier(t.note))
         }
         return ids
     }
@@ -810,11 +815,16 @@ class Db private constructor(private val appCtx: Context) : SQLiteOpenHelper(app
     }
 
     /** Waiting-ka nadiifi: dhammaan (ama kuwa $0 ah) → REJECTED. Wuxuu soo celiyaa tirada. */
-    fun clearWaiting(onlyZero: Boolean, note: String): Int {
-        val v = ContentValues().apply { put("status", Status.REJECTED); put("updated", System.currentTimeMillis()); put("note", note) }
-        return if (onlyZero) writableDatabase.update("txns", v, "status=? AND amount<=0", arrayOf(Status.WAITING))
-        else writableDatabase.update("txns", v, "status=?", arrayOf(Status.WAITING))
-    }
+    fun clearWaiting(onlyZero: Boolean, note: String): Int =
+        writableDatabase.compileStatement("UPDATE txns SET status=?, updated=?, note=? || CASE WHEN note='' THEN '' ELSE ? || note END " +
+            "WHERE status=?" + (if (onlyZero) " AND amount<=0" else "")).use {
+            it.bindString(1, Status.REJECTED); it.bindLong(2, System.currentTimeMillis()); it.bindString(3, note)
+            it.bindString(4, EARLIER); it.bindString(5, Status.WAITING)
+            it.executeUpdateDelete()
+        }
+
+    /** Why it waited and the USSD steps stay readable under the new note. */
+    private fun earlier(note: String) = if (note.isBlank()) "" else EARLIER + note
 
     fun countSince(status: String, since: Long): Int =
         readableDatabase.rawQuery("SELECT COUNT(*) FROM txns WHERE status=? AND created>=?", arrayOf(status, since.toString()))
