@@ -12,8 +12,8 @@ android {
         if (project.hasProperty("expiryTest")) applicationIdSuffix = ".expirytest"
         minSdk = 26
         targetSdk = 35
-        versionCode = 171
-        versionName = "2.9.5"
+        versionCode = 173
+        versionName = "2.9.7"
         // Unfinished work: off unless a test build asks for it (-PpayRent=true / -PexpiryStop=true).
         buildConfigField("boolean", "PAY_RENT", (project.findProperty("payRent") == "true").toString())
         buildConfigField("boolean", "EXPIRY_STOP", (project.findProperty("expiryStop") == "true").toString())

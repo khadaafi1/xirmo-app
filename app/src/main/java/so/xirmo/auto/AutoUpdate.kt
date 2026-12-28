@@ -221,6 +221,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 File(ctx.filesDir, "upd").listFiles()?.forEach { it.delete() }
                 try { Nightly.schedule(ctx) } catch (_: Throwable) {}
                 try { SyncManager.start(ctx) } catch (_: Throwable) {}
+                MissedSms.check(ctx)
                 AutoUpdate.notify(ctx, "Xirmo Data updated to ${Config.APP_VERSION}", "Automatic sending continues as before.",
                     PendingIntent.getActivity(ctx, 6204, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             }

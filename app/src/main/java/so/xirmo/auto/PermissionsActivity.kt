@@ -37,10 +37,7 @@ class PermissionsActivity : AppCompatActivity() {
 
     private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
-    private fun a11yOn(): Boolean {
-        val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
-        return QueueManager.serviceAlive || s.contains("$packageName/")
-    }
+    private fun a11yOn(): Boolean = Health.a11yOn(this)
 
     data class Step(val icon: Int, val title: String, val why: String, val ok: Boolean, val required: Boolean, val action: () -> Unit)
 
@@ -98,6 +95,7 @@ class PermissionsActivity : AppCompatActivity() {
     private fun fixFor(key: String) {
         when (key) {
             "sms" -> ask(Manifest.permission.RECEIVE_SMS)
+            "missed" -> ask(Manifest.permission.READ_SMS)
             "ussd" -> a11yDisclosure()
             "calls" -> ask(Manifest.permission.CALL_PHONE)
             "sim" -> if (!granted(Manifest.permission.READ_PHONE_STATE)) ask(Manifest.permission.READ_PHONE_STATE)
@@ -121,7 +119,7 @@ class PermissionsActivity : AppCompatActivity() {
         val list = Health.check(this)
         val by = list.associateBy { it.key }
         val groups = listOf(
-            Triple("Allow permissions", "SMS, calls, SIM and notifications — one tap", listOf("sms", "calls", "sim", "notif")),
+            Triple("Allow permissions", "SMS, calls, SIM and notifications — one tap", listOf("sms", "missed", "calls", "sim", "notif")),
             Triple("Turn on USSD access", "Accessibility → XIRMO DATA → On. The app only reads the USSD popup.", listOf("ussd")),
             Triple("Battery & finish", "Unrestricted battery, SIM PIN and updates", listOf("battery", "pin", "install", "portal")))
         val state = groups.map { g -> g.third.mapNotNull { by[it] } }

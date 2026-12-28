@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
@@ -18,10 +20,12 @@ object Health {
 
     private fun granted(ctx: Context, p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
 
-    fun a11yOn(ctx: Context): Boolean {
-        val s = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
-        return QueueManager.serviceAlive || s.contains("${ctx.packageName}/")
-    }
+    private fun a11ySwitchedOn(ctx: Context) =
+        (Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "").contains("${ctx.packageName}/")
+
+    /** Really running, not only switched on. Android needs a few seconds to start it with the app. */
+    fun a11yOn(ctx: Context): Boolean = QueueManager.serviceAlive ||
+        (a11ySwitchedOn(ctx) && SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime() < 15_000L)
 
     fun check(ctx: Context): List<Item> {
         val p = Prefs(ctx)
@@ -30,8 +34,11 @@ object Health {
         val out = mutableListOf<Item>()
         if (receives) granted(ctx, Manifest.permission.RECEIVE_SMS).let {
             out.add(Item("sms", "SMS permission", if (it) "Payments are read from SMS" else "Off — payments can't be read", it, true)) }
+        if (receives) MissedSms.allowed(ctx).let {
+            out.add(Item("missed", "Missed payment SMS", if (it) "Found after an update and put in Waiting" else "Off — a payment SMS that arrives during an update can be missed", it, false)) }
         if (sends) a11yOn(ctx).let {
-            out.add(Item("ussd", "USSD service (Accessibility)", if (it) "On — bundles are sent automatically" else "Off — bundles can't be sent", it, true)) }
+            out.add(Item("ussd", "USSD service (Accessibility)", when { it -> "On — bundles are sent automatically"
+                a11ySwitchedOn(ctx) -> "Switched on but not running — turn it off and on again"; else -> "Off — bundles can't be sent" }, it, true)) }
         if (sends) granted(ctx, Manifest.permission.CALL_PHONE).let {
             out.add(Item("calls", "Phone calls (USSD)", if (it) "Allowed" else "Not allowed — USSD can't be dialled", it, true)) }
         val phoneState = granted(ctx, Manifest.permission.READ_PHONE_STATE)
@@ -62,7 +69,7 @@ object Health {
     /** {key: 1/0} — portal-ka ayaa loo diraa (Phones → setup check). Portal-ka laftiisa lama hubiyo halkan (sync-ga ayaa socda). */
     fun report(ctx: Context): JSONObject {
         val o = JSONObject()
-        try { check(ctx).filter { it.key != "portal" }.forEach { o.put(it.key, if (it.ok) 1 else 0) } } catch (_: Exception) {}
+        try { check(ctx).filter { it.key != "portal" && it.key != "missed" }.forEach { o.put(it.key, if (it.ok) 1 else 0) } } catch (_: Exception) {}
         return o
     }
 }

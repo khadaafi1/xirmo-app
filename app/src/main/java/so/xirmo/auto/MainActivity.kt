@@ -182,6 +182,7 @@ class MainActivity : AppCompatActivity() {
         handleIntent(intent)
         SyncManager.start(this)
         SmsReceiver.resumePending(this)
+        MissedSms.check(this)
         Updater.check(this, silent = true) { refresh() }
     }
 
@@ -555,10 +556,7 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun a11yEnabled(): Boolean {
-        val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
-        return QueueManager.serviceAlive || s.contains("$packageName/")
-    }
+    private fun a11yEnabled(): Boolean = Health.a11yOn(this)
 
     private fun batteryOk(): Boolean =
         getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
